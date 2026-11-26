@@ -2,6 +2,7 @@
 import { Dispatch, SetStateAction, useState } from "react";
 import { FaImages } from "react-icons/fa";
 
+import { isImageTooLarge } from "@/lib/tea-image-limits";
 import { ALLOWED_IMAGE_TYPES, ImageStoryForm } from "@/lib/types";
 
 import TeaImageForm from "./TeaImageForm";
@@ -21,6 +22,11 @@ function TeaListImageForm({ images, setImages }: TeaListImageFormProps) {
       if (!ALLOWED_IMAGE_TYPES.includes(imageFile.type)) {
         event.currentTarget.value = "";
         setImageErrorMsg("Tipo de fichero no permitido");
+        return;
+      }
+      if (isImageTooLarge(imageFile)) {
+        event.currentTarget.value = "";
+        setImageErrorMsg("La imagen pesa más de 2 MB.");
         return;
       }
       const newImage: ImageStoryForm = {
