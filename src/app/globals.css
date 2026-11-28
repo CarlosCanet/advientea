@@ -40,16 +40,16 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Radix Colors 3.0.0, light: grass and amber as honey; background and brand keep the exact greens of the daisyUI theme. */
+/* Radix Colors 3.0.0, light: grass and amber as honey; background and brand keep the exact greens of the 2025 theme. */
 :root {
-  --background: #9fd7a2; /* daisyUI base-100, oklch(0.826 0.093 146) */
+  --background: #9fd7a2; /* the 2025 page background, oklch(0.826 0.093 146) */
   --foreground: #203c25; /* grass 12 */
   --card: #c9e8ca; /* grass 5 */
   --card-foreground: #203c25;
   --popover: #daf1db; /* grass 4 */
   --popover-foreground: #203c25;
   /* A fill only (2.3:1 on a card). White on it is 3.0:1: large text and icons only. */
-  --brand: #6ba16f; /* daisyUI neutral, oklch(0.657 0.093 146): navbar and headers */
+  --brand: #6ba16f; /* the 2025 navbar green, oklch(0.657 0.093 146): navbar and headers */
   --brand-foreground: #ffffff;
   --honey: #f3d673; /* amber 6 */
   --honey-foreground: #4f3422; /* amber 12 */
