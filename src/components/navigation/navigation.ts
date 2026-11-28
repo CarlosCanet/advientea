@@ -2,7 +2,8 @@ import type { LucideIcon } from "lucide-react";
 
 import { CalendarCogIcon, CalendarDaysIcon, LeafIcon, TimerIcon, TrophyIcon, UsersIcon } from "lucide-react";
 
-export type NavItem = { href: string; icon: LucideIcon; label: string };
+/** `italicPrefix`, when set, is the start of `label` set in italics, the "Té" pun of the page titles. */
+export type NavItem = { href: string; icon: LucideIcon; italicPrefix?: string; label: string };
 
 /** What the navigation shows of the signed-in user; `subtitle` names a manager's role. */
 export type NavUser = { image: string; name: string; subtitle: null | string; username: string };
@@ -10,7 +11,7 @@ export type NavUser = { image: string; name: string; subtitle: null | string; us
 const CALENDAR: NavItem = { href: "/teaDay", icon: CalendarDaysIcon, label: "Calendario" };
 const RANKING: NavItem = { href: "/ranking", icon: TrophyIcon, label: "Ranking" };
 const MY_TEA: NavItem = { href: "/my-tea", icon: LeafIcon, label: "Mi té" };
-const TIMER: NavItem = { href: "/timer", icon: TimerIcon, label: "Temporizador" };
+const TIMER: NavItem = { href: "/timer", icon: TimerIcon, italicPrefix: "Té", label: "Témporizador" };
 
 export const MANAGEMENT_ITEMS: Array<NavItem> = [
   { href: "/editions", icon: CalendarCogIcon, label: "Ediciones" },

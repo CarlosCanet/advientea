@@ -1,11 +1,12 @@
 "use client";
 
 import { ChevronDownIcon } from "lucide-react";
-import { m } from "motion/react";
+import * as m from "motion/react-m";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { isActivePath, MANAGEMENT_ITEMS, ON_BRAND_GHOST, toPrimaryItems } from "@/components/navigation/navigation";
+import NavLabel from "@/components/navigation/NavLabel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,15 +17,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-const BAR_ITEM = "relative isolate h-10 px-2.5 lg:px-3 lg:text-base";
+const BAR_ITEM = "relative h-10 px-2.5 lg:px-3 lg:text-base";
 
 /** The light pill behind the current section. One `layoutId`, so it slides from the old section to the new one; `NavbarHeader` provides motion. */
 function CurrentPill() {
-  // It covers the item's own hover and open veils, so it gives its own feedback.
   return (
     <m.span
       aria-hidden
-      className="absolute inset-0 -z-10 rounded-4xl bg-card shadow-xs group-hover/button:bg-card/80 group-aria-expanded/button:bg-card/70"
+      className="absolute inset-0 -z-10 rounded-4xl bg-card shadow-xs"
       layoutId="nav-current"
       transition={{ bounce: 0.15, duration: 0.35, type: "spring" }}
     />
@@ -37,7 +37,8 @@ function DesktopNav({ canManage, signedIn }: { canManage: boolean; signedIn: boo
   const managing = MANAGEMENT_ITEMS.some((item) => isActivePath(pathname, item.href));
 
   return (
-    <ul className="hidden items-center gap-1.5 md:flex">
+    // One stacking context for the whole list: the pill (-z-10) slides under every label and hover veil, not over the ones before it.
+    <ul className="isolate hidden items-center gap-1.5 md:flex">
       {toPrimaryItems(signedIn).map((item) => {
         const active = isActivePath(pathname, item.href);
         return (
@@ -48,7 +49,7 @@ function DesktopNav({ canManage, signedIn }: { canManage: boolean; signedIn: boo
               href={item.href}
             >
               {active && <CurrentPill />}
-              {item.label}
+              <NavLabel item={item} />
             </Link>
           </li>
         );
