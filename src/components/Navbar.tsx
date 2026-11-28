@@ -6,6 +6,7 @@ import type { NavUser } from "@/components/navigation/navigation";
 import { signout } from "@/app/actions/authActions";
 import DesktopNav from "@/components/navigation/DesktopNav";
 import MobileNav from "@/components/navigation/MobileNav";
+import NavbarHeader from "@/components/navigation/NavbarHeader";
 import { ON_BRAND_GHOST } from "@/components/navigation/navigation";
 import ProfileMenu from "@/components/navigation/ProfileMenu";
 import { buttonVariants } from "@/components/ui/button";
@@ -36,7 +37,7 @@ async function Navbar() {
     : null;
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-ink shadow-sm">
+    <NavbarHeader className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-ink shadow-sm">
       <nav
         aria-label="Principal"
         className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6"
@@ -89,7 +90,7 @@ async function Navbar() {
         {/* The form lives outside the popups: a menu or sheet unmounts its content before a nested form could submit. */}
         {user && <form action={signout} className="hidden" id={SIGNOUT_FORM_ID} />}
       </nav>
-    </header>
+    </NavbarHeader>
   );
 }
 export default Navbar;
