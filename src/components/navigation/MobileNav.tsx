@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 // The current page gets a fill and a brand stroke on its left edge; icons carry the brand green.
 const SHEET_LINK =
-  "relative flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-base font-medium text-popover-foreground outline-none hover:bg-card focus-visible:focus-ring [&_svg]:size-5 [&_svg]:shrink-0 [&_svg]:text-brand before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-brand before:opacity-0 aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:before:opacity-100";
+  "relative flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-base font-medium text-popover-foreground outline-none hover:bg-card focus-visible:focus-ring [&_svg]:size-5 [&_svg]:shrink-0 [&_svg]:text-primary before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-brand before:opacity-0 aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:before:opacity-100";
 
 const PROFILE_HREF = "/profile";
 

@@ -64,7 +64,7 @@ The UI is moving from daisyUI to **shadcn/ui** (Base UI primitives, `base-maia` 
 
 ### Colour and type
 
-- Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (grass 7, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` and `primary` ("té verde" `#55724e`, a muted green), `honey` (amber 6, the main action on a dark surface and "today"), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
+- Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (the daisyUI theme's `#9fd7a2`, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` (the daisyUI navbar green `#6ba16f`, a fill for the navbar and headers; white on it only as large text or icons), `primary` ("té verde" `#55724e`, buttons and green icons on light surfaces), `honey` (amber 6, the main action on a dark surface and "today"), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
 - `brand` / `primary` is a fill only: as text on a card it fails contrast (4.1:1). Text and links on cards use `text-foreground`; links are underlined.
 - Form controls, tables, lists and badges go on light surfaces (`bg-card`, `bg-popover`). A `bg-brand` surface holds only headings and text in `text-brand-foreground`, the honey main action and outline or ghost buttons: on it, placeholders, muted text, grass 12 text and `bg-primary` fills are unreadable or invisible.
 - Light only: there is no dark mode.

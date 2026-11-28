@@ -44,7 +44,7 @@ export default function StoryTeaComponent({
           {parts.map((part) =>
             part.isReleased ? (
               <li className="relative ps-7 pb-8 last:pb-1" key={part.hour}>
-                <span className="absolute -start-[13px] top-0 flex size-6 items-center justify-center rounded-full bg-card text-brand">
+                <span className="absolute -start-[13px] top-0 flex size-6 items-center justify-center rounded-full bg-card text-primary">
                   <TimelineIcon />
                 </span>
                 <time className="text-sm font-semibold" dateTime={toHourLabel(part.hour)}>
