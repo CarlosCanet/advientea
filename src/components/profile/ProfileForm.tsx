@@ -426,7 +426,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
         </p>
       )}
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <Link className={buttonVariants({ size: "lg", variant: "outline" })} href={BACK_FALLBACK_HREF} onClick={goBack}>
           Atrás
         </Link>

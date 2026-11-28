@@ -603,7 +603,7 @@ function TeaInfoFormFields({
             </p>
           )}
 
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
             <Button onClick={() => router.back()} size="lg" type="button" variant="outline">
               Cancelar
             </Button>

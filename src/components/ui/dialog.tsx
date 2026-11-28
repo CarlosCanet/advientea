@@ -84,12 +84,13 @@ function DialogFooter({
 }) {
   return (
     <div
-      className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+      className={cn("flex flex-col gap-2 sm:flex-row sm:justify-end", className)}
       data-slot="dialog-footer"
       {...props}
     >
-      {children}
+      {/* Secondary first: on top on phones, on the left on desktop, and first for the keyboard. */}
       {showCloseButton && <DialogPrimitive.Close render={<Button variant="outline" />}>Cerrar</DialogPrimitive.Close>}
+      {children}
     </div>
   );
 }
