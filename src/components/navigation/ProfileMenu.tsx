@@ -37,7 +37,7 @@ function ProfileMenu({ signoutFormId, user }: { signoutFormId: string; user: Nav
             className={cn(
               "size-11 rounded-full p-0",
               ON_BRAND_GHOST,
-              onProfile && "ring-2 ring-brand-ink ring-offset-2 ring-offset-brand",
+              onProfile && "ring-2 ring-brand-foreground ring-offset-2 ring-offset-brand",
             )}
             variant="ghost"
           />
