@@ -6,7 +6,7 @@ Guidance for anyone, human or coding agent, working on this repository. Document
 
 Advienté is a tea advent calendar: one day per participant from 1 December (25 in 2025), one tea per day, each day owned by one person who writes a short story and brewing notes. Everyone else guesses the tea and the author, and a ranking is built from those guesses. The app is live with real users; the 2026 edition is being prepared on top of the 2025 code.
 
-- **Stack:** Next.js 16 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4 + daisyUI 5, Prisma 7 with `@prisma/adapter-pg` on PostgreSQL (Neon), better-auth, Cloudinary, Resend, Sentry, Vitest 4.
+- **Stack:** Next.js 16 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS 4 + shadcn/ui (Base UI), Prisma 7 with `@prisma/adapter-pg` on PostgreSQL (Neon), better-auth, Cloudinary, Resend, Sentry, Vitest 4.
 - **Hosting:** Vercel. `main` deploys to production, `develop` deploys to the persistent preview `staging-adviente.vercel.app`, every other branch gets a PR preview. Neon creates a database branch per preview (`preview/<git-branch>`).
 
 ## Toolchain
@@ -88,7 +88,7 @@ These rules exist because the app has production users and a shared Cloudinary a
 ## References
 
 - `README.md`: setup and getting started.
-- `.github/copilot-instructions.md` and `.github/instructions/daisyui.instructions.md`: styling and daisyUI conventions.
+- `.github/copilot-instructions.md`: styling and shadcn/ui conventions.
 - GitHub Project #17 tracks the work: https://github.com/users/CarlosCanet/projects/17
 
 <!-- BEGIN:nextjs-agent-rules -->

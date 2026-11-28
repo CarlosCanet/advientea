@@ -67,7 +67,7 @@ Participants can also play **Adivina*Té*** (Guess the Tea). Registered users ea
 
 This project uses cutting-edge technologies to explore modern web development patterns and evaluate their production-readiness:
 
-![Next JS](https://img.shields.io/badge/Next-black?style=for-the-badge&logo=next.js&logoColor=white) ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB) ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white) ![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwind-css&logoColor=white) ![daisyUI](https://img.shields.io/badge/daisyUI-FFC63A?style=for-the-badge&logo=daisyui&logoColor=black) ![Prisma](https://img.shields.io/badge/Prisma-3982CE?style=for-the-badge&logo=Prisma&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white) ![BetterAuth](https://img.shields.io/badge/BetterAuth-FFFFFF?style=for-the-badge&logo=betterauth&logoColor=black) ![Resend](https://img.shields.io/badge/resend-000000?style=for-the-badge&logo=resend&logoColor=white) ![Cloudinary](https://img.shields.io/badge/cloudinary-3448C5?style=for-the-badge&logo=cloudinary&logoColor=white) ![Vitest](https://img.shields.io/badge/Vitest-729B1B?style=for-the-badge&logo=vitest&logoColor=white)
+![Next JS](https://img.shields.io/badge/Next-black?style=for-the-badge&logo=next.js&logoColor=white) ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB) ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white) ![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwind-css&logoColor=white) ![shadcn/ui](https://img.shields.io/badge/shadcn%2Fui-000000?style=for-the-badge&logo=shadcnui&logoColor=white) ![Prisma](https://img.shields.io/badge/Prisma-3982CE?style=for-the-badge&logo=Prisma&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white) ![BetterAuth](https://img.shields.io/badge/BetterAuth-FFFFFF?style=for-the-badge&logo=betterauth&logoColor=black) ![Resend](https://img.shields.io/badge/resend-000000?style=for-the-badge&logo=resend&logoColor=white) ![Cloudinary](https://img.shields.io/badge/cloudinary-3448C5?style=for-the-badge&logo=cloudinary&logoColor=white) ![Vitest](https://img.shields.io/badge/Vitest-729B1B?style=for-the-badge&logo=vitest&logoColor=white)
 
 ### Core Framework Choices
 
@@ -77,11 +77,11 @@ This project uses cutting-edge technologies to explore modern web development pa
 - Async dynamic params (`await params`) for cleaner route handling
 - Turbopack stability for faster dev/build cycles
 
-**Tailwind CSS v4 + daisyUI 5**
+**Tailwind CSS v4 + shadcn/ui (Base UI)**
 
-- New `@import` and `@plugin` syntax for simplified configuration
+- New `@import` and `@theme` syntax for simplified configuration
 - Inline theme definitions for better maintainability
-- Component-first approach with daisyUI reducing custom CSS by ~60%
+- Components on Base UI primitives, copied into `src/components/ui/` and styled with Tailwind utilities
 
 **BetterAuth** over NextAuth
 
@@ -217,4 +217,3 @@ npx prisma studio # Open Prisma Studio (DB GUI)
 
 - **[AGENTS.md](./AGENTS.md)** - Toolchain, environments, data-safety rules and conventions for humans and coding agents
 - **[copilot-instructions.md](./.github/copilot-instructions.md)** - Coding standards and patterns
-- **[daisyUI Instructions](./.github/instructions/daisyui.instructions.md)** - UI component guidelines

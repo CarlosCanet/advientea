@@ -5,53 +5,6 @@
 /* No dark mode: without this, Tailwind's default `dark:` follows the system theme. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* `join` is unused, and its `@scope` rules break `next dev` since Tailwind 4.3.5. */
-@plugin "daisyui" {
-  themes: advientea-light --default;
-  exclude: join;
-}
-
-/*
- * Coexistence bridge, removed in P1.12: daisyUI reads the shadcn tokens, so the
- * screens not migrated yet already use the new palette. `--border` stays a width
- * here because daisyUI reads it as one; shadcn's border colour is `--sh-border`.
- */
-@plugin "daisyui/theme" {
-  name: "advientea-light";
-  default: true;
-  prefersdark: false;
-  color-scheme: "light";
-  --color-base-100: var(--card);
-  --root-bg: var(--background);
-  --color-base-200: var(--muted);
-  --color-base-300: var(--accent);
-  --color-base-content: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-content: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-content: var(--secondary-foreground);
-  --color-accent: var(--honey);
-  --color-accent-content: var(--honey-foreground);
-  --color-neutral: var(--brand);
-  --color-neutral-content: var(--brand-foreground);
-  --color-error: var(--destructive);
-  --color-error-content: var(--primary-foreground);
-  --color-info: oklch(0.74 0.16 181.4);
-  --color-info-content: oklch(29% 0.066 243.157);
-  --color-success: oklch(0.821 0.122 163.2);
-  --color-success-content: oklch(37% 0.077 168.94);
-  --color-warning: oklch(0.82 0.189 99.9);
-  --color-warning-content: oklch(41% 0.112 45.904);
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 1;
-  --noise: 0;
-}
-
 @theme inline {
   --font-sans: var(--font-figtree);
   --font-heading: var(--font-figtree);
@@ -75,7 +28,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
-  --color-border: var(--sh-border);
+  --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -109,7 +62,7 @@
   --accent: #b2ddb5;
   --accent-foreground: #203c25;
   --destructive: oklch(0.5 0.2 27); /* shadcn red is 3.6:1 on the card; this is 5.0:1 */
-  --sh-border: #9fd7a2;
+  --border: #9fd7a2;
   --input: #203c25;
   --ring: #203c25; /* grass 12 */
   --focus: #203c25;
@@ -139,7 +92,7 @@
   html {
     @apply font-sans;
   }
-  :where(.bg-brand, .bg-neutral) {
+  .bg-brand {
     --focus: var(--brand-foreground);
   }
 }
