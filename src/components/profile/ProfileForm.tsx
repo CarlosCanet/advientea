@@ -53,6 +53,7 @@ interface PasswordFieldProps {
   label: string;
   name: (typeof PASSWORD_FIELDS)[number];
   onChange: (value: string) => void;
+  readOnly: boolean;
   required: boolean;
   toggle?: { controls: string; label: string; onToggle: () => void };
   value: string;
@@ -67,6 +68,7 @@ function PasswordField({
   label,
   name,
   onChange,
+  readOnly,
   required,
   toggle,
   value,
@@ -84,6 +86,7 @@ function PasswordField({
           id={id}
           name={name}
           onChange={(event) => onChange(event.target.value)}
+          readOnly={readOnly}
           required={required}
           type={visible ? "text" : "password"}
           value={value}
@@ -156,6 +159,8 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
     setUsername(savedUsername);
   }
 
+  // The fields are locked while saving, because this reset would drop an edit made meanwhile. Read-only keeps
+  // the focus where it is; a file input cannot be read-only, so it is disabled.
   if (state !== handledState) {
     setHandledState(state);
     // React has just reset the form, which empties the file input; the preview must follow it.
@@ -304,6 +309,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
                 aria-describedby={`${imageInputId}-description${imageError ? ` ${imageInputId}-error` : ""}`}
                 aria-invalid={!!imageError || undefined}
                 className="text-sm text-foreground"
+                disabled={isPending}
                 id={imageInputId}
                 name="image"
                 onChange={onChooseImage}
@@ -339,6 +345,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
               id={usernameId}
               name="username"
               onChange={(event) => setUsername(event.target.value)}
+              readOnly={isPending}
               required
               type="text"
               value={username}
@@ -368,6 +375,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
               label="Contraseña actual"
               name="currentPassword"
               onChange={setCurrentPassword}
+              readOnly={isPending}
               required={passwordsRequired}
               toggle={{
                 controls: currentPasswordId,
@@ -385,6 +393,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
               label="Nueva contraseña"
               name="newPassword"
               onChange={setNewPassword}
+              readOnly={isPending}
               required={passwordsRequired}
               toggle={{
                 controls: `${newPasswordId} ${confirmationId}`,
@@ -402,6 +411,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
               label="Confirma la nueva contraseña"
               name="newPasswordConfirmation"
               onChange={setNewPasswordConfirmation}
+              readOnly={isPending}
               required={passwordsRequired}
               value={newPasswordConfirmation}
               visible={showNewPassword}

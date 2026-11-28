@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { signin, signup, updateUserProfile } from "@/app/actions/authActions";
+import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { editUser, requireSession } from "@/lib/dal";
@@ -227,6 +228,8 @@ describe("signin", () => {
 
 describe("signup", () => {
   type CreatedUser = Awaited<ReturnType<typeof createUser>>;
+  // What every failed signup echoes back to the form: what was typed, never a password.
+  const TYPED_INPUTS = { email: EMAIL, username: "Ana" };
 
   beforeEach(() => {
     vi.mocked(createUser).mockResolvedValue({ id: "new-user-id" } as CreatedUser);
@@ -264,7 +267,12 @@ describe("signup", () => {
 
     const result = await signup(null, signupForm());
 
-    expect(result).toEqual({ errors: { errors: [TOO_MANY_HOUR] }, message: TOO_MANY_HOUR, success: false });
+    expect(result).toEqual({
+      errors: { errors: [TOO_MANY_HOUR] },
+      inputs: TYPED_INPUTS,
+      message: TOO_MANY_HOUR,
+      success: false,
+    });
     expect(createUser).not.toHaveBeenCalled();
     expect(uploadImage).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
@@ -276,7 +284,7 @@ describe("signup", () => {
 
     const result = await signup(null, signupForm());
 
-    expect(result).toEqual({ errors: { errors: [thrown] }, message: thrown, success: false });
+    expect(result).toEqual({ errors: { errors: [thrown] }, inputs: TYPED_INPUTS, message: thrown, success: false });
   });
 
   it("keeps the email and the ip out of the logs when an attempt is rate-limited", async () => {
@@ -297,7 +305,12 @@ describe("signup", () => {
     it("fails closed: creates no account, uploads nothing, never redirects, answers the generic message", async () => {
       const result = await signup(null, signupForm());
 
-      expect(result).toEqual({ errors: { errors: [SIGNUP_FAILED] }, message: SIGNUP_FAILED, success: false });
+      expect(result).toEqual({
+        errors: { errors: [SIGNUP_FAILED] },
+        inputs: TYPED_INPUTS,
+        message: SIGNUP_FAILED,
+        success: false,
+      });
       expect(createUser).not.toHaveBeenCalled();
       expect(uploadImage).not.toHaveBeenCalled();
       expect(redirect).not.toHaveBeenCalled();
@@ -324,9 +337,31 @@ describe("signup", () => {
 
     expect(result).toEqual({
       errors: { errors: ["Ya existe una cuenta con ese email"] },
+      inputs: TYPED_INPUTS,
       message: "Ya existe una cuenta con ese email",
       success: false,
     });
+  });
+
+  it("echoes only the email and the username as typed when the form is invalid, never a password", async () => {
+    const result = await signup(
+      null,
+      signupForm({ email: EMAIL, password: "corta", passwordConfirmation: "corta", username: "Ana" }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.errors?.properties).toBeDefined();
+    expect(result.inputs).toStrictEqual({ email: EMAIL, username: "Ana" });
+    expect(JSON.stringify(result.inputs)).not.toContain("corta");
+  });
+
+  it("echoes the email and the username when creating the account fails unexpectedly", async () => {
+    vi.mocked(createUser).mockRejectedValue(new Error("Can't reach database server"));
+
+    const result = await signup(null, signupForm());
+
+    expect(result.success).toBe(false);
+    expect(result.inputs).toStrictEqual(TYPED_INPUTS);
   });
 
   it("creates the account with the form's data and redirects home", async () => {
@@ -497,6 +532,103 @@ describe("updateUserProfile", () => {
       await updateUserProfile(INITIAL_STATE, passwordChangeForm());
 
       expect(error).toHaveBeenCalled();
+    });
+  });
+  describe("answers", () => {
+    const PROFILE_UPDATED = "Perfil actualizado";
+    const WRONG_CURRENT_PASSWORD = "La contraseña actual no es correcta.";
+    const USERNAME_TAKEN = "Ese nombre de usuario ya está en uso.";
+    const PASSWORD_CHANGED_PREFIX = "Contraseña actualizada, pero el resto del perfil no se pudo guardar: ";
+
+    function uniqueViolation() {
+      return new Prisma.PrismaClientKnownRequestError("Unique constraint failed on the fields: (`username`)", {
+        clientVersion: "7",
+        code: "P2002",
+      });
+    }
+
+    it("answers success when the profile is saved without a password change", async () => {
+      const result = await updateUserProfile(INITIAL_STATE, profileForm({ username: "Ana María" }));
+
+      expect(result).toStrictEqual({ message: PROFILE_UPDATED, success: true });
+    });
+
+    it("answers success when the profile and the password are saved", async () => {
+      const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
+
+      expect(result).toStrictEqual({ message: PROFILE_UPDATED, success: true });
+    });
+
+    it("marks the current password field when better-auth says it is wrong", async () => {
+      vi.mocked(auth.api.changePassword).mockRejectedValue(
+        new APIError("BAD_REQUEST", { code: "INVALID_PASSWORD", message: "Invalid password" }),
+      );
+
+      const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
+
+      expect(result).toStrictEqual({
+        errors: { errors: [], properties: { currentPassword: { errors: [WRONG_CURRENT_PASSWORD] } } },
+        message: WRONG_CURRENT_PASSWORD,
+        success: false,
+      });
+    });
+
+    it("marks the username field when the username is taken and the password was not touched", async () => {
+      vi.mocked(editUser).mockRejectedValue(uniqueViolation());
+
+      const result = await updateUserProfile(INITIAL_STATE, profileForm({ username: "Bea" }));
+
+      expect(result.success).toBe(false);
+      expect(result.message).toBe(USERNAME_TAKEN);
+      expect(result.errors?.properties?.username?.errors).toStrictEqual([USERNAME_TAKEN]);
+      expect(result).not.toHaveProperty("passwordChanged");
+      expect(result).not.toHaveProperty("inputs");
+    });
+
+    it("says the password was changed when the username is taken after the password change", async () => {
+      vi.mocked(editUser).mockRejectedValue(uniqueViolation());
+
+      const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
+
+      expect(auth.api.changePassword).toHaveBeenCalled();
+      expect(result.success).toBe(false);
+      expect(result.passwordChanged).toBe(true);
+      expect(result.message.startsWith(PASSWORD_CHANGED_PREFIX)).toBe(true);
+      expect(result.message.endsWith(USERNAME_TAKEN)).toBe(true);
+      expect(result.errors?.properties?.username?.errors).toStrictEqual([USERNAME_TAKEN]);
+      expect(result).not.toHaveProperty("inputs");
+    });
+
+    it("answers the generic message without field errors when saving the user fails otherwise", async () => {
+      vi.mocked(editUser).mockRejectedValue(new Error("Can't reach database server"));
+
+      const result = await updateUserProfile(INITIAL_STATE, profileForm({ username: "Bea" }));
+
+      expect(result).toStrictEqual({ message: PROFILE_FAILED, success: false });
+    });
+
+    it("answers the generic message with the password prefix when saving the user fails after the password change", async () => {
+      vi.mocked(editUser).mockRejectedValue(new Error("Can't reach database server"));
+
+      const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
+
+      expect(result.success).toBe(false);
+      expect(result.passwordChanged).toBe(true);
+      expect(result.message.startsWith(PASSWORD_CHANGED_PREFIX)).toBe(true);
+      expect(result.message.endsWith(PROFILE_FAILED)).toBe(true);
+      expect(result).not.toHaveProperty("errors");
+      expect(result).not.toHaveProperty("inputs");
+    });
+
+    it("never echoes the inputs of an invalid form", async () => {
+      const result = await updateUserProfile(
+        INITIAL_STATE,
+        profileForm({ currentPassword: "Actual123!", newPassword: "corta", newPasswordConfirmation: "corta" }),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result).not.toHaveProperty("inputs");
+      expect(JSON.stringify(result)).not.toContain("Actual123!");
     });
   });
 });

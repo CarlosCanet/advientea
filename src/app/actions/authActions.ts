@@ -20,6 +20,7 @@ import {
   SignInFormData,
   SignUpActionResponse,
   SignUpFormData,
+  SignUpFormInputs,
   UpdateProfileActionResponse,
   UpdateProfileFormData,
 } from "@/lib/types";
@@ -30,19 +31,24 @@ export async function signup(
   prevState: null | SignUpActionResponse,
   formData: FormData,
 ): Promise<SignUpActionResponse> {
+  // The form is reset after the action, so every failure sends back what was typed.
+  const inputs: SignUpFormInputs = {
+    email: getFormString(formData, "email"),
+    username: getFormString(formData, "username"),
+  };
   try {
     const rawData: SignUpFormData = {
-      email: getFormString(formData, "email"),
+      ...inputs,
       image: getFormFiles(formData, "image")[0],
       password: getFormString(formData, "password"),
       passwordConfirmation: getFormString(formData, "passwordConfirmation"),
-      username: getFormString(formData, "username"),
     };
     const validatedFields = signupFormSchema.safeParse(rawData);
 
     if (!validatedFields.success) {
       return {
         errors: z.treeifyError(validatedFields.error),
+        inputs,
         message: "Hay errores en el formulario",
         success: false,
       };
@@ -88,6 +94,7 @@ export async function signup(
     }
     return {
       errors: { errors: [message] },
+      inputs,
       message,
       success: false,
     };
