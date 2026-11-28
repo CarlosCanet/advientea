@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "cn";
-import { Coffee, MoonStar, Sun, Sunset } from "lucide-react";
+import { MoonStar, Sun, Sunrise, Sunset } from "lucide-react";
 import Link from "next/link";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -22,7 +22,7 @@ const MOMENTS: Array<Moment> = [
     description:
       "Temperatura y tiempo de infusión, así como si hay o no cafeína presente. Y un primer copo de nieve de inspiración, con sus imágenes y su vídeo si los hay.",
     hour: HOURS.PART1,
-    icon: Coffee,
+    icon: Sunrise,
     name: "Madrugón",
   },
   {
@@ -32,7 +32,8 @@ const MOMENTS: Array<Moment> = [
     name: "Mediodía",
   },
   {
-    description: "El último copo de inspiración: un toque de energía hasta que llegue el ansiado momento del descanso.",
+    description:
+      "El último copo de nieve de inspiración: un toque de energía hasta que llegue el ansiado momento del descanso.",
     hour: HOURS.PART3,
     icon: Sunset,
     name: "Tarde",
