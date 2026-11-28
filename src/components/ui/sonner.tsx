@@ -22,8 +22,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-border": "var(--border)",
           "--normal-text": "var(--popover-foreground)",
           // richColors, in the theme's greens, red and honey instead of sonner's stock palette.
-          "--error-bg": "color-mix(in oklab, var(--destructive) 7%, white)",
-          "--error-border": "color-mix(in oklab, var(--destructive) 35%, white)",
+          "--error-bg": "var(--destructive-surface)",
+          "--error-border": "var(--destructive-border)",
           "--error-text": "var(--destructive)",
           "--info-bg": "var(--popover)",
           "--info-border": "var(--primary)",

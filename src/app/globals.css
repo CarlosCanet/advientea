@@ -62,6 +62,12 @@
   --accent: #b2ddb5;
   --accent-foreground: #203c25;
   --destructive: oklch(0.5 0.2 27); /* shadcn red is 3.6:1 on the card; this is 5.0:1 */
+  --destructive-surface: color-mix(
+    in oklab,
+    var(--destructive) 7%,
+    white
+  ); /* error toasts: destructive on it is 6.0:1 */
+  --destructive-border: color-mix(in oklab, var(--destructive) 35%, white);
   --border: #9fd7a2;
   --input: #203c25;
   --ring: #203c25; /* grass 12 */

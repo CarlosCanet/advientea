@@ -88,8 +88,9 @@ function DialogFooter({
       data-slot="dialog-footer"
       {...props}
     >
-      {children}
+      {/* Secondary first: on top on phones, on the left on desktop, and first for the keyboard. */}
       {showCloseButton && <DialogPrimitive.Close render={<Button variant="outline" />}>Cerrar</DialogPrimitive.Close>}
+      {children}
     </div>
   );
 }
