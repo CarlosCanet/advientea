@@ -91,7 +91,7 @@ export default function SignUpForm() {
                 <InputGroupInput
                   aria-describedby={describedBy(usernameId, usernameError)}
                   aria-invalid={!!usernameError || undefined}
-                  defaultValue={state?.inputs?.username}
+                  defaultValue={state?.inputs?.username ?? ""}
                   id={usernameId}
                   name="username"
                   required
@@ -111,7 +111,7 @@ export default function SignUpForm() {
                   aria-describedby={describedBy(emailId, emailError)}
                   aria-invalid={!!emailError || undefined}
                   autoComplete="username"
-                  defaultValue={state?.inputs?.email}
+                  defaultValue={state?.inputs?.email ?? ""}
                   id={emailId}
                   name="email"
                   required

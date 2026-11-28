@@ -9,6 +9,9 @@ export interface SignUpFormData {
   username: string;
 }
 
+/** What the sign-up form refills after a failure: never the password or the avatar file. */
+export type SignUpFormInputs = Pick<SignUpFormData, "email" | "username">;
+
 export interface ActionResponse {
   message: string;
   success: boolean;
@@ -23,7 +26,7 @@ export interface SignUpActionResponse {
       };
     };
   };
-  inputs?: SignUpFormData;
+  inputs?: SignUpFormInputs;
   message: string;
   success: boolean;
 }
@@ -136,8 +139,9 @@ export interface UpdateProfileActionResponse {
       };
     };
   };
-  inputs?: UpdateProfileFormData;
   message: string;
+  /** The password was changed although the rest of the profile was not saved. */
+  passwordChanged?: boolean;
   success: boolean;
 }
 
