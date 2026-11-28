@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "cn";
-import { Coffee, Feather, MoonStar } from "lucide-react";
+import { MoonStar, Sun, Sunrise, Sunset } from "lucide-react";
 import Link from "next/link";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -15,25 +15,32 @@ const HONEY_ACTION = "bg-honey text-honey-foreground hover:bg-honey/85";
 // Outline's own border is grass 12 and its hover a solid muted fill; on brand the border follows the text and the hover is the light veil of the navbar (7.35:1).
 const ON_BRAND_OUTLINE = "border-brand-foreground text-brand-foreground hover:bg-white/25 hover:text-brand-foreground";
 
-type Moment = { description: string; hours: Array<number>; icon: LucideIcon; name: string };
+type Moment = { description: string; hour: number; icon: LucideIcon; name: string };
 
 const MOMENTS: Array<Moment> = [
   {
     description:
       "Temperatura y tiempo de infusión, así como si hay o no cafeína presente. Y un primer copo de nieve de inspiración, con sus imágenes y su vídeo si los hay.",
-    hours: [HOURS.PART1],
-    icon: Coffee,
+    hour: HOURS.PART1,
+    icon: Sunrise,
     name: "Madrugón",
   },
   {
-    description: "Dos leves copos de nieve más, que completan la inspiración.",
-    hours: [HOURS.PART2, HOURS.PART3],
-    icon: Feather,
-    name: "Media mañana",
+    description: "Un segundo copo de nieve de inspiración, para hacer el día más llevadero.",
+    hour: HOURS.PART2,
+    icon: Sun,
+    name: "Mediodía",
+  },
+  {
+    description:
+      "El último copo de nieve de inspiración: un toque de energía hasta que llegue el ansiado momento del descanso.",
+    hour: HOURS.PART3,
+    icon: Sunset,
+    name: "Tarde",
   },
   {
     description: "Infusión seleccionada y lugar de compra (por si a alguien se le antoja).",
-    hours: [HOURS.TEA],
+    hour: HOURS.TEA,
     icon: MoonStar,
     name: "Noche nocturna",
   },
@@ -105,7 +112,7 @@ export default async function Home() {
             este orden:
           </p>
           <ol className="flex flex-col divide-y divide-foreground/10 text-left">
-            {MOMENTS.map(({ description, hours, icon: Icon, name }) => (
+            {MOMENTS.map(({ description, hour, icon: Icon, name }) => (
               <li className="flex items-center gap-4 py-4 first:pt-0 last:pb-0" key={name}>
                 <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-brand text-brand-foreground">
                   <Icon aria-hidden="true" className="size-6" />
@@ -113,14 +120,9 @@ export default async function Home() {
                 <div className="flex flex-col gap-1">
                   <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-base font-semibold">{name}</span>
-                    <span className="text-sm font-medium tabular-nums">
-                      {hours.map((hour, index) => (
-                        <span key={hour}>
-                          {index > 0 && " y "}
-                          <time dateTime={toHourLabel(hour)}>{toHourLabel(hour)}</time>
-                        </span>
-                      ))}
-                    </span>
+                    <time className="text-sm font-medium tabular-nums" dateTime={toHourLabel(hour)}>
+                      {toHourLabel(hour)}
+                    </time>
                   </p>
                   <p className="text-sm">{description}</p>
                 </div>
