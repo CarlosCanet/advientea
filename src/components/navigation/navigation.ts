@@ -27,6 +27,6 @@ export function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-// The bar's text is brand-ink; a light veil keeps it above 7:1, where a dark one would drop it under 4.5:1.
+// Text on brand is dark; a light veil keeps it above 7:1, where a dark one would drop it under 4.5:1.
 export const ON_BRAND_GHOST =
-  "hover:bg-white/25 hover:text-brand-ink aria-expanded:bg-white/35 aria-expanded:text-brand-ink";
+  "hover:bg-white/25 hover:text-brand-foreground aria-expanded:bg-white/35 aria-expanded:text-brand-foreground";

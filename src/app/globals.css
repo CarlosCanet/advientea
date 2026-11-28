@@ -17,7 +17,6 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
-  --color-brand-ink: var(--brand-ink);
   --color-honey: var(--honey);
   --color-honey-foreground: var(--honey-foreground);
   --color-primary: var(--primary);
@@ -49,10 +48,9 @@
   --card-foreground: #203c25;
   --popover: #daf1db; /* grass 4 */
   --popover-foreground: #203c25;
-  /* A fill only (2.3:1 on a card). White on it is 3.0:1: large text and icons only. */
+  /* A fill only (2.3:1 on a card). Text on it is dark at any size; white would be 3.0:1. */
   --brand: #6ba16f; /* the 2025 navbar green, oklch(0.657 0.093 146): navbar and headers */
-  --brand-foreground: #ffffff;
-  --brand-ink: #112416; /* the navbar's text: 5.4:1 on brand, 12.3:1 on card */
+  --brand-foreground: #112416; /* text on brand at any size: 5.4:1 (white was 3.0:1), 12.3:1 on card */
   --honey: #f3d673; /* amber 6 */
   --honey-foreground: #4f3422; /* amber 12 */
   --primary: #55724e; /* "té verde": white on it is 5.4:1 */
@@ -71,7 +69,7 @@
   --radius: 0.625rem;
 }
 
-/* One 2px outline set 2px apart; green surfaces switch it to white so it keeps 3:1 (WCAG 1.4.11). */
+/* One 2px outline set 2px apart; green surfaces switch it to brand-foreground, 5.4:1 there (WCAG 1.4.11). */
 @utility focus-ring {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

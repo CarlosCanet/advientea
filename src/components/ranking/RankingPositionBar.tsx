@@ -40,7 +40,7 @@ export default function RankingPositionBar({ label, targetId }: RankingPositionB
 
   return (
     // `invisible` instead of unmounting keeps the page height steady while scrolling.
-    // A brand surface around the link keeps its white focus outline on dark green, not on the leaves.
+    // The link floats over the list and the leaves; a brand surface gives its text and focus outline one solid backdrop.
     <div
       className={cn(
         "sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 rounded-2xl bg-brand p-1.5 text-brand-foreground shadow-lg",
