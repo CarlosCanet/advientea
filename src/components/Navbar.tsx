@@ -6,6 +6,7 @@ import type { NavUser } from "@/components/navigation/navigation";
 import { signout } from "@/app/actions/authActions";
 import DesktopNav from "@/components/navigation/DesktopNav";
 import MobileNav from "@/components/navigation/MobileNav";
+import NavbarHeader from "@/components/navigation/NavbarHeader";
 import { ON_BRAND_GHOST } from "@/components/navigation/navigation";
 import ProfileMenu from "@/components/navigation/ProfileMenu";
 import { buttonVariants } from "@/components/ui/button";
@@ -36,25 +37,29 @@ async function Navbar() {
     : null;
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-foreground shadow-sm">
-      <nav aria-label="Principal" className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:px-6">
+    <NavbarHeader className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-ink shadow-sm">
+      <nav
+        aria-label="Principal"
+        className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6"
+      >
         <Link
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            "h-12 min-w-0 gap-2 px-2 font-display text-2xl font-normal md:text-xl lg:text-2xl pointer-coarse:h-12",
+            "h-12 min-w-0 shrink gap-2 pr-3 pl-1.5 font-display text-2xl font-normal md:text-xl lg:min-w-fit lg:justify-self-start lg:text-2xl pointer-coarse:h-12",
             ON_BRAND_GHOST,
           )}
           href="/"
         >
-          <Image alt="" className="size-10" height={40} src="/LogoAdvientea.png" width={40} />
-          <span className="truncate">
+          <Image alt="" className="size-9" height={36} src="/LogoAdvientea.png" width={36} />
+          {/* Griffy has no italic: the slanted "té" overhangs its box, and the padding keeps truncate from clipping it. */}
+          <span className="truncate pr-[0.2em]">
             Advien<i>té</i> {edition?.year}
           </span>
         </Link>
 
         <DesktopNav canManage={canManage} signedIn={user !== null} />
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 lg:justify-self-end">
           {user ? (
             <div className="hidden md:block">
               <ProfileMenu signoutFormId={SIGNOUT_FORM_ID} user={user} />
@@ -64,7 +69,7 @@ async function Navbar() {
               <Link
                 className={cn(
                   buttonVariants({ variant: "outline" }),
-                  "border-brand-foreground/60 text-brand-foreground",
+                  "border-brand-ink/60 text-brand-ink",
                   ON_BRAND_GHOST,
                 )}
                 href="/sign-up"
@@ -85,7 +90,7 @@ async function Navbar() {
         {/* The form lives outside the popups: a menu or sheet unmounts its content before a nested form could submit. */}
         {user && <form action={signout} className="hidden" id={SIGNOUT_FORM_ID} />}
       </nav>
-    </header>
+    </NavbarHeader>
   );
 }
 export default Navbar;

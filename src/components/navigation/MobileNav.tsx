@@ -8,6 +8,7 @@ import { useState } from "react";
 import type { NavItem, NavUser } from "@/components/navigation/navigation";
 
 import { isActivePath, MANAGEMENT_ITEMS, ON_BRAND_GHOST, toPrimaryItems } from "@/components/navigation/navigation";
+import NavLabel from "@/components/navigation/NavLabel";
 import ProfileImage from "@/components/profile/ProfileImage";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -44,7 +45,7 @@ function MobileNav({
         onClick={close}
       >
         <item.icon aria-hidden />
-        {item.label}
+        <NavLabel item={item} />
       </Link>
     </li>
   );
