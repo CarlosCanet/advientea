@@ -40,7 +40,7 @@ export default function StoryTeaComponent({
       )}
       {isPart1Released && <CarouselComponent images={story.images} />}
       {parts.length > 0 && (
-        <ol className="ms-3 border-s-2 border-brand/40">
+        <ol className="ms-3 border-s-2 border-primary/40">
           {parts.map((part) =>
             part.isReleased ? (
               <li className="relative ps-7 pb-8 last:pb-1" key={part.hour}>

@@ -65,8 +65,8 @@ The UI is moving from daisyUI to **shadcn/ui** (Base UI primitives, `base-maia` 
 ### Colour and type
 
 - Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (the daisyUI theme's `#9fd7a2`, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` (the daisyUI navbar green `#6ba16f`, a fill for the navbar and headers; white on it only as large text or icons), `primary` ("té verde" `#55724e`, buttons and green icons on light surfaces), `honey` (amber 6, the main action on a dark surface and "today"), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
-- `brand` / `primary` is a fill only: as text on a card it fails contrast (4.1:1). Text and links on cards use `text-foreground`; links are underlined.
-- Form controls, tables, lists and badges go on light surfaces (`bg-card`, `bg-popover`). A `bg-brand` surface holds only headings and text in `text-brand-foreground`, the honey main action and outline or ghost buttons: on it, placeholders, muted text, grass 12 text and `bg-primary` fills are unreadable or invisible.
+- `brand` and `primary` are fills, not text colours: on a card `brand` is 2.3:1 and `primary` 4.1:1. Text and links on cards use `text-foreground`; links are underlined. Green icons and strokes on light surfaces use `primary` (3:1 or more), never `brand`.
+- Form controls, tables, lists and badges go on light surfaces (`bg-card`, `bg-popover`). A `bg-brand` surface holds only large text in `text-brand-foreground` (white is 3.0:1 there: headings, the wordmark, 18.66 px bold or 24 px and up), icons, the honey main action and outline or ghost buttons; marks on it are white, not honey (2.1:1), and hover veils are dark (`bg-black/10`). On it, placeholders, muted text, grass 12 text and `bg-primary` fills are unreadable or invisible.
 - Light only: there is no dark mode.
 - Fonts: Figtree for everything (`font-sans`, the default); Griffy (`font-display`) only for the wordmark, page titles, day numbers, the "…Té" puns in headings and the home welcome text.
 
