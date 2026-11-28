@@ -44,13 +44,14 @@ async function Navbar() {
         <Link
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            "h-12 min-w-0 gap-2 pr-4 pl-1.5 font-display text-2xl font-normal md:text-xl lg:justify-self-start lg:text-2xl pointer-coarse:h-12",
+            "h-12 min-w-0 shrink gap-2 pr-3 pl-1.5 font-display text-2xl font-normal md:text-xl lg:min-w-fit lg:justify-self-start lg:text-2xl pointer-coarse:h-12",
             ON_BRAND_GHOST,
           )}
           href="/"
         >
           <Image alt="" className="size-9" height={36} src="/LogoAdvientea.png" width={36} />
-          <span className="truncate">
+          {/* Griffy has no italic: the slanted "té" overhangs its box, and the padding keeps truncate from clipping it. */}
+          <span className="truncate pr-[0.2em]">
             Advien<i>té</i> {edition?.year}
           </span>
         </Link>
