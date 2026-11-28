@@ -1,95 +1,163 @@
 "use client";
 
-import { Play, RotateCcw } from "lucide-react";
+import { cn } from "cn";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { playAlarm, stopAlarm, unlockAlarm } from "@/lib/timer-alarm";
 
 interface TimerProps {
   isPlayingSound?: boolean;
+  /** Called with true while the countdown runs or is paused, false once it is back at the start. */
+  onActiveChange?: (isActive: boolean) => void;
   seconds: number;
+  /** `large` when the timer is the page; `compact` inside other content, like a day's brewing notes. */
+  size?: "compact" | "large";
 }
 
-export default function Timer({ isPlayingSound = true, seconds }: TimerProps) {
+function toClockLabel(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+}
+
+export default function Timer({ isPlayingSound = true, onActiveChange, seconds, size = "compact" }: TimerProps) {
   const [isRunning, setIsRunning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number>(seconds);
   const [isFinished, setIsFinished] = useState(false);
   const endTimeRef = useRef<null | number>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
+  // Milliseconds, so a pause does not round the remaining time up to the next second.
+  const remainingMsRef = useRef(seconds * 1000);
+  const mainButtonRef = useRef<HTMLButtonElement>(null);
 
   const startTimer = () => {
-    if (!audioRef.current) {
-      audioRef.current = new Audio("/pourTea.mp3");
+    stopAlarm();
+    if (isPlayingSound) {
+      unlockAlarm();
     }
-    endTimeRef.current = Date.now() + timeLeft * 1000;
+    endTimeRef.current = Date.now() + remainingMsRef.current;
     setIsFinished(false);
+    setIsPaused(false);
     setIsRunning(true);
   };
 
-  const resetTimer = () => {
-    setIsRunning(false);
-    setTimeLeft(seconds);
+  const pauseTimer = () => {
+    if (endTimeRef.current !== null) {
+      remainingMsRef.current = Math.max(endTimeRef.current - Date.now(), 0);
+    }
     endTimeRef.current = null;
+    setIsRunning(false);
+    setIsPaused(true);
   };
 
-  const formatTime = (totalSeconds: number) => {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  const resetTimer = () => {
+    // "Reiniciar" disappears with the reset; the main button stays and becomes "Empezar".
+    mainButtonRef.current?.focus();
+    endTimeRef.current = null;
+    remainingMsRef.current = seconds * 1000;
+    setIsRunning(false);
+    setIsPaused(false);
+    setTimeLeft(seconds);
   };
 
   useEffect(() => {
-    if (!isRunning || !endTimeRef.current) return;
+    onActiveChange?.(isRunning || isPaused);
+  }, [isPaused, isRunning, onActiveChange]);
+
+  useEffect(() => stopAlarm, []);
+
+  useEffect(() => {
+    if (!isRunning) {
+      return;
+    }
 
     const intervalId = setInterval(() => {
-      const now = Date.now();
-      const difference = endTimeRef.current! - now;
+      if (endTimeRef.current === null) {
+        return;
+      }
+      const difference = endTimeRef.current - Date.now();
 
       if (difference <= 0) {
-        setIsFinished(true);
-        if (isPlayingSound) {
-          audioRef.current?.play();
-        }
+        clearInterval(intervalId);
+        endTimeRef.current = null;
+        remainingMsRef.current = seconds * 1000;
         setTimeLeft(seconds);
         setIsRunning(false);
-        clearInterval(intervalId);
+        setIsFinished(true);
+        if (isPlayingSound) {
+          playAlarm();
+        }
       } else {
         setTimeLeft(Math.ceil(difference / 1000));
       }
     }, 200);
 
     return () => clearInterval(intervalId);
-  }, [isRunning, seconds]);
+  }, [isPlayingSound, isRunning, seconds]);
+
+  const changeFinishedOpen = (isOpen: boolean) => {
+    if (!isOpen) {
+      stopAlarm();
+    }
+    setIsFinished(isOpen);
+  };
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-center gap-4">
+      <div className={cn("flex flex-col items-center", size === "large" ? "gap-4" : "gap-3")}>
         <div
           aria-label="Temporizador"
-          className="rounded-xl border border-input bg-popover px-4 py-1.5 text-2xl font-semibold tabular-nums"
+          className={cn(
+            "leading-none font-semibold tracking-tight tabular-nums",
+            size === "large" ? "text-6xl sm:text-7xl" : "text-4xl",
+          )}
           role="timer"
         >
-          {formatTime(timeLeft)}
+          {toClockLabel(timeLeft)}
         </div>
-        {!isRunning ? (
-          <Button className="min-w-32" onClick={startTimer} size="lg">
-            <Play data-icon="inline-start" />
-            Empezar
-          </Button>
-        ) : (
-          <Button className="min-w-32" onClick={resetTimer} size="lg" variant="outline">
-            <RotateCcw data-icon="inline-start" />
-            Reiniciar
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {isRunning ? (
+            <Button className="min-w-32" onClick={pauseTimer} ref={mainButtonRef} size="lg" variant="outline">
+              <Pause data-icon="inline-start" />
+              Pausar
+            </Button>
+          ) : isPaused ? (
+            <Button className="min-w-32" onClick={startTimer} ref={mainButtonRef} size="lg" variant="outline">
+              <Play data-icon="inline-start" />
+              Reanudar
+            </Button>
+          ) : (
+            <Button className="min-w-32" disabled={seconds <= 0} onClick={startTimer} ref={mainButtonRef} size="lg">
+              <Play data-icon="inline-start" />
+              Empezar
+            </Button>
+          )}
+          {(isRunning || isPaused) && (
+            <Button onClick={resetTimer} size="lg" variant="ghost">
+              <RotateCcw data-icon="inline-start" />
+              Reiniciar
+            </Button>
+          )}
+        </div>
       </div>
-      <Dialog onOpenChange={setIsFinished} open={isFinished}>
+      <Dialog onOpenChange={changeFinishedOpen} open={isFinished}>
         <DialogContent showCloseButton={false}>
           <DialogHeader className="items-center text-center">
             <DialogTitle className="text-xl font-semibold">
               Es la hora de servir<span className="italic">Té</span>
             </DialogTitle>
+            <DialogDescription className="text-base text-foreground">¡El té está listo!</DialogDescription>
           </DialogHeader>
           <DialogFooter className="sm:justify-center">
             <DialogClose render={<Button variant="outline" />}>Cerrar</DialogClose>
