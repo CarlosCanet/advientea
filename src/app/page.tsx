@@ -12,7 +12,7 @@ import { getActiveEdition, getOpenParticipationByUserId, getSession } from "@/li
 const HEADER_ACTION =
   "h-auto min-h-11 px-8 py-3 text-center text-lg font-semibold whitespace-normal shadow-xl pointer-coarse:h-auto";
 const HONEY_ACTION = "bg-honey text-honey-foreground hover:bg-honey/85";
-// Outline's own border is grass 12 and its hover veil dark; on brand the text is dark, so the border follows it and the veil is light (7.35:1).
+// Outline's own border is grass 12 and its hover a solid muted fill; on brand the border follows the text and the hover is the light veil of the navbar (7.35:1).
 const ON_BRAND_OUTLINE = "border-brand-foreground text-brand-foreground hover:bg-white/25 hover:text-brand-foreground";
 
 type Moment = { description: string; hours: Array<number>; icon: LucideIcon; name: string };
