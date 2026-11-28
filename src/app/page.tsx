@@ -7,7 +7,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { HOURS, toHourLabel } from "@/lib/advientea-rules";
-import { getActiveEdition, getSession } from "@/lib/dal";
+import { getActiveEdition, getOpenParticipationByUserId, getSession } from "@/lib/dal";
 
 const HEADER_ACTION =
   "h-auto min-h-11 px-8 py-3 text-center text-lg font-semibold whitespace-normal shadow-xl pointer-coarse:h-auto";
@@ -20,13 +20,14 @@ type Moment = { description: string; hours: Array<number>; icon: LucideIcon; nam
 
 const MOMENTS: Array<Moment> = [
   {
-    description: "Temperatura y tiempo de infusión, así como si hay o no cafeína presente.",
+    description:
+      "Temperatura y tiempo de infusión, así como si hay o no cafeína presente. Y un primer copo de nieve de inspiración, con sus imágenes y su vídeo si los hay.",
     hours: [HOURS.PART1],
     icon: Coffee,
     name: "Madrugón",
   },
   {
-    description: "Un leve copo de nieve de inspiración.",
+    description: "Dos leves copos de nieve más, que completan la inspiración.",
     hours: [HOURS.PART2, HOURS.PART3],
     icon: Feather,
     name: "Media mañana",
@@ -46,12 +47,15 @@ export default async function Home() {
   // Without an edition the header already offers signing in, or the participant's tea: the card does not repeat it.
   const showSignInBelow = !isSignedIn && isEditionActive;
   const showMyTeaBelow = isSignedIn && isEditionActive;
+  // Off season only someone enrolled in the edition in preparation has a tea to prepare.
+  const hasTeaToPrepare =
+    isSignedIn && !isEditionActive && (await getOpenParticipationByUserId(session.user.id)) !== null;
 
   return (
     <div className="mt-16 flex flex-col items-center justify-center gap-6 p-4">
       <header className="relative max-w-md overflow-hidden rounded-2xl bg-brand text-brand-foreground shadow-lg before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:-scale-x-100 before:bg-no-repeat before:bg-left before:bg-size-[auto_100%] before:opacity-10 before:[mask-image:linear-gradient(to_right,black_15%,transparent_65%)] before:pointer-events-none">
         <div className="relative flex flex-col gap-2 p-6">
-          <h1 className="mb-4 text-center font-display text-4xl font-semibold text-honey">
+          <h1 className="mb-4 text-center font-display text-4xl font-semibold text-brand-foreground">
             Advien<i>té</i>
           </h1>
           <p className="mb-6 text-center font-display text-lg">
@@ -73,9 +77,11 @@ export default async function Home() {
                 </span>
               </Link>
             ) : isSignedIn ? (
-              <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/my-tea">
-                Prepara tu té
-              </Link>
+              hasTeaToPrepare && (
+                <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/my-tea">
+                  Prepara tu té
+                </Link>
+              )
             ) : (
               <>
                 <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/sign-in">

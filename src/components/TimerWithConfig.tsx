@@ -7,9 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { unlockAlarm } from "@/lib/timer-alarm";
 
 const MIN_SECONDS = 15;
 const MAX_SECONDS = 600;
+// focusableWhenDisabled sets aria-disabled and data-disabled instead of disabled, so the button's disabled: styles miss.
+const STEP_DISABLED =
+  "data-disabled:opacity-50 data-disabled:hover:bg-transparent data-disabled:active:not-aria-[haspopup]:translate-y-0";
 
 type Step = { add: string; label: string; seconds: number; subtract: string };
 
@@ -29,6 +33,14 @@ export default function TimerWithConfig() {
     setSeconds((prevState) => Math.max(Math.min(prevState + deltaSeconds, MAX_SECONDS), MIN_SECONDS));
   };
 
+  // Turning the sound on is a user gesture too: unlocking here lets the alarm sound when it was off at Start.
+  const changeSound = (isOn: boolean) => {
+    if (isOn) {
+      unlockAlarm();
+    }
+    setIsPlayingSound(isOn);
+  };
+
   return (
     <Card className="w-full max-w-xl text-center">
       <CardHeader>
@@ -44,6 +56,7 @@ export default function TimerWithConfig() {
             <div aria-label={step.label} className="flex items-center gap-2" key={step.label} role="group">
               <Button
                 aria-label={step.subtract}
+                className={STEP_DISABLED}
                 disabled={isTimerActive || seconds <= MIN_SECONDS}
                 focusableWhenDisabled
                 onClick={() => changeSeconds(-step.seconds)}
@@ -57,6 +70,7 @@ export default function TimerWithConfig() {
               </span>
               <Button
                 aria-label={step.add}
+                className={STEP_DISABLED}
                 disabled={isTimerActive || seconds >= MAX_SECONDS}
                 focusableWhenDisabled
                 onClick={() => changeSeconds(step.seconds)}
@@ -68,7 +82,7 @@ export default function TimerWithConfig() {
             </div>
           ))}
           <Label className="text-base font-semibold pointer-coarse:min-h-11" htmlFor={soundSwitchId}>
-            <Switch checked={isPlayingSound} id={soundSwitchId} onCheckedChange={setIsPlayingSound} />
+            <Switch checked={isPlayingSound} id={soundSwitchId} onCheckedChange={changeSound} />
             Con sonido
           </Label>
         </div>

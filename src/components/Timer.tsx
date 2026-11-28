@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { playAlarm, stopAlarm, unlockAlarm } from "@/lib/timer-alarm";
 
 interface TimerProps {
   isPlayingSound?: boolean;
@@ -38,18 +39,12 @@ export default function Timer({ isPlayingSound = true, onActiveChange, seconds, 
   const endTimeRef = useRef<null | number>(null);
   // Milliseconds, so a pause does not round the remaining time up to the next second.
   const remainingMsRef = useRef(seconds * 1000);
-  const audioRef = useRef<HTMLAudioElement>(null);
   const mainButtonRef = useRef<HTMLButtonElement>(null);
 
   const startTimer = () => {
-    if (!audioRef.current) {
-      const audio = new Audio("/pourTea.mp3");
-      // Safari (iOS above all) refuses play() outside a user gesture: playing and stopping it inside this click
-      // unlocks the element, so the alarm can sound from the interval later.
-      audio.play().catch(() => {});
-      audio.pause();
-      audio.currentTime = 0;
-      audioRef.current = audio;
+    stopAlarm();
+    if (isPlayingSound) {
+      unlockAlarm();
     }
     endTimeRef.current = Date.now() + remainingMsRef.current;
     setIsFinished(false);
@@ -80,10 +75,7 @@ export default function Timer({ isPlayingSound = true, onActiveChange, seconds, 
     onActiveChange?.(isRunning || isPaused);
   }, [isPaused, isRunning, onActiveChange]);
 
-  useEffect(() => {
-    const audio = audioRef;
-    return () => audio.current?.pause();
-  }, []);
+  useEffect(() => stopAlarm, []);
 
   useEffect(() => {
     if (!isRunning) {
@@ -104,8 +96,7 @@ export default function Timer({ isPlayingSound = true, onActiveChange, seconds, 
         setIsRunning(false);
         setIsFinished(true);
         if (isPlayingSound) {
-          // A refused playback (autoplay rules, no audio output) must not surface as an unhandled rejection.
-          audioRef.current?.play().catch(() => {});
+          playAlarm();
         }
       } else {
         setTimeLeft(Math.ceil(difference / 1000));
@@ -114,6 +105,13 @@ export default function Timer({ isPlayingSound = true, onActiveChange, seconds, 
 
     return () => clearInterval(intervalId);
   }, [isPlayingSound, isRunning, seconds]);
+
+  const changeFinishedOpen = (isOpen: boolean) => {
+    if (!isOpen) {
+      stopAlarm();
+    }
+    setIsFinished(isOpen);
+  };
 
   return (
     <>
@@ -153,7 +151,7 @@ export default function Timer({ isPlayingSound = true, onActiveChange, seconds, 
           )}
         </div>
       </div>
-      <Dialog onOpenChange={setIsFinished} open={isFinished}>
+      <Dialog onOpenChange={changeFinishedOpen} open={isFinished}>
         <DialogContent showCloseButton={false}>
           <DialogHeader className="items-center text-center">
             <DialogTitle className="text-xl font-semibold">
