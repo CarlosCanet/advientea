@@ -26,11 +26,6 @@ export function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-// Ghost's default hover is a light fill with dark text; on the brand bar a dark veil keeps white text above 3:1 (a white one drops it to 2.5:1).
+// The bar's text is brand-ink; a light veil keeps it above 7:1, where a dark one would drop it under 4.5:1.
 export const ON_BRAND_GHOST =
-  "hover:bg-black/10 hover:text-brand-foreground aria-expanded:bg-black/15 aria-expanded:text-brand-foreground";
-
-// The current section on the bar: a white stroke under the label (honey is 2.1:1 on brand), shown by adding ACTIVE_MARK_ON.
-export const ACTIVE_MARK =
-  "relative after:pointer-events-none after:absolute after:inset-x-3 after:bottom-1 after:h-0.75 after:rounded-full after:bg-brand-foreground after:opacity-0";
-export const ACTIVE_MARK_ON = "after:opacity-100";
+  "hover:bg-white/25 hover:text-brand-ink aria-expanded:bg-white/35 aria-expanded:text-brand-ink";

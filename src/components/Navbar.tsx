@@ -36,7 +36,7 @@ async function Navbar() {
     : null;
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-foreground shadow-sm">
+    <header className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-ink shadow-sm">
       <nav
         aria-label="Principal"
         className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6"
@@ -68,7 +68,7 @@ async function Navbar() {
               <Link
                 className={cn(
                   buttonVariants({ variant: "outline" }),
-                  "border-brand-foreground/60 text-brand-foreground",
+                  "border-brand-ink/60 text-brand-ink",
                   ON_BRAND_GHOST,
                 )}
                 href="/sign-up"
