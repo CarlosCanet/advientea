@@ -21,6 +21,19 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-bg": "var(--popover)",
           "--normal-border": "var(--border)",
           "--normal-text": "var(--popover-foreground)",
+          // richColors, in the theme's greens, red and honey instead of sonner's stock palette.
+          "--error-bg": "color-mix(in oklab, var(--destructive) 7%, white)",
+          "--error-border": "color-mix(in oklab, var(--destructive) 35%, white)",
+          "--error-text": "var(--destructive)",
+          "--info-bg": "var(--popover)",
+          "--info-border": "var(--primary)",
+          "--info-text": "var(--popover-foreground)",
+          "--success-bg": "var(--card)",
+          "--success-border": "var(--primary)",
+          "--success-text": "var(--card-foreground)",
+          "--warning-bg": "color-mix(in oklab, var(--honey) 45%, var(--popover))",
+          "--warning-border": "var(--honey)",
+          "--warning-text": "var(--honey-foreground)",
         } as React.CSSProperties
       }
       theme="light"
