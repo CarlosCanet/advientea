@@ -37,16 +37,19 @@ async function Navbar() {
 
   return (
     <header className="fixed inset-x-0 top-0 z-50 h-16 bg-brand text-brand-foreground shadow-sm">
-      <nav aria-label="Principal" className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:px-6">
+      <nav
+        aria-label="Principal"
+        className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6"
+      >
         <Link
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            "h-12 min-w-0 gap-2 px-2 font-display text-2xl font-normal md:text-xl lg:text-2xl pointer-coarse:h-12",
+            "h-12 min-w-0 gap-2 pr-4 pl-1.5 font-display text-2xl font-normal md:text-xl lg:justify-self-start lg:text-2xl pointer-coarse:h-12",
             ON_BRAND_GHOST,
           )}
           href="/"
         >
-          <Image alt="" className="size-10" height={40} src="/LogoAdvientea.png" width={40} />
+          <Image alt="" className="size-9" height={36} src="/LogoAdvientea.png" width={36} />
           <span className="truncate">
             Advien<i>té</i> {edition?.year}
           </span>
@@ -54,7 +57,7 @@ async function Navbar() {
 
         <DesktopNav canManage={canManage} signedIn={user !== null} />
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 lg:justify-self-end">
           {user ? (
             <div className="hidden md:block">
               <ProfileMenu signoutFormId={SIGNOUT_FORM_ID} user={user} />

@@ -37,7 +37,7 @@ function DesktopNav({ canManage, signedIn }: { canManage: boolean; signedIn: boo
               aria-current={active ? "page" : undefined}
               className={cn(
                 buttonVariants({ variant: "ghost" }),
-                "px-2.5 lg:px-3",
+                "px-2.5 lg:px-3 lg:text-base",
                 ON_BRAND_GHOST,
                 ACTIVE_MARK,
                 active && ACTIVE_MARK_ON,
@@ -55,7 +55,7 @@ function DesktopNav({ canManage, signedIn }: { canManage: boolean; signedIn: boo
             <DropdownMenuTrigger
               render={
                 <Button
-                  className={cn("px-2.5 lg:px-3", ON_BRAND_GHOST, ACTIVE_MARK, managing && ACTIVE_MARK_ON)}
+                  className={cn("px-2.5 lg:px-3 lg:text-base", ON_BRAND_GHOST, ACTIVE_MARK, managing && ACTIVE_MARK_ON)}
                   variant="ghost"
                 />
               }
