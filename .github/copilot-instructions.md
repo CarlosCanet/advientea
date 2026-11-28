@@ -7,7 +7,7 @@ applyTo: "**/*.tsx, **/*.ts, **/*.jsx, **/*.js, **/*.css"
 
 ## Project Architecture
 
-This is a Next.js 16.0 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and daisyUI 5.1.23 components.
+This is a Next.js 16.0 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and shadcn/ui (Base UI) components.
 
 **Project Type:** Advent Tea Calendar with gamification, user authentication, and daily challenges.
 
@@ -15,7 +15,7 @@ This is a Next.js 16.0 project using the App Router pattern with TypeScript, fea
 
 - Next.js 16.0 with App Router (`src/app/` structure)
 - React 19.2 with TypeScript 5
-- Tailwind CSS v4.1.13+ + daisyUI 5.3.9+
+- Tailwind CSS v4.1.13+ + shadcn/ui (Base UI)
 - Turbopack for development and builds (stable in v16)
 - Figtree and Griffy from `next/font/google` (self-hosted)
 - Prisma ORM with PostgreSQL (development)
@@ -48,7 +48,7 @@ npm run test   # Run tests with Vitest
 
 ## CSS & Styling Conventions
 
-The UI is moving from daisyUI to **shadcn/ui** (Base UI primitives, `base-maia` style, lucide icons) on the `feat/shadcn` branch; the plan is `.docs/PLAN-SHADCN.md`. Until daisyUI is removed, both load: `globals.css` bridges daisyUI's colours to the shadcn tokens. **New code uses shadcn components and Tailwind utilities only, never daisyUI classes** (`btn`, `card`, `modal`, `badge`, `bg-base-*`, `text-error`…).
+The UI is built with **shadcn/ui** (Base UI primitives, `base-maia` style, lucide icons). **Use shadcn components and Tailwind utilities only.**
 
 ### Components
 
@@ -64,7 +64,7 @@ The UI is moving from daisyUI to **shadcn/ui** (Base UI primitives, `base-maia` 
 
 ### Colour and type
 
-- Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (the daisyUI theme's `#9fd7a2`, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` (the daisyUI navbar green `#6ba16f`, a fill for the navbar and headers; white on it only as large text or icons), `primary` ("té verde" `#55724e`, buttons and green icons on light surfaces), `honey` (amber 6, the main action on a dark surface and "today"), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
+- Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (`#9fd7a2`, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` (`#6ba16f`, a fill for the navbar and headers; white on it only as large text or icons), `primary` ("té verde" `#55724e`, buttons and green icons on light surfaces), `honey` (amber 6, the main action on a dark surface and "today"), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
 - `brand` and `primary` are fills, not text colours: on a card `brand` is 2.3:1 and `primary` 4.1:1. Text and links on cards use `text-foreground`; links are underlined. Green icons and strokes on light surfaces use `primary` (3:1 or more), never `brand`.
 - Form controls, tables, lists and badges go on light surfaces (`bg-card`, `bg-popover`). A `bg-brand` surface holds only large text in `text-brand-foreground` (white is 3.0:1 there: headings, the wordmark, 18.66 px bold or 24 px and up), icons, the honey main action and outline or ghost buttons; marks on it are white, not honey (2.1:1), and hover veils are dark (`bg-black/10`). On it, placeholders, muted text, grass 12 text and `bg-primary` fills are unreadable or invisible.
 - Light only: there is no dark mode.
@@ -198,7 +198,7 @@ src/app/
 
 ### Key Dependencies
 
-- **daisyUI 5.1.23**: Component library with specific v5 syntax rules
+- **shadcn/ui**: Base UI components copied into `src/components/ui/`, styled with Tailwind utilities
 - **@tailwindcss/postcss**: Required for Tailwind v4 processing
 - **eslint-config-next**: Integrated linting with TypeScript support
 
@@ -228,7 +228,7 @@ Minimal setup in `postcss.config.mjs` using only `@tailwindcss/postcss` plugin f
 3. **Implement server-side logic** - Build Server Components and data fetching
 4. **Build client components** - Add interactivity with "use client" components
 5. **Add proper error handling** - Implement error boundaries and loading states
-6. **Implement responsive styling** - Apply daisyUI components with Tailwind utilities
+6. **Implement responsive styling** - Apply shadcn components with Tailwind utilities
 7. **Add loading states** - Use `loading.tsx` files and Suspense boundaries
 8. **Optimize performance** - Check bundle size and implement code splitting
 
