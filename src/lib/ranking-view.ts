@@ -9,7 +9,7 @@ export interface RankingView {
   rest: RankingEntry[];
 }
 
-/** Splits a ranking, already sorted by the ranking service, into podium and rest, and finds the current user. */
+// Not re-sorted: the ranking service already orders the entries.
 export function toRankingView(entries: ReadonlyArray<RankingEntry>, currentUserId: null | string): RankingView {
   const podium = entries.slice(0, PODIUM_SIZE);
   const rest = entries.slice(PODIUM_SIZE);

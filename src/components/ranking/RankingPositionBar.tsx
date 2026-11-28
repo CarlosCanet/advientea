@@ -12,10 +12,9 @@ interface RankingPositionBarProps {
 // A row under the fixed navbar (h-16) is not in view.
 const VIEWPORT_MARGIN = "-64px 0px 0px 0px";
 
-/** The current user's place, stuck to the bottom of the screen while their row is out of view. */
 export default function RankingPositionBar({ label, targetId }: RankingPositionBarProps) {
-  // Starts shown, so the server render (and a page without JavaScript) has the bar.
-  const [isTargetInView, setIsTargetInView] = useState(false);
+  // Starts hidden so it does not flash when the row is already on screen; `noscript:visible` keeps it without JavaScript.
+  const [isTargetOutOfView, setIsTargetOutOfView] = useState(false);
 
   useEffect(() => {
     const target = document.getElementById(targetId);
@@ -24,7 +23,7 @@ export default function RankingPositionBar({ label, targetId }: RankingPositionB
     }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setIsTargetInView(entry.isIntersecting);
+        setIsTargetOutOfView(!entry.isIntersecting);
       },
       { rootMargin: VIEWPORT_MARGIN },
     );
@@ -45,7 +44,7 @@ export default function RankingPositionBar({ label, targetId }: RankingPositionB
     <div
       className={cn(
         "sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 rounded-2xl bg-brand p-1.5 text-brand-foreground shadow-lg",
-        isTargetInView && "invisible",
+        !isTargetOutOfView && "invisible noscript:visible",
       )}
     >
       <a

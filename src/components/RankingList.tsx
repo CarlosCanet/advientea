@@ -16,7 +16,6 @@ interface RankingListProps {
 
 const CURRENT_USER_ANCHOR = "tu-posicion";
 
-/** Podium places by their index in the podium: the first stands in the middle and tallest. */
 const PODIUM_PLACES = [
   { avatar: "size-16", column: "col-start-2", step: "h-20 text-4xl", surface: "bg-honey text-honey-foreground" },
   { avatar: "size-12", column: "col-start-1", step: "h-14 text-3xl", surface: "bg-card text-card-foreground" },
@@ -24,7 +23,10 @@ const PODIUM_PLACES = [
 ];
 
 function toPointsLabel(points: number): string {
-  return points < 0 ? "Próximamente" : `${points} puntos`;
+  if (points < 0) {
+    return "Próximamente";
+  }
+  return points === 1 ? "1 punto" : `${points} puntos`;
 }
 
 export default function RankingList({ currentUserId, ranking }: RankingListProps) {
@@ -35,7 +37,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
           <EmptyMedia variant="icon">
             <Trophy />
           </EmptyMedia>
-          <EmptyTitle className="text-base">Nadie ha jugado todavía.</EmptyTitle>
+          <EmptyTitle className="text-base">Nadie ha apostado en este ranking.</EmptyTitle>
         </EmptyHeader>
       </Empty>
     );
@@ -64,9 +66,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
                 <ProfileImage className={place.avatar} image={entry.avatar} isDecorative name={entry.username} />
                 {isCurrentUser && <Badge className="absolute -bottom-2 left-1/2 -translate-x-1/2 shadow-sm">Tú</Badge>}
               </div>
-              <p className="mt-3 line-clamp-2 w-full text-sm font-semibold break-words sm:text-base">
-                {entry.username}
-              </p>
+              <p className="mt-3 w-full text-sm font-semibold break-words sm:text-base">{entry.username}</p>
               <p className="text-xs font-medium tabular-nums sm:text-sm">{toPointsLabel(entry.points)}</p>
               <p aria-hidden="true" className={cn("flex items-center font-bold tabular-nums", place.step)}>
                 {entry.rank}º
