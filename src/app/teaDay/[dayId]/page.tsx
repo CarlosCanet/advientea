@@ -15,6 +15,7 @@ import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
 import { getTodayDayNumber, toDayDateLabel, toNameRevealLabel } from "@/lib/day-view";
+import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 interface TeaDayPageProps {
   params: Promise<{ dayId: string }>;
@@ -31,8 +32,16 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   const simulated = Boolean((await searchParams).simulated);
   const tea = day.participation?.tea ?? null;
   const session = await getSession();
+  const viewer = toViewer(session);
+  const isInsider = await isEditionInsider(viewer, day.year);
   const editionInfo = await getEditionInfo(day.year);
-  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, simulated, now);
+  const advienteaDayState = getAdvienteaDayState(
+    day.dayNumber,
+    editionInfo,
+    toViewerRole(viewer, isInsider),
+    simulated,
+    now,
+  );
   const revealRefresh = editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
     <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
   );
@@ -45,10 +54,10 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
     );
   }
   const userName =
-    session && tea && advienteaDayState.isPersonNameReleased ? ((await getUsernameAssignedToTea(tea.id)) ?? "") : "";
-  // Signed-in viewers only, and only once the tea is out: before that the label has no signature line.
+    isInsider && tea && advienteaDayState.isPersonNameReleased ? ((await getUsernameAssignedToTea(tea.id)) ?? "") : "";
+  // Those who play the edition only, and only once the tea is out: before that the label has no signature line.
   let bringer: BringerLine | null = null;
-  if (session && advienteaDayState.isTeaReleased) {
+  if (isInsider && advienteaDayState.isTeaReleased) {
     if (!advienteaDayState.isPersonNameReleased) {
       bringer = { revealLabel: toNameRevealLabel(day.year, editionInfo.lastDayNumber) };
     } else if (userName) {
@@ -57,7 +66,8 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   }
   const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
   // Display only: the game shows from 07:00, with the rest of the day; the guessing window itself is the service's.
-  const isGameShown = advienteaDayState.isPart1Released;
+  // Signed out it invites to sign in; a signed-in outsider does not play this edition, so gets no game at all.
+  const isGameShown = advienteaDayState.isPart1Released && (!session || isInsider);
   const storyOfTea = tea?.story ?? null;
   const story = hasStoryContent(storyOfTea) ? storyOfTea : null;
 

@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { TeaType } from "@/generated/prisma/enums";
 import {
   calculateDailyScore,
+  calculateGuessScore,
   calculateIngredientsScore,
   calculatePersonNameScore,
   calculateTeaNameScore,
   calculateTeaTypeScore,
+  calculateTimeScore,
 } from "@/lib/tea-guess-scoring";
 import { TeaGuessFormData } from "@/lib/types";
 
@@ -229,6 +231,133 @@ describe("Tea guess scoring", () => {
 
       expect(result1).toBe(300);
       expect(result2).toBe(300);
+    });
+  });
+
+  // Madrid wall-clock hours in December (UTC+1). The full 200 until 10:59, 20 fewer each hour after, none from 20:00.
+  describe("Time scoring", () => {
+    function expectedTimeScore(hour: number): number {
+      if (hour <= 10) {
+        return 200;
+      }
+      if (hour >= 20) {
+        return 0;
+      }
+      return 20 * (20 - hour);
+    }
+    function atMadrid(hour: number, minute: number): Date {
+      const hh = String(hour).padStart(2, "0");
+      const mm = String(minute).padStart(2, "0");
+      return new Date(`2026-12-03T${hh}:${mm}:00+01:00`);
+    }
+    const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+    it.each(HOURS)("gives a whole number at %i:00 and at %i:59", (hour) => {
+      for (const minute of [0, 59]) {
+        const score = calculateTimeScore(atMadrid(hour, minute));
+        expect(Number.isInteger(score), `${hour}:${minute} gave ${score}`).toBe(true);
+        expect(score).toBe(expectedTimeScore(hour));
+      }
+    });
+
+    it("gives exactly 60 at 17:00", () => {
+      expect(calculateTimeScore(atMadrid(17, 0))).toBe(60);
+    });
+  });
+
+  describe("Guess score by section", () => {
+    const tea: TeaGuessFormData = {
+      ingredients: ["i1-id", "i2-id", "i3-id"],
+      personName: "Marisol",
+      teaName: "Té Oolong con hierbas",
+      teaType: TeaType.OOLONG,
+    };
+    const AT_15 = new Date("2026-12-03T15:00:00+01:00");
+    const AT_17 = new Date("2026-12-03T17:00:00+01:00");
+
+    it("scores each section as the single scorers do, and the total is their sum", () => {
+      const guess: TeaGuessFormData = {
+        ingredients: ["i2-id", "i1-id"],
+        personName: "Marisa",
+        teaName: "Té oolong",
+        teaType: TeaType.BLACK,
+      };
+
+      const score = calculateGuessScore(tea, guess, AT_15);
+
+      const expected = {
+        ingredients: calculateIngredientsScore(tea.ingredients!, guess.ingredients!),
+        person: calculatePersonNameScore(tea.personName!, guess.personName!),
+        teaName: calculateTeaNameScore(tea.teaName!, guess.teaName!),
+        teaType: 0,
+        time: 100,
+      };
+      expect(score).toEqual({
+        ...expected,
+        total: expected.ingredients + expected.person + expected.teaName + expected.teaType + expected.time,
+      });
+      expect(score.teaName).toBe(85);
+      expect(score.ingredients).toBe(133);
+    });
+
+    it("gives 200 in every section for a perfect guess before 11:00", () => {
+      const score = calculateGuessScore(
+        tea,
+        { ...tea, ingredients: ["i3-id", "i1-id", "i2-id"] },
+        new Date("2026-12-03T10:30:00+01:00"),
+      );
+
+      expect(score).toEqual({ ingredients: 200, person: 200, teaName: 200, teaType: 200, time: 200, total: 1000 });
+    });
+
+    it("gives whole-number time points, so the total is whole too", () => {
+      const score = calculateGuessScore(tea, { teaType: TeaType.OOLONG }, AT_17);
+
+      expect(score).toEqual({ ingredients: 0, person: 0, teaName: 0, teaType: 200, time: 60, total: 260 });
+    });
+
+    it.each([
+      { guess: { teaName: "Algo" }, name: "a tea name" },
+      { guess: { teaType: TeaType.GREEN }, name: "a tea type" },
+      { guess: { ingredients: ["i9-id"] }, name: "ingredients" },
+    ])("counts the time when the guess has $name", ({ guess }) => {
+      expect(calculateGuessScore(tea, guess, AT_15).time).toBe(100);
+    });
+
+    it("gives no time points to a guess without a tea part", () => {
+      const score = calculateGuessScore(tea, { personName: "Marisol" }, new Date("2026-12-03T09:00:00+01:00"));
+
+      expect(score).toEqual({ ingredients: 0, person: 200, teaName: 0, teaType: 0, time: 0, total: 200 });
+    });
+
+    it("treats empty tea fields as no tea part", () => {
+      const score = calculateGuessScore(
+        tea,
+        { ingredients: [], personName: "Marisol", teaName: "", teaType: "" as TeaType },
+        new Date("2026-12-03T09:00:00+01:00"),
+      );
+
+      expect(score.time).toBe(0);
+      expect(score.total).toBe(200);
+    });
+
+    it.each([
+      { guess: { personName: "Marisol" }, name: "a person-only guess" },
+      { guess: { personName: "Marisa", teaName: "Té oolong" }, name: "a partial guess" },
+      {
+        guess: { ingredients: ["i1-id"], personName: "Nadie", teaName: "Chai", teaType: TeaType.OOLONG },
+        name: "a full guess",
+      },
+      { guess: { teaType: TeaType.OOLONG }, name: "a type-only guess" },
+    ])("makes calculateDailyScore equal the total for $name", ({ guess }) => {
+      for (const timestamp of [
+        new Date("2026-12-03T09:00:00+01:00"),
+        AT_15,
+        AT_17,
+        new Date("2026-12-03T21:00:00+01:00"),
+      ]) {
+        expect(calculateDailyScore(tea, guess, timestamp)).toBe(calculateGuessScore(tea, guess, timestamp).total);
+      }
     });
   });
 });

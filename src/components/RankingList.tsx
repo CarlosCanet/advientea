@@ -23,10 +23,12 @@ const PODIUM_PLACES = [
 ];
 
 function toPointsLabel(points: number): string {
-  if (points < 0) {
-    return "Próximamente";
-  }
   return points === 1 ? "1 punto" : `${points} puntos`;
+}
+
+function toPositionLabel(entry: RankingEntry): string {
+  const place = entry.rank === null ? "sin puesto" : `${entry.rank}º`;
+  return `Tu posición: ${place} · ${toPointsLabel(entry.points)}`;
 }
 
 export default function RankingList({ currentUserId, ranking }: RankingListProps) {
@@ -43,7 +45,12 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
     );
   }
 
-  const { currentUser, isCurrentUserOnPodium, podium, rest } = toRankingView(ranking, currentUserId);
+  // Managers come last without a place, so they never stand on the podium, even when fewer than three are ranked.
+  const ranked = ranking.filter((entry) => entry.rank !== null);
+  const unranked = ranking.filter((entry) => entry.rank === null);
+  const { currentUser, isCurrentUserOnPodium, podium, rest } = toRankingView(ranked, currentUserId);
+  const currentUnranked = unranked.find((entry) => entry.userId === currentUserId) ?? null;
+  const currentRow = currentUser && !isCurrentUserOnPodium ? currentUser : currentUnranked;
 
   return (
     <div className="flex flex-col gap-4">
@@ -75,7 +82,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
           );
         })}
 
-        {rest.map((entry, index) => {
+        {[...rest, ...unranked].map((entry, index) => {
           const isCurrentUser = entry.userId === currentUserId;
           const pointsLabel = toPointsLabel(entry.points);
           return (
@@ -92,8 +99,17 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
               tabIndex={isCurrentUser ? -1 : undefined}
             >
               <span className="w-9 shrink-0 text-right text-lg font-semibold tabular-nums">
-                <span className="sr-only">Puesto </span>
-                {entry.rank}º
+                {entry.rank === null ? (
+                  <>
+                    <span className="sr-only">Sin puesto</span>
+                    <span aria-hidden="true">—</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sr-only">Puesto </span>
+                    {entry.rank}º
+                  </>
+                )}
               </span>
               <ItemMedia>
                 <ProfileImage className="size-10" image={entry.avatar} isDecorative name={entry.username} />
@@ -119,12 +135,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
         })}
       </ol>
 
-      {currentUser && !isCurrentUserOnPodium && (
-        <RankingPositionBar
-          label={`Tu posición: ${currentUser.rank}º · ${toPointsLabel(currentUser.points)}`}
-          targetId={CURRENT_USER_ANCHOR}
-        />
-      )}
+      {currentRow && <RankingPositionBar label={toPositionLabel(currentRow)} targetId={CURRENT_USER_ANCHOR} />}
     </div>
   );
 }

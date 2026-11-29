@@ -10,6 +10,7 @@ import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel, toMsUntilNext
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getAllDays, getEditionInfo, getSession } from "@/lib/dal";
 import { getTodayDayNumber, toDayOpeningLabel } from "@/lib/day-view";
+import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 export default async function DaysList() {
   const now = getNow();
@@ -22,6 +23,8 @@ export default async function DaysList() {
 
   const days = await getAllDays(edition.year);
   const editionInfo = await getEditionInfo(edition.year);
+  const viewer = toViewer(session);
+  const viewerRole = toViewerRole(viewer, await isEditionInsider(viewer, edition.year));
   const todayDayNumber = getTodayDayNumber(editionInfo, now);
   const revealTime = toHourLabel(HOURS.TEA);
   const daysByNumber = new Map(days.map((day) => [day.dayNumber, day]));
@@ -55,7 +58,7 @@ export default async function DaysList() {
               </li>
             );
           }
-          const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false, now);
+          const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewerRole, false, now);
           const content: CalendarDoorContent = advienteaDayState.isTeaReleased
             ? { kind: "tea", name: day.participation?.tea?.name ?? "Falta el té" }
             : { kind: "teaAt", time: revealTime };

@@ -10,36 +10,46 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { showActionToast } from "@/lib/action-toast";
-import { initialTeaGuessActionResponse, SelectOption } from "@/lib/types";
+import { initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
 
 interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
+  previousGuess?: null | PreviousGuessValues;
   teaTypeOptions: Array<SelectOption>;
   users: Array<SelectOption>;
 }
+
+/** What the user changed since the form was filled from the previous attempt; a missing key still shows that attempt. */
+type GuessEdits = { personName?: null | string; teaName?: string; teaType?: null | string };
+
+// An empty field keeps the previous value, so it changes nothing, as on the server.
+function isKept(value: null | string, previousValue: string | undefined): boolean {
+  const trimmed = (value ?? "").trim();
+  return trimmed === "" || trimmed === (previousValue ?? "");
+}
+
+const READ_ONLY_INPUT = "bg-muted text-foreground";
 
 export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
+  previousGuess = null,
   teaTypeOptions,
   users,
 }: TeaGuessFormProps) {
   const [state, action, isPending] = useActionState(submitTeaGuess.bind(null, dayId), initialTeaGuessActionResponse);
   const fieldId = useId();
-  // Controlled, because React resets the form after the action and a failed guess must keep what was typed.
-  const [personName, setPersonName] = useState<null | string>(state.inputs?.personName || null);
-  const [teaName, setTeaName] = useState(state.inputs?.teaName ?? "");
-  const [teaType, setTeaType] = useState<null | string>(state.inputs?.teaType || null);
+  // Controlled, because React resets the form after the action and a failed guess must keep what was typed. After a
+  // saved one the edits go, and the fields follow the previous attempt again, which the page now sends as the new one.
+  const [edits, setEdits] = useState<GuessEdits>({});
   const [lastState, setLastState] = useState(state);
   if (state !== lastState) {
     setLastState(state);
     if (state.success) {
-      setPersonName(null);
-      setTeaName("");
-      setTeaType(null);
+      setEdits({});
     }
   }
   useEffect(() => {
@@ -47,6 +57,28 @@ export default function TeaGuessForm({
       showActionToast(state);
     }
   }, [state]);
+
+  // An author who left or was renamed is no longer an option: the select starts empty rather than on someone else.
+  const previousPersonName =
+    previousGuess?.personName && users.some((user) => user.name === previousGuess.personName)
+      ? previousGuess.personName
+      : null;
+  const personName = edits.personName !== undefined ? edits.personName : previousPersonName;
+  const teaName = edits.teaName ?? previousGuess?.teaName ?? "";
+  const teaType = edits.teaType !== undefined ? edits.teaType : (previousGuess?.teaType ?? null);
+
+  const isUnchanged =
+    previousGuess !== null &&
+    (!canUserGuessPerson || isKept(personName, previousGuess.personName)) &&
+    (!canUserGuessTea || (isKept(teaName, previousGuess.teaName) && isKept(teaType, previousGuess.teaType)));
+
+  // What can no longer change still shows, read-only and without a name, so it is never sent.
+  const previousTeaTypeName = teaTypeOptions.find((type) => type.id === previousGuess?.teaType)?.name;
+  const readOnlyTeaType = !canUserGuessTea ? previousTeaTypeName : undefined;
+  const readOnlyTeaName = !canUserGuessTea ? previousGuess?.teaName : undefined;
+  const readOnlyPersonName = !canUserGuessPerson ? previousGuess?.personName : undefined;
+  const hasTeaTypeColumn = canUserGuessTea || Boolean(readOnlyTeaType);
+  const hasPersonColumn = canUserGuessPerson || Boolean(readOnlyPersonName);
 
   const personNameErrors = state?.errors?.properties?.personName?.errors;
   const teaNameErrors = state?.errors?.properties?.teaName?.errors;
@@ -56,7 +88,7 @@ export default function TeaGuessForm({
   return (
     <Form action={action} className="@container flex w-full flex-col gap-4">
       {/* Side by side once the card is wide enough; alone, a field keeps the whole width. */}
-      <div className={cn("grid gap-4", canUserGuessTea && canUserGuessPerson && "@md:grid-cols-2")}>
+      <div className={cn("grid gap-4", hasTeaTypeColumn && hasPersonColumn && "@md:grid-cols-2")}>
         {/* teaType */}
         {canUserGuessTea && (
           <Field data-invalid={teaTypeErrors ? true : undefined}>
@@ -64,7 +96,7 @@ export default function TeaGuessForm({
             <Select
               items={teaTypeOptions.map((type) => ({ label: type.name, value: type.id }))}
               name="teaType"
-              onValueChange={(value) => setTeaType(value)}
+              onValueChange={(value) => setEdits((current) => ({ ...current, teaType: value }))}
               value={teaType}
             >
               <SelectTrigger
@@ -86,6 +118,12 @@ export default function TeaGuessForm({
             <FieldError id={`${fieldId}-teaType-error`}>{teaTypeErrors?.join(" ")}</FieldError>
           </Field>
         )}
+        {readOnlyTeaType && (
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
+            <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaType`} readOnly type="text" value={readOnlyTeaType} />
+          </Field>
+        )}
         {/* personName */}
         {canUserGuessPerson && (
           <Field data-invalid={personNameErrors ? true : undefined}>
@@ -93,7 +131,7 @@ export default function TeaGuessForm({
             <Select
               items={users.map((user) => ({ label: user.name, value: user.name }))}
               name="personName"
-              onValueChange={(value) => setPersonName(value)}
+              onValueChange={(value) => setEdits((current) => ({ ...current, personName: value }))}
               value={personName}
             >
               <SelectTrigger
@@ -115,27 +153,43 @@ export default function TeaGuessForm({
             <FieldError id={`${fieldId}-personName-error`}>{personNameErrors?.join(" ")}</FieldError>
           </Field>
         )}
+        {readOnlyPersonName && (
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+            <Input
+              className={READ_ONLY_INPUT}
+              id={`${fieldId}-personName`}
+              readOnly
+              type="text"
+              value={readOnlyPersonName}
+            />
+          </Field>
+        )}
       </div>
       {/* teaName */}
       {canUserGuessTea && (
-        <>
-          <Field data-invalid={teaNameErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
-            <Input
-              aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
-              aria-invalid={teaNameErrors ? true : undefined}
-              autoComplete="off"
-              className="bg-popover"
-              id={`${fieldId}-teaName`}
-              name="teaName"
-              onChange={(event) => setTeaName(event.target.value)}
-              placeholder="Nombre del té"
-              type="text"
-              value={teaName}
-            />
-            <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
-          </Field>
-        </>
+        <Field data-invalid={teaNameErrors ? true : undefined}>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <Input
+            aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
+            aria-invalid={teaNameErrors ? true : undefined}
+            autoComplete="off"
+            className="bg-popover"
+            id={`${fieldId}-teaName`}
+            name="teaName"
+            onChange={(event) => setEdits((current) => ({ ...current, teaName: event.target.value }))}
+            placeholder="Nombre del té"
+            type="text"
+            value={teaName}
+          />
+          <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
+        </Field>
+      )}
+      {readOnlyTeaName && (
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaName`} readOnly type="text" value={readOnlyTeaName} />
+        </Field>
       )}
       {formErrors && formErrors.length > 0 && (
         <p className="text-center text-sm text-destructive" role="alert">
@@ -143,7 +197,7 @@ export default function TeaGuessForm({
         </p>
       )}
       <div className="mt-1">
-        <Button className="w-full" disabled={isPending} size="lg" type="submit">
+        <Button className="w-full" disabled={isPending || isUnchanged} size="lg" type="submit">
           {isPending && <Spinner data-icon="inline-start" />}
           AdivinaTé
         </Button>

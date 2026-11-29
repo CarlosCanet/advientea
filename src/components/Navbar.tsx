@@ -12,6 +12,7 @@ import ProfileMenu from "@/components/navigation/ProfileMenu";
 import { buttonVariants } from "@/components/ui/button";
 import { Role } from "@/generated/prisma/enums";
 import { getActiveEdition, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { DEFAULT_IMAGE_PROFILE } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +27,9 @@ const ROLE_SUBTITLES: Partial<Record<Role, string>> = {
 async function Navbar() {
   const session = await getSession();
   const edition = await getActiveEdition();
-  const canManage = session !== null && (session.user.role === Role.ADMIN || session.user.role === Role.EXECUTEAVE);
+  const viewer = toViewer(session);
+  const canManage = viewer?.role === Role.ADMIN || viewer?.role === Role.EXECUTEAVE;
+  const canSeeRanking = edition ? await isEditionInsider(viewer, edition.year) : canManage;
   const user: NavUser | null = session
     ? {
         image: session.user.image || DEFAULT_IMAGE_PROFILE,
@@ -57,7 +60,7 @@ async function Navbar() {
           </span>
         </Link>
 
-        <DesktopNav canManage={canManage} signedIn={user !== null} />
+        <DesktopNav canManage={canManage} canSeeRanking={canSeeRanking} signedIn={user !== null} />
 
         <div className="ml-auto flex shrink-0 items-center gap-2 lg:justify-self-end">
           {user ? (
@@ -84,7 +87,7 @@ async function Navbar() {
               </Link>
             </div>
           )}
-          <MobileNav canManage={canManage} signoutFormId={SIGNOUT_FORM_ID} user={user} />
+          <MobileNav canManage={canManage} canSeeRanking={canSeeRanking} signoutFormId={SIGNOUT_FORM_ID} user={user} />
         </div>
 
         {/* The form lives outside the popups: a menu or sheet unmounts its content before a nested form could submit. */}

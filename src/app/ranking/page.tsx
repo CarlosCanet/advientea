@@ -3,15 +3,16 @@ import { notFound } from "next/navigation";
 
 import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
+import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
 import NoActiveEdition from "@/components/states/NoActiveEdition";
-import RevealLock from "@/components/tea/RevealLock";
-import { Card } from "@/components/ui/card";
+import RankingForParticipantsOnly from "@/components/states/RankingForParticipantsOnly";
 import { EditionStatus } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getOverallRanking } from "@/lib/services/ranking-service";
 
 export default async function OverallRankingPage() {
@@ -24,9 +25,10 @@ export default async function OverallRankingPage() {
   if (!edition) {
     return <NoActiveEdition />;
   }
+  const isInsider = await isEditionInsider(toViewer(session), edition.year);
   const editionInfo = await getEditionInfo(edition.year);
   const advienteaDayState = getAdvienteaDayState(editionInfo.lastDayNumber, editionInfo, session.user.role, false, now);
-  const ranking = await getOverallRanking(edition.year);
+  const ranking = isInsider ? await getOverallRanking(edition.year) : [];
   if (!ranking) {
     notFound();
   }
@@ -36,12 +38,13 @@ export default async function OverallRankingPage() {
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
       <PageHeader icon={<Trophy />} subtitle={`Ranking ${edition.year}`} title="Salón de la Taza" />
-      {advienteaDayState.isPersonNameReleased ? (
-        <RankingList currentUserId={session.user.id} ranking={ranking} />
+      {!isInsider ? (
+        <RankingForParticipantsOnly />
       ) : (
-        <Card className="px-5 text-base">
-          <RevealLock label={`El ranking general se desvela el último día a las ${toHourLabel(HOURS.NAME)}`} />
-        </Card>
+        <>
+          {!advienteaDayState.isPersonNameReleased && <ProvisionalRankingNotice />}
+          <RankingList currentUserId={session.user.id} ranking={ranking} />
+        </>
       )}
     </PageContainer>
   );
