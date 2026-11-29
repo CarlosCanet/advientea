@@ -1,13 +1,20 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EditionStatus, Role } from "@/generated/prisma/enums";
+import { Allergen, EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
-import { getEdition, getParticipationById, isParticipationDayPlayed, saveParticipationTea } from "@/lib/dal";
+import {
+  getEdition,
+  getExistingIngredientIds,
+  getParticipationById,
+  isParticipationDayPlayed,
+  saveParticipationTea,
+} from "@/lib/dal";
 import { ConflictError, ForbiddenError } from "@/lib/errors";
 import { saveTeaForParticipation, type TeaActor, type TeaSubmission } from "@/lib/services/participation-tea-service";
 
 vi.mock("@/lib/dal", () => ({
   getEdition: vi.fn(),
+  getExistingIngredientIds: vi.fn(),
   getParticipationById: vi.fn(),
   isParticipationDayPlayed: vi.fn(),
   saveParticipationTea: vi.fn(),
@@ -20,6 +27,7 @@ type LoadedEdition = NonNullable<Awaited<ReturnType<typeof getEdition>>>;
 const NO_LONGER_ENROLLED = "Esa inscripción ya no existe.";
 const MAY_NOT_EDIT = "No puedes editar este té.";
 const DAY_PLAYED = "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.";
+const NOT_IN_CATALOGUE = "Algún ingrediente no está en el catálogo.";
 
 const ana = { id: "ana-id", kind: "user", role: Role.USER } satisfies TeaActor;
 const manager = { id: "boss-id", kind: "user", role: Role.EXECUTEAVE } satisfies TeaActor;
@@ -58,13 +66,16 @@ const publicIdOf = (name: string) => `advientea-local/2026/teaDay/${name}`;
 
 const content: TeaSubmission["content"] = {
   addMilk: false,
+  allergens: [Allergen.MILK, Allergen.SOY],
   canReinfuse: true,
   hasTheine: true,
   infusionTime: 4,
+  ingredientIds: ["mint-id", "ginger-id"],
   moreIndications: "Sin azúcar",
   name: "Té de la casa",
   reinfuseNumber: 2,
   storeName: "La tetera azul",
+  teaType: TeaType.GREEN,
   temperature: 85,
   url: "https://www.example.com/te",
 };
@@ -105,6 +116,8 @@ describe("saveTeaForParticipation", () => {
     vi.mocked(deleteAsset).mockResolvedValue({ result: "ok" } as never);
     vi.mocked(isParticipationDayPlayed).mockResolvedValue(false);
     vi.mocked(saveParticipationTea).mockResolvedValue({ created: true, removedPublicIds: [], teaId: "tea-id" });
+    // Every ingredient asked about is in the catalogue, unless a test says otherwise.
+    vi.mocked(getExistingIngredientIds).mockImplementation(async (ids) => [...ids]);
   });
 
   describe("who may save", () => {
@@ -400,6 +413,74 @@ describe("saveTeaForParticipation", () => {
       const uploaded = vi.mocked(uploadImage).mock.invocationCallOrder[0];
       const written = vi.mocked(saveParticipationTea).mock.invocationCallOrder[0];
       expect(uploaded).toBeLessThan(written);
+    });
+  });
+
+  describe("the ingredient catalogue", () => {
+    const withImage = (ingredientIds: Array<string>) =>
+      submission({ content: { ...content, ingredientIds }, newImages: [{ file: imageFile("a.png"), order: 0 }] });
+
+    it("asks the catalogue about every ingredient of the submission", async () => {
+      await saveTeaForParticipation(ana, "participation-id", withImage(["mint-id", "ginger-id"]));
+
+      const asked = vi.mocked(getExistingIngredientIds).mock.calls.flatMap(([ids]) => ids);
+      expect([...new Set(asked)].toSorted()).toEqual(["ginger-id", "mint-id"]);
+    });
+
+    it("checks the catalogue before uploading anything", async () => {
+      await saveTeaForParticipation(ana, "participation-id", withImage(["mint-id"]));
+
+      const checked = vi.mocked(getExistingIngredientIds).mock.invocationCallOrder[0];
+      const uploaded = vi.mocked(uploadImage).mock.invocationCallOrder[0];
+      expect(checked).toBeLessThan(uploaded);
+    });
+
+    it.each([
+      { existing: ["mint-id"], what: "one of the ingredients is not in the catalogue" },
+      { existing: [], what: "none of the ingredients is in the catalogue" },
+    ])("refuses as a conflict when $what, uploading, writing and deleting nothing", async ({ existing }) => {
+      vi.mocked(getExistingIngredientIds).mockResolvedValue(existing);
+
+      const error = await rejectionOf(
+        saveTeaForParticipation(ana, "participation-id", withImage(["mint-id", "ginger-id"])),
+      );
+
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as Error).message).toBe(NOT_IN_CATALOGUE);
+      expect(uploadImage).not.toHaveBeenCalled();
+      expect(saveParticipationTea).not.toHaveBeenCalled();
+      expect(deleteAsset).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { actor: manager, role: "a calendar manager" },
+      { actor: admin, role: "an admin" },
+      { actor: guest, role: "a guest" },
+    ])("refuses an ingredient outside the catalogue to $role too", async ({ actor }) => {
+      vi.mocked(getParticipationById).mockResolvedValue(participationOf(null));
+      vi.mocked(getExistingIngredientIds).mockResolvedValue(["mint-id"]);
+
+      const error = await rejectionOf(
+        saveTeaForParticipation(actor, "participation-id", withImage(["mint-id", "ginger-id"])),
+      );
+
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as Error).message).toBe(NOT_IN_CATALOGUE);
+      expect(uploadImage).not.toHaveBeenCalled();
+      expect(saveParticipationTea).not.toHaveBeenCalled();
+    });
+
+    it("saves when the catalogue answers every ingredient, in whatever order", async () => {
+      vi.mocked(getExistingIngredientIds).mockResolvedValue(["ginger-id", "mint-id"]);
+
+      await saveTeaForParticipation(ana, "participation-id", withImage(["mint-id", "ginger-id"]));
+
+      expect(uploadImage).toHaveBeenCalledTimes(1);
+      expect(savedWith().input.content).toMatchObject({
+        allergens: [Allergen.MILK, Allergen.SOY],
+        ingredientIds: ["mint-id", "ginger-id"],
+        teaType: TeaType.GREEN,
+      });
     });
   });
 

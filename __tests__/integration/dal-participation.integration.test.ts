@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Prisma } from "@/generated/prisma/client";
-import { EditionStatus } from "@/generated/prisma/enums";
+import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
   addTea,
   enrolGuest,
@@ -162,6 +162,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Sin día",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 
@@ -1936,6 +1937,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Té de prueba",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Prisma, type TeaGuess } from "@/generated/prisma/client";
-import { EditionStatus, TeaType } from "@/generated/prisma/enums";
+import { Allergen, EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
   addStoryTea,
   addTea,
@@ -38,27 +38,63 @@ const ALLOW_ALL = { refuseArchivedEdition: false, refusePlayedDay: false };
 // Who wins a race is a matter of timing, so each one is run a few times, with someone new every time.
 const ROUNDS = 5;
 
-const fullContent: ParticipationTeaInput["content"] = {
-  addMilk: true,
-  canReinfuse: true,
-  hasTheine: true,
-  infusionTime: 4,
-  moreIndications: "Sin azúcar",
-  name: "Té de la casa",
-  reinfuseNumber: 2,
-  storeName: "La tetera azul",
-  temperature: 85,
-  url: "https://www.example.com/te-de-la-casa",
-};
+async function ingredientNamed(name: string) {
+  return prisma.teaIngredient.findUniqueOrThrow({ where: { name } });
+}
 
-const bareContent: ParticipationTeaInput["content"] = {
+// The catalogue's ids come from the data migration and are looked up by name before each test. Neither mint nor ginger
+// is in a seeded tea.
+let mintId: string;
+let gingerId: string;
+let fullContent: ParticipationTeaInput["content"];
+let bareContent: ParticipationTeaInput["content"];
+
+beforeEach(async () => {
+  mintId = (await ingredientNamed("Menta")).id;
+  gingerId = (await ingredientNamed("Jengibre")).id;
+  fullContent = {
+    addMilk: true,
+    allergens: [Allergen.MILK, Allergen.SOY],
+    canReinfuse: true,
+    hasTheine: true,
+    infusionTime: 4,
+    ingredientIds: [mintId, gingerId],
+    moreIndications: "Sin azúcar",
+    name: "Té de la casa",
+    reinfuseNumber: 2,
+    storeName: "La tetera azul",
+    teaType: TeaType.GREEN,
+    temperature: 85,
+    url: "https://www.example.com/te-de-la-casa",
+  };
+  bareContent = {
+    addMilk: false,
+    allergens: [],
+    canReinfuse: false,
+    hasTheine: false,
+    infusionTime: 3,
+    ingredientIds: [mintId],
+    name: "Té sin más",
+    teaType: TeaType.HERBAL,
+    temperature: 90,
+  };
+});
+
+/** A tea as `addTea` writes it straight to the database, without ingredients. */
+const bareTea = {
   addMilk: false,
   canReinfuse: false,
   hasTheine: false,
   infusionTime: 3,
   name: "Té sin más",
+  teaType: TeaType.HERBAL,
   temperature: 90,
 };
+
+/** The ids of a tea's ingredients, sorted. */
+function idsOf(ingredients: Array<{ id: string }>) {
+  return ingredients.map((ingredient) => ingredient.id).toSorted();
+}
 
 const noStory: ParticipationTeaInput["story"] = { onlyMusic: false };
 
@@ -454,9 +490,41 @@ describe("dal participation tea", () => {
           participationId: ana.id,
           reinfuseNumber: 2,
           storeName: "La tetera azul",
+          teaType: TeaType.GREEN,
           temperature: 85,
           url: "https://www.example.com/te-de-la-casa",
         });
+        expect(idsOf(tea!.ingredients)).toEqual([mintId, gingerId].toSorted());
+        expect(tea!.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+      });
+
+      it("creates a tea with its single ingredient and no allergen", async () => {
+        const ana = await participationOn(3);
+
+        await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
+
+        const tea = (await teaWithStoryOf(ana.id))!;
+        expect(tea.teaType).toBe(TeaType.HERBAL);
+        expect(idsOf(tea.ingredients)).toEqual([mintId]);
+        expect(tea.allergens).toEqual([]);
+      });
+
+      it("connects the ingredients without changing the catalogue or the other teas' ingredients", async () => {
+        const ana = await participationOn(3);
+        const catalogue = await prisma.teaIngredient.findMany({ orderBy: { id: "asc" } });
+        const others = await prisma.tea.findMany({ include: { ingredients: true }, orderBy: { id: "asc" } });
+
+        await saveParticipationTea(ana.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
+
+        expect(await prisma.teaIngredient.findMany({ orderBy: { id: "asc" } })).toEqual(catalogue);
+        const othersAfter = await prisma.tea.findMany({
+          include: { ingredients: true },
+          orderBy: { id: "asc" },
+          where: { id: { in: others.map((tea) => tea.id) } },
+        });
+        expect(othersAfter.map((tea) => [tea.id, idsOf(tea.ingredients)])).toEqual(
+          others.map((tea) => [tea.id, idsOf(tea.ingredients)]),
+        );
       });
 
       it("stores the optional fields left out as null", async () => {
@@ -631,22 +699,59 @@ describe("dal participation tea", () => {
           participationId: manager.id,
           reinfuseNumber: 2,
           storeName: "La tetera azul",
+          teaType: TeaType.GREEN,
           temperature: 85,
           url: "https://www.example.com/te-de-la-casa",
         });
       });
 
-      it("never touches the type or the ingredients of the tea", async () => {
+      it("changes the type and replaces the ingredients and the allergens of the existing tea", async () => {
         const manager = await participationOn(1);
         const before = (await teaWithStoryOf(manager.id))!;
+        const apple = await ingredientNamed("Manzana");
+        const lemon = await ingredientNamed("Limón");
         expect(before.teaType).toBe(TeaType.ROOIBOS);
-        expect(before.ingredients).toHaveLength(2);
+        expect(idsOf(before.ingredients)).toEqual([apple.id, lemon.id].toSorted());
+        await prisma.tea.update({ data: { allergens: [Allergen.GLUTEN] }, where: { id: before.id } });
 
         await saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
 
         const after = (await teaWithStoryOf(manager.id))!;
-        expect(after.teaType).toBe(TeaType.ROOIBOS);
-        expect(after.ingredients).toEqual(before.ingredients);
+        expect(after.teaType).toBe(TeaType.GREEN);
+        expect(idsOf(after.ingredients)).toEqual([mintId, gingerId].toSorted());
+        expect(after.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+        // The ingredients it dropped stay in the catalogue.
+        expect(await prisma.teaIngredient.count({ where: { id: { in: [apple.id, lemon.id] } } })).toBe(2);
+      });
+
+      it("keeps an ingredient that stays, drops the ones that go and empties the allergens", async () => {
+        const manager = await participationOn(1);
+        const apple = await ingredientNamed("Manzana");
+        const tea = (await teaWithStoryOf(manager.id))!;
+        await prisma.tea.update({ data: { allergens: [Allergen.GLUTEN, Allergen.MILK] }, where: { id: tea.id } });
+
+        await saveParticipationTea(
+          manager.id,
+          teaInput({ content: { ...bareContent, ingredientIds: [apple.id, mintId] } }),
+          REFUSE_PLAYED,
+          beforeTheEdition,
+        );
+
+        const after = (await teaWithStoryOf(manager.id))!;
+        expect(after.teaType).toBe(TeaType.HERBAL);
+        expect(idsOf(after.ingredients)).toEqual([apple.id, mintId].toSorted());
+        expect(after.allergens).toEqual([]);
+      });
+
+      it("replaces the ingredients of a tea that had none", async () => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+
+        await saveParticipationTea(ana.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
+
+        const after = (await teaWithStoryOf(ana.id))!;
+        expect(after.teaType).toBe(TeaType.GREEN);
+        expect(idsOf(after.ingredients)).toEqual([mintId, gingerId].toSorted());
       });
 
       it("clears the optional fields that are left out or blank", async () => {
@@ -764,7 +869,7 @@ describe("dal participation tea", () => {
 
       it("creates the story of an existing tea that had none when there is something to tell", async () => {
         const ana = await participationOn(3);
-        const tea = await addTea(bareContent, [], ana.id);
+        const tea = await addTea(bareTea, [], ana.id);
 
         const result = await saveParticipationTea(
           ana.id,
@@ -788,7 +893,7 @@ describe("dal participation tea", () => {
 
       it("creates no story for an existing tea that had none when there is nothing to tell", async () => {
         const ana = await participationOn(3);
-        await addTea(bareContent, [], ana.id);
+        await addTea(bareTea, [], ana.id);
 
         await saveParticipationTea(ana.id, teaInput({ story: noStory }), REFUSE_PLAYED, beforeTheEdition);
 
@@ -797,7 +902,7 @@ describe("dal participation tea", () => {
 
       it("creates no story for an existing tea that had none when its only slots are existing images", async () => {
         const ana = await participationOn(3);
-        await addTea(bareContent, [], ana.id);
+        await addTea(bareTea, [], ana.id);
         const manager = await participationOn(1);
         const theirs = (await teaWithStoryOf(manager.id))!.story!;
 
@@ -989,9 +1094,9 @@ describe("dal participation tea", () => {
       );
     });
 
-    // Day 1 of 2025 is Deinos's «Ruta del desierto», a rooibos with apple and lemon; fullContent renames it «Té de la
-    // casa», whose only word that counts is «casa», and leaves its type and ingredients alone. Madrid is UTC+1 in
-    // December. A tea section weighs its full points until 12:59, 140/200 from 13:00, 80/200 from 18:00 and nothing
+    // Day 1 of 2025 is Deinos's «Ruta del desierto», a rooibos with apple and lemon; `day1Tea` keeps its type and
+    // ingredients unless told otherwise, and a rename to «Té de la casa» leaves «casa» as the only word that counts.
+    // Madrid is UTC+1 in December. A tea section weighs its full points until 12:59, 140/200 from 13:00, 80/200 from 18:00 and nothing
     // from 20:00; time points = floor(Σ points × weight / 600). Only Date is faked, at 21:00, so a rescore that read
     // the clock would give no time points.
     describe("rescoring the day", () => {
@@ -1019,8 +1124,13 @@ describe("dal participation tea", () => {
         vi.unstubAllEnvs();
       });
 
-      async function ingredientNamed(name: string) {
-        return prisma.teaIngredient.findUniqueOrThrow({ where: { name } });
+      /** Day 1's tea as `fullContent` describes it, with its own type and ingredients unless overridden. */
+      async function day1Tea(overrides: Partial<ParticipationTeaInput["content"]> = {}) {
+        const apple = await ingredientNamed("Manzana");
+        const lemon = await ingredientNamed("Limón");
+        return teaInput({
+          content: { ...fullContent, ingredientIds: [apple.id, lemon.id], teaType: TeaType.ROOIBOS, ...overrides },
+        });
       }
 
       async function storeGuess({
@@ -1125,7 +1235,7 @@ describe("dal participation tea", () => {
           oldTry: await rowOf(oldTry.id),
         };
 
-        await saveParticipationTea(manager.id, teaInput(), ALLOW_PLAYED, duringTheEdition);
+        await saveParticipationTea(manager.id, await day1Tea(), ALLOW_PLAYED, duringTheEdition);
 
         const latestAfter = await rowOf(latestTry.id);
         const authorOnlyAfter = await rowOf(authorOnly.id);
@@ -1151,6 +1261,93 @@ describe("dal participation tea", () => {
         expect(answerTimesOf(authorOnlyAfter)).toEqual(answerTimesOf(before.authorOnly));
         // Ñita's earlier try is not the one the rankings count.
         expect(await rowOf(oldTry.id)).toEqual(before.oldTry);
+      });
+
+      it("rescores the latest guesses when a calendar manager corrects the type of a played tea", async () => {
+        const manager = await participationOn(1);
+        const { authorOnly, latestTry, oldTry } = await storeDay1Guesses();
+        const before = { latestTry: await rowOf(latestTry.id), oldTry: await rowOf(oldTry.id) };
+
+        await saveParticipationTea(
+          manager.id,
+          await day1Tea({ name: "Ruta del desierto", teaType: TeaType.BLACK }),
+          ALLOW_PLAYED,
+          duringTheEdition,
+        );
+
+        const latestAfter = await rowOf(latestTry.id);
+        // «Casa» is not the name, 0; black is now right, 100; {apple} against {apple, lemon}, 125; Sony is not the
+        // author, 0; time floor((0 × 200 + 100 × 140 + 125 × 80) / 600) = 40.
+        expect(sectionsOf(latestAfter)).toEqual({
+          ingredientsPoints: 125,
+          personPoints: 0,
+          points: 265,
+          teaNamePoints: 0,
+          teaTypePoints: 100,
+          timePoints: 40,
+        });
+        expect(sectionsOf(await rowOf(authorOnly.id))).toEqual({
+          ingredientsPoints: 0,
+          personPoints: 200,
+          points: 200,
+          teaNamePoints: 0,
+          teaTypePoints: 0,
+          timePoints: 0,
+        });
+        expect(answerTimesOf(latestAfter)).toEqual(answerTimesOf(before.latestTry));
+        expect(await rowOf(oldTry.id)).toEqual(before.oldTry);
+      });
+
+      it("rescores the latest guesses when a calendar manager corrects the ingredients of a played tea", async () => {
+        const manager = await participationOn(1);
+        const apple = await ingredientNamed("Manzana");
+        const { latestTry, oldTry } = await storeDay1Guesses();
+        const before = { latestTry: await rowOf(latestTry.id), oldTry: await rowOf(oldTry.id) };
+
+        await saveParticipationTea(
+          manager.id,
+          await day1Tea({ ingredientIds: [apple.id], name: "Ruta del desierto" }),
+          ALLOW_PLAYED,
+          duringTheEdition,
+        );
+
+        const latestAfter = await rowOf(latestTry.id);
+        // «Casa» is not the name, 0; black is not rooibos, 0; {apple} against {apple} is all of it, 250; Sony is not
+        // the author, 0; time floor(250 × 80 / 600) = 33.
+        expect(sectionsOf(latestAfter)).toEqual({
+          ingredientsPoints: 250,
+          personPoints: 0,
+          points: 283,
+          teaNamePoints: 0,
+          teaTypePoints: 0,
+          timePoints: 33,
+        });
+        expect(answerTimesOf(latestAfter)).toEqual(answerTimesOf(before.latestTry));
+        expect(await rowOf(oldTry.id)).toEqual(before.oldTry);
+      });
+
+      it("rescores the latest guesses when an admin corrects both the type and the ingredients of a played tea", async () => {
+        const manager = await participationOn(1);
+        const lemon = await ingredientNamed("Limón");
+        const { latestTry } = await storeDay1Guesses();
+
+        // An admin's save of a played day, in an edition that is still active.
+        await saveParticipationTea(
+          manager.id,
+          await day1Tea({ ingredientIds: [lemon.id, mintId], name: "Ruta del desierto", teaType: TeaType.BLACK }),
+          ALLOW_ALL,
+          duringTheEdition,
+        );
+
+        // Black is right, 100; {apple} against {lemon, mint} shares nothing, 0; time floor(100 × 140 / 600) = 23.
+        expect(sectionsOf(await rowOf(latestTry.id))).toEqual({
+          ingredientsPoints: 0,
+          personPoints: 0,
+          points: 123,
+          teaNamePoints: 0,
+          teaTypePoints: 100,
+          timePoints: 23,
+        });
       });
 
       it("rescores the guesses of a played day when the missing tea is created", async () => {
@@ -1291,7 +1488,7 @@ describe("dal participation tea", () => {
       it("settles a save that replaces the images racing the unenrolment that deletes the tea", async () => {
         for (let round = 0; round < ROUNDS; round++) {
           const racer = await enrolGuest(2025, `Carrera ${round}`);
-          const tea = await addTea(bareContent, [], racer.id);
+          const tea = await addTea(bareTea, [], racer.id);
           const story = await addStoryTea({ storyPart1: "Érase una vez" }, tea.id);
           const originals = [
             `advientea-local/2025/teaDay/kept-${round}`,

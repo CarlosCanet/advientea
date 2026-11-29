@@ -50,13 +50,18 @@ export const initialSignInActionResponse: SignInActionResponse = {
 /** The tea form's own fields: /my-tea and the managers' editor send only these. */
 export interface TeaFormData {
   addMilk: boolean;
+  /** As sent: each value is checked against `Allergen` on validation. */
+  allergens: Array<string>;
   canReinfuse: boolean;
   hasTheine: boolean;
   infusionTime: number;
+  ingredientIds: Array<string>;
   moreIndications?: string;
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;
+  /** As sent: still a plain string, not yet a `TeaType`. */
+  teaType: string;
   temperature: number;
   urlStore?: string;
 

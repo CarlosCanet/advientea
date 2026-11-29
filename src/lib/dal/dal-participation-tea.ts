@@ -1,4 +1,4 @@
-import { EditionStatus, Prisma } from "@/generated/prisma/client";
+import { Allergen, EditionStatus, Prisma, TeaType } from "@/generated/prisma/client";
 import { getNow } from "@/lib/advientea-time";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -80,13 +80,16 @@ export async function isParticipationDayPlayed(participationId: string, now: Dat
 export type ParticipationTeaInput = {
   content: {
     addMilk: boolean;
+    allergens: Array<Allergen>;
     canReinfuse: boolean;
     hasTheine: boolean;
     infusionTime: number;
+    ingredientIds: Array<string>;
     moreIndications?: string;
     name: string;
     reinfuseNumber?: number;
     storeName?: string;
+    teaType: TeaType;
     temperature: number;
     url?: string;
   };
@@ -110,6 +113,7 @@ function toNullableText(value: string | undefined): null | string {
 function toTeaContentData(content: ParticipationTeaInput["content"]) {
   return {
     addMilk: content.addMilk,
+    allergens: content.allergens,
     canReinfuse: content.canReinfuse,
     hasTheine: content.hasTheine,
     infusionTime: content.infusionTime,
@@ -117,9 +121,15 @@ function toTeaContentData(content: ParticipationTeaInput["content"]) {
     name: content.name,
     reinfuseNumber: content.reinfuseNumber ?? null,
     storeName: toNullableText(content.storeName),
+    teaType: content.teaType,
     temperature: content.temperature,
     url: toNullableText(content.url),
   };
+}
+
+// A repeated id would insert the same link row twice.
+function toIngredientLinks(ingredientIds: Array<string>): Array<{ id: string }> {
+  return [...new Set(ingredientIds)].map((id) => ({ id }));
 }
 
 function toStoryData(story: ParticipationTeaInput["story"]) {
@@ -133,12 +143,13 @@ function toStoryData(story: ParticipationTeaInput["story"]) {
 }
 
 /**
- * Creates or updates the tea of a participation, with its story and images, in one transaction. Ingredients
- * and the tea type are never touched, and neither is the participation's day. With `refuseArchivedEdition`, an
- * archived edition refuses the save. With `refusePlayedDay`, a tea whose day has opened or has guesses cannot
- * be changed: those guesses were scored against it. A missing tea can always be created, since without a tea
- * nobody could guess, so nothing has been scored. When the participation holds a day, the guesses counted on it
- * are scored again against the saved tea, so a manager's correction reaches the rankings.
+ * Creates or updates the tea of a participation, with its story and images, in one transaction. The tea type,
+ * the ingredients and the allergens are written as given, each list replacing the stored one; the participation's
+ * day is never touched. With `refuseArchivedEdition`, an archived edition refuses the save. With
+ * `refusePlayedDay`, a tea whose day has opened or has guesses cannot be changed: those guesses were scored
+ * against it. A missing tea can always be created, since without a tea nobody could guess, so nothing has been
+ * scored. When the participation holds a day, the guesses counted on it are scored again against the saved tea,
+ * so a manager's correction reaches the rankings.
  */
 export async function saveParticipationTea(
   participationId: string,
@@ -182,9 +193,18 @@ export async function saveParticipationTea(
       }
 
       const content = toTeaContentData(input.content);
+      const ingredientLinks = toIngredientLinks(input.content.ingredientIds);
       const tea = existingTea
-        ? await tx.tea.update({ data: content, select: { id: true }, where: { id: existingTea.id } })
-        : await tx.tea.create({ data: { ...content, participationId }, select: { id: true } });
+        ? await tx.tea.update({
+            data: { ...content, ingredients: { set: ingredientLinks } },
+            select: { id: true },
+            where: { id: existingTea.id },
+          })
+        : await tx.tea.create({
+            data: { ...content, ingredients: { connect: ingredientLinks }, participationId },
+            select: { id: true },
+          });
+      // After the write: the guesses are scored against the type and ingredients just saved.
       if (participation.dayId) {
         await rescoreDayGuessesInTransaction(tx, participation.dayId);
       }

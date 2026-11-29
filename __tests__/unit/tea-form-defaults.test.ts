@@ -43,9 +43,11 @@ function savedTea(overrides: Partial<SavedTea> = {}): SavedTea {
 function refusedInputs(overrides: Partial<TeaFormInputs> = {}): TeaFormInputs {
   return {
     addMilk: false,
+    allergens: ["MILK"],
     canReinfuse: false,
     hasTheine: false,
     infusionTime: 3,
+    ingredientIds: ["mint-id"],
     moreIndications: "Lo que escribí",
     onlyMusic: false,
     reinfuseNumber: 5,
@@ -54,6 +56,7 @@ function refusedInputs(overrides: Partial<TeaFormInputs> = {}): TeaFormInputs {
     storyPart2: "Parte dos",
     storyPart3: "Parte tres",
     teaName: "Té escrito",
+    teaType: "GREEN",
     temperature: 90,
     urlStore: "https://mitienda.example",
     youtubeURL: "https://youtu.be/xyz",
@@ -295,14 +298,17 @@ describe("toTeaFormDefaults", () => {
     it("gives an empty form when everything was cleared, whatever the tea holds", () => {
       const inputs: TeaFormInputs = {
         addMilk: false,
+        allergens: [],
         canReinfuse: false,
         hasTheine: false,
         infusionTime: 0,
+        ingredientIds: [],
         onlyMusic: false,
         storyPart1: "",
         storyPart2: "",
         storyPart3: "",
         teaName: "",
+        teaType: "",
         temperature: 0,
       };
 

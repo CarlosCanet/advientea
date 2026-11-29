@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { TeaType } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 
 describe("Schema rules & constrains", () => {
@@ -67,10 +68,35 @@ describe("Schema rules & constrains", () => {
             infusionTime: 1,
             name: "T2",
             participationId: participation.id,
+            teaType: TeaType.BLACK,
             temperature: 100,
           },
         }),
       ).rejects.toThrow(/Unique constraint/);
+    });
+  });
+
+  describe("Defaults", () => {
+    it("gives Tea.teaType no default and keeps it required", async () => {
+      const columns = await prisma.$queryRaw<Array<{ column_default: null | string; is_nullable: string }>>`
+        SELECT column_default, is_nullable
+        FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'Tea' AND column_name = 'teaType'
+      `;
+
+      expect(columns).toEqual([{ column_default: null, is_nullable: "NO" }]);
+    });
+
+    it("refuses a Tea written without a type", async () => {
+      const participation = await prisma.participation.findFirstOrThrow({ where: { tea: { is: null } } });
+
+      await expect(
+        prisma.$executeRaw`
+          INSERT INTO "Tea" ("id", "participationId", "name", "infusionTime", "temperature", "hasTheine", "canReinfuse", "updatedAt")
+          VALUES ('tea-without-type', ${participation.id}, 'Sin tipo', 3, 80, true, false, now())
+        `,
+      ).rejects.toThrow(/teaType|null value|23502/);
+      expect(await prisma.tea.count({ where: { participationId: participation.id } })).toBe(0);
     });
   });
 });

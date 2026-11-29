@@ -58,7 +58,7 @@ model Tea {
   id              String     @id @default(cuid())
   participationId String     @unique
   name            String
-  teaType         TeaType    @default(BLEND)
+  teaType         TeaType
   infusionTime    Int
   temperature     Int
   hasTheine       Boolean

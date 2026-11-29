@@ -1,10 +1,31 @@
 import { z } from "zod";
 
+import { Allergen, TeaType } from "@/generated/prisma/enums";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_MEGABYTES } from "@/lib/tea-image-limits";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
+const allergenSchema = z.enum(Allergen);
+
+function toUniqueValues(value: unknown): unknown {
+  return Array.isArray(value) ? [...new Set(value)] : value;
+}
+
+function toNonEmptyUniqueValues(value: unknown): unknown {
+  return Array.isArray(value) ? [...new Set(value.filter((item) => item !== ""))] : value;
+}
+
 const teaFields = {
   addMilk: z.boolean(),
+  // Checked as plain strings first so that one message covers the field; an issue per item would not reach it.
+  allergens: z.preprocess(
+    toUniqueValues,
+    z
+      .array(z.string())
+      .refine((values) => values.every((value) => allergenSchema.safeParse(value).success), {
+        error: "Algún alérgeno no es válido.",
+      })
+      .pipe(z.array(allergenSchema)),
+  ),
   canReinfuse: z.boolean(),
   hasTheine: z.boolean(),
   images: z
@@ -21,6 +42,10 @@ const teaFields = {
     .optional(),
   imagesOrder: z.array(z.coerce.number()).optional(),
   infusionTime: z.number().min(1, "Tiempo mínimo: 1 min").max(30, "Tiempo máximo: 30 min"),
+  ingredientIds: z.preprocess(
+    toNonEmptyUniqueValues,
+    z.array(z.string()).min(1, { error: "Elige al menos un ingrediente." }),
+  ),
   keptImages: z.array(z.string()).optional(),
   keptImagesOrder: z.array(z.coerce.number()).optional(),
   moreIndications: z.string().optional(),
@@ -31,6 +56,7 @@ const teaFields = {
   storyPart2: z.string().optional(),
   storyPart3: z.string().optional(),
   teaName: z.string().trim().min(1, "El nombre del té es requerido"),
+  teaType: z.enum(TeaType, { error: "Elige el tipo de té." }),
   temperature: z.number().min(30, "Temperatura mínima: 30°C").max(150, "Temperatura máxima: 150°C"),
   urlStore: z.url("URL inválida. Debe empezar por http:// o https://.").optional(),
   youtubeURL: z

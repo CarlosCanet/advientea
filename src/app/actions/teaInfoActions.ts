@@ -13,13 +13,20 @@ import { TeaFormData, TeaFormInputs, TeaInfoActionResponse } from "@/lib/types";
 
 import { getFormBoolean, getFormFilesByPrefix, getFormNumber, getFormString } from "./commonActions";
 
+// A multi-valued field (checkboxes, a multi-select): files and blank values are dropped.
+function getFormStrings(formData: FormData, key: string): Array<string> {
+  return formData.getAll(key).filter((value): value is string => typeof value === "string" && value.trim() !== "");
+}
+
 // Shared by the forms that save a tea through its participation: no person name and no day here.
 function toTeaFormInputs(formData: FormData): TeaFormInputs {
   return {
     addMilk: getFormBoolean(formData, "addMilk"),
+    allergens: getFormStrings(formData, "allergens"),
     canReinfuse: getFormBoolean(formData, "canReinfuse"),
     hasTheine: getFormBoolean(formData, "hasTheine"),
     infusionTime: getFormNumber(formData, "infusionTime"),
+    ingredientIds: getFormStrings(formData, "ingredientIds"),
     moreIndications: getFormString(formData, "moreIndications") || undefined,
     onlyMusic: getFormBoolean(formData, "onlyMusic"),
     reinfuseNumber: getFormNumber(formData, "reinfuseNumber") || undefined,
@@ -28,6 +35,7 @@ function toTeaFormInputs(formData: FormData): TeaFormInputs {
     storyPart2: getFormString(formData, "storyPart2"),
     storyPart3: getFormString(formData, "storyPart3"),
     teaName: getFormString(formData, "teaName"),
+    teaType: getFormString(formData, "teaType"),
     temperature: getFormNumber(formData, "temperature"),
     urlStore: getFormString(formData, "urlStore") || undefined,
     youtubeURL: getFormString(formData, "youtubeURL") || undefined,
@@ -64,13 +72,16 @@ function toTeaSubmission(data: z.infer<typeof teaFormSchema>): TeaSubmission {
   return {
     content: {
       addMilk: data.addMilk,
+      allergens: data.allergens,
       canReinfuse: data.canReinfuse,
       hasTheine: data.hasTheine,
       infusionTime: data.infusionTime,
+      ingredientIds: data.ingredientIds,
       moreIndications: data.moreIndications,
       name: data.teaName,
       reinfuseNumber: data.reinfuseNumber,
       storeName: data.storeName,
+      teaType: data.teaType,
       temperature: data.temperature,
       url: data.urlStore,
     },

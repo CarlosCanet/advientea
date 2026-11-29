@@ -3,6 +3,7 @@ import { canEditTea } from "@/lib/advientea-rules";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import {
   getEdition,
+  getExistingIngredientIds,
   getParticipationById,
   isParticipationDayPlayed,
   ParticipationTeaInput,
@@ -90,6 +91,10 @@ export async function saveTeaForParticipation(
   // Checked here as well as in the DAL so that a refused save uploads nothing.
   if (isRestricted && participation.tea && (await isParticipationDayPlayed(participationId))) {
     throw new ConflictError(DAY_PLAYED);
+  }
+  const existingIngredientIds = new Set(await getExistingIngredientIds(submission.content.ingredientIds));
+  if (!submission.content.ingredientIds.every((id) => existingIngredientIds.has(id))) {
+    throw new ConflictError("Algún ingrediente no está en el catálogo.");
   }
 
   const uploadedPublicIds = await uploadStoryImages(
