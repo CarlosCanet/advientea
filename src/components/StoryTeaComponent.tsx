@@ -58,7 +58,7 @@ export default function StoryTeaComponent({
           )}
           {story.storyPart3 && isPart3Released && (
             <li>
-              {story.storyPart3 && <hr />}
+              {(story.storyPart1 || story.storyPart2) && <hr />}
               <div className="timeline-middle">
                 <TimelineIcon />
               </div>
