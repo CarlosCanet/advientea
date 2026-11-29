@@ -387,7 +387,7 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
                       {day.isReleased && <Badge variant="secondary">Abierto</Badge>}
                       {day.guessCount > 0 && (
                         <Badge variant="secondary">
-                          {day.guessCount === 1 ? "1 apuesta" : `${day.guessCount} apuestas`}
+                          {day.guessCount === 1 ? "1 adivinación" : `${day.guessCount} adivinaciones`}
                         </Badge>
                       )}
                     </div>

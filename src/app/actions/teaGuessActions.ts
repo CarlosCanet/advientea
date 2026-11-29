@@ -47,7 +47,7 @@ export async function submitTeaGuess(
     await createTeaGuess(userId, dayId, validatedFields.data, points);
     revalidatePath("/teaDay");
 
-    return { message: "Respuesta guardada", success: true };
+    return { message: "Adivinación guardada", success: true };
   } catch (error: unknown) {
     const isGuardError = error instanceof UnauthenticatedError || error instanceof ForbiddenError;
     if (isGuardError) {
@@ -56,7 +56,7 @@ export async function submitTeaGuess(
       console.error("[submitTeaGuess] unexpected error", error);
     }
     return {
-      message: isGuardError ? error.message : "No se pudo guardar tu respuesta. Inténtalo de nuevo.",
+      message: isGuardError ? error.message : "No se pudo guardar tu adivinación. Inténtalo de nuevo.",
       success: false,
     };
   }

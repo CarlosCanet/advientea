@@ -49,31 +49,31 @@ describe("DeleteDayButton", () => {
   it.each([
     {
       case: "an opened day without guesses",
-      description: `El día ${DAY_NUMBER} ya ha abierto. No tiene apuestas. No se puede deshacer.`,
+      description: `El día ${DAY_NUMBER} ya ha abierto. No tiene adivinaciones. No se puede deshacer.`,
       guessCount: 0,
       isReleased: true,
     },
     {
       case: "a day with one guess",
-      description: `El día ${DAY_NUMBER} se borrará con su apuesta. No se puede deshacer.`,
+      description: `El día ${DAY_NUMBER} se borrará con su adivinación. No se puede deshacer.`,
       guessCount: 1,
       isReleased: false,
     },
     {
       case: "an opened day with one guess",
-      description: `El día ${DAY_NUMBER} se borrará con su apuesta. No se puede deshacer.`,
+      description: `El día ${DAY_NUMBER} se borrará con su adivinación. No se puede deshacer.`,
       guessCount: 1,
       isReleased: true,
     },
     {
       case: "a day with several guesses",
-      description: `El día ${DAY_NUMBER} se borrará con sus 5 apuestas. No se puede deshacer.`,
+      description: `El día ${DAY_NUMBER} se borrará con sus 5 adivinaciones. No se puede deshacer.`,
       guessCount: 5,
       isReleased: false,
     },
     {
       case: "an opened day with several guesses",
-      description: `El día ${DAY_NUMBER} se borrará con sus 12 apuestas. No se puede deshacer.`,
+      description: `El día ${DAY_NUMBER} se borrará con sus 12 adivinaciones. No se puede deshacer.`,
       guessCount: 12,
       isReleased: true,
     },

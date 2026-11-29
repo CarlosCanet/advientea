@@ -37,7 +37,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
           <EmptyMedia variant="icon">
             <Trophy />
           </EmptyMedia>
-          <EmptyTitle className="text-base">Nadie ha apostado en este ranking.</EmptyTitle>
+          <EmptyTitle className="text-base">Nadie ha adivinado en este ranking.</EmptyTitle>
         </EmptyHeader>
       </Empty>
     );

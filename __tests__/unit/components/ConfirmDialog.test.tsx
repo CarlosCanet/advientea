@@ -17,7 +17,7 @@ interface ConfirmDialogProps {
 }
 
 const TITLE = "¿Borrar el día 3?";
-const DESCRIPTION = "El día 3 se borrará con sus 2 apuestas. No se puede deshacer.";
+const DESCRIPTION = "El día 3 se borrará con sus 2 adivinaciones. No se puede deshacer.";
 const CONFIRM_LABEL = "Borrar";
 
 function renderDialog(overrides: Partial<ConfirmDialogProps> = {}) {

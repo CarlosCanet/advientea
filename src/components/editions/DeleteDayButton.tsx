@@ -18,12 +18,12 @@ interface DeleteDayButtonProps {
 
 function toConfirmMessage(dayNumber: number, guessCount: number): string {
   if (guessCount === 0) {
-    return `El día ${dayNumber} ya ha abierto. No tiene apuestas. No se puede deshacer.`;
+    return `El día ${dayNumber} ya ha abierto. No tiene adivinaciones. No se puede deshacer.`;
   }
   if (guessCount === 1) {
-    return `El día ${dayNumber} se borrará con su apuesta. No se puede deshacer.`;
+    return `El día ${dayNumber} se borrará con su adivinación. No se puede deshacer.`;
   }
-  return `El día ${dayNumber} se borrará con sus ${guessCount} apuestas. No se puede deshacer.`;
+  return `El día ${dayNumber} se borrará con sus ${guessCount} adivinaciones. No se puede deshacer.`;
 }
 
 export default function DeleteDayButton({ dayId, dayNumber, guessCount, isReleased }: DeleteDayButtonProps) {

@@ -127,7 +127,7 @@ async function expectInvalidInput(call: Promise<unknown>, message: string) {
 }
 
 const DAY_HAS_OPENED = "Ese día ya ha pasado o es hoy y no se puede cambiar.";
-const dayHasGuesses = (dayNumber: number) => `El día ${dayNumber} ya tiene apuestas y no se puede cambiar.`;
+const dayHasGuesses = (dayNumber: number) => `El día ${dayNumber} ya tiene adivinaciones y no se puede cambiar.`;
 const NO_LONGER_THERE = "Esa inscripción o ese día ya no existen.";
 const NO_LONGER_ENROLLED = "Esa inscripción ya no existe.";
 const DAYS_JUST_CHANGED = "Los días acaban de cambiar. Recarga la página y vuelve a intentarlo.";
@@ -1919,7 +1919,7 @@ describe("dal Participation", () => {
     const holdsOpenedDay = (name: string, dayNumber: number) =>
       `${name} tiene el día ${dayNumber}, que ya ha pasado o es hoy: su inscripción no se puede quitar.`;
     const holdsDayWithGuesses = (name: string, dayNumber: number) =>
-      `${name} tiene el día ${dayNumber}, que ya tiene apuestas: su inscripción no se puede quitar.`;
+      `${name} tiene el día ${dayNumber}, que ya tiene adivinaciones: su inscripción no se puede quitar.`;
     const teaAlreadyUploaded = (name: string) => `${name} ya ha subido su té. Recarga la página y vuelve a intentarlo.`;
 
     const teaData = {
@@ -2918,7 +2918,7 @@ describe("dal Participation", () => {
         expect(await prisma.participation.findUnique({ where: { id: mover.id } })).toBeNull();
         await expectConflict(
           unenrolParticipant(locked.id, { deleteTea: false }, now),
-          `${lockedName} tiene el día 3, que ya tiene apuestas: su inscripción no se puede quitar.`,
+          `${lockedName} tiene el día 3, que ya tiene adivinaciones: su inscripción no se puede quitar.`,
         );
         expect(await dayIdOf(locked.id)).toBe(locked.dayId);
         expect(await prisma.teaGuess.count()).toBe(1);
