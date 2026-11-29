@@ -36,7 +36,13 @@ function toReinfusionLabel(reinfuseNumber: null | number): string {
   return reinfuseNumber === 1 ? "Admite 1 reinfusión" : `Admite ${reinfuseNumber} reinfusiones`;
 }
 
-function InformaTeHeading() {
+/**
+ * InformaTé's dark panel, shared with the tea form's. Text and icons on it are popover (10:1) and honey (8.5:1); the
+ * focus outline turns honey to stay visible.
+ */
+export const INFORMATE_SURFACE = "rounded-3xl bg-foreground p-5 text-popover shadow-lg [--focus:var(--honey)] sm:p-6";
+
+export function InformaTeHeading() {
   return (
     <h2 className="font-display text-3xl leading-tight" id={DAY_SECTION_IDS.informate}>
       Informa<span className="pr-[0.2em] italic">Té</span>
@@ -82,12 +88,9 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
   const [isOpen, setIsOpen] = useRememberedOpen(dayId, INFORMATE_SECTION);
   const { setControls, setTimerState } = useDayTimer();
 
-  // Text and icons on it are popover (10:1) and honey (8.5:1); the focus outline turns honey to stay visible.
-  const surface = "rounded-3xl bg-foreground p-5 text-popover shadow-lg [--focus:var(--honey)] sm:p-6";
-
   if (!notes) {
     return (
-      <section aria-labelledby={DAY_SECTION_IDS.informate} className={cn(surface, "flex flex-col gap-3")}>
+      <section aria-labelledby={DAY_SECTION_IDS.informate} className={cn(INFORMATE_SURFACE, "flex flex-col gap-3")}>
         <InformaTeHeading />
         <RevealLock className="text-base text-popover" label={openingLabel} />
       </section>
@@ -95,7 +98,7 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
   }
 
   return (
-    <section aria-labelledby={DAY_SECTION_IDS.informate} className={surface}>
+    <section aria-labelledby={DAY_SECTION_IDS.informate} className={INFORMATE_SURFACE}>
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <div className="flex items-center gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">

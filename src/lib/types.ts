@@ -54,12 +54,15 @@ export const initialSignInActionResponse: SignInActionResponse = {
 export interface TeaFormData {
   addMilk: boolean;
   canReinfuse: boolean;
+  description?: string;
   hasTheine: boolean;
   infusionTime: number;
   moreIndications?: string;
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;
+  /** A `TeaType` value once validated; what was sent until then, so a failed save can echo it. */
+  teaType: string;
   temperature: number;
   urlStore?: string;
 

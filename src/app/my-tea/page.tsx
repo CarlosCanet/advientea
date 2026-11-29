@@ -3,7 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
-import TeaInfoForm from "@/components/TeaInfoForm";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { canEditTea } from "@/lib/advientea-rules";
@@ -74,17 +75,16 @@ export default async function MyTeaPage() {
   }
 
   return (
-    <div className="flex justify-center px-4 py-6 sm:py-10">
-      <TeaInfoForm
-        action={saveMyTeaAction}
-        heading={`Tu té · ${participation.edition.name}`}
-        subheading={
-          participation.day
-            ? `Día ${participation.day.dayNumber}`
-            : "Aún no tienes día: el té se queda contigo cuando te lo den."
-        }
-        tea={participation.tea}
-      />
-    </div>
+    <TeaInfoForm
+      action={saveMyTeaAction}
+      day={participation.day}
+      noDayText={NO_DAY_TEXT}
+      preview={
+        participation.tea && (
+          <TeaDayPreview bringerName={session.user.username} day={participation.day} tea={participation.tea} />
+        )
+      }
+      tea={participation.tea}
+    />
   );
 }

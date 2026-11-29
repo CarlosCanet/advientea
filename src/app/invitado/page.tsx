@@ -5,7 +5,8 @@ import { Lock, Unlink } from "lucide-react";
 import { cookies } from "next/headers";
 
 import { saveGuestTeaAction } from "@/app/actions/teaInfoActions";
-import TeaInfoForm from "@/components/TeaInfoForm";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
@@ -55,18 +56,17 @@ export default async function GuestPage() {
   }
 
   return (
-    <div className="flex justify-center px-4 py-6 sm:py-10">
-      <TeaInfoForm
-        action={saveGuestTeaAction}
-        greeting={`Hola, ${participation.guestName}.`}
-        heading={`Tu té · ${participation.edition.name}`}
-        subheading={
-          participation.day
-            ? `Día ${participation.day.dayNumber}`
-            : "Aún no tienes día: el té se queda contigo cuando te lo den."
-        }
-        tea={participation.tea}
-      />
-    </div>
+    <TeaInfoForm
+      action={saveGuestTeaAction}
+      day={participation.day}
+      greeting={`Hola, ${participation.guestName}.`}
+      noDayText={NO_DAY_TEXT}
+      preview={
+        participation.tea && (
+          <TeaDayPreview bringerName={participation.guestName} day={participation.day} tea={participation.tea} />
+        )
+      }
+      tea={participation.tea}
+    />
   );
 }

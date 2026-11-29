@@ -1,4 +1,6 @@
-import { EditionStatus } from "@/generated/prisma/enums";
+import type { SelectOption } from "@/lib/types";
+
+import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 
 export function getYouTubeId(url: string): null | string {
   if (!url) return null;
@@ -33,6 +35,13 @@ export const TEA_TYPE_LABELS: Record<string, string> = {
   ROOIBOS: "Rooibos",
   WHITE: "Té Blanco",
 };
+
+/** Every tea type as a select option, sorted by its label. */
+export function toTeaTypeOptions(): SelectOption[] {
+  return Object.values(TeaType)
+    .map((value) => ({ id: value, name: TEA_TYPE_LABELS[value] ?? value }))
+    .toSorted((first, second) => first.name.localeCompare(second.name));
+}
 
 export const EDITION_STATUS_LABELS: Record<EditionStatus, string> = {
   [EditionStatus.ACTIVE]: "Activa",

@@ -40,6 +40,8 @@ model Tea {
   id              String    @id @default(cuid())
   participationId String    @unique
   name            String
+  /// What a long name used to explain (ingredients, flavours), shown under the name once the tea is revealed.
+  description     String?
   teaType         TeaType   @default(BLEND)
   infusionTime    Int
   temperature     Int

@@ -1,14 +1,22 @@
-import { cn } from "cn";
-import { Store } from "lucide-react";
+import { Leaf, Store, UserRound } from "lucide-react";
 
+import type { TeaType } from "@/generated/prisma/enums";
+
+import ClampedText from "@/components/day/ClampedText";
+import TinLabel from "@/components/day/TinLabel";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { TEA_TYPE_LABELS } from "@/lib/utils";
 
 /** The tea once its hour has come; before that the page passes nothing, so the name never reaches the HTML. */
 export interface RevealedTea {
+  /** A short line under the name, such as what is in the blend. */
+  description: null | string;
   name: string;
   storeName: null | string;
+  /** A guess target too, so it reaches the HTML only with the name. */
+  teaType: TeaType;
   url: null | string;
 }
 
@@ -30,36 +38,59 @@ function toHostname(url: string): string {
   }
 }
 
-function Shop({ tea }: Readonly<{ tea: RevealedTea }>) {
+/** One line under the name: the tea's type and, when there is one, its shop; it wraps when the shop is long. */
+function MetaLine({ tea }: Readonly<{ tea: RevealedTea }>) {
   const label = tea.storeName || (tea.url ? toHostname(tea.url) : null);
-  if (!label) {
-    return null;
-  }
   return (
-    <p className="flex max-w-full min-w-0 items-center justify-center gap-1.5 text-sm">
-      <Store aria-hidden="true" className="size-4 shrink-0" />
-      {tea.url ? (
-        <a
-          className="min-w-0 rounded-sm font-medium [overflow-wrap:anywhere] underline underline-offset-4 outline-none focus-visible:focus-ring pointer-coarse:py-3"
-          href={tea.url}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {label}
-        </a>
-      ) : (
-        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{label}</span>
+    <p className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-sm">
+      <span className="inline-flex items-center gap-1.5 font-semibold">
+        <Leaf aria-hidden="true" className="size-4 shrink-0" />
+        {TEA_TYPE_LABELS[tea.teaType] ?? tea.teaType}
+      </span>
+      {label && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+            <Store aria-hidden="true" className="size-4 shrink-0" />
+            <ShopName label={label} url={tea.url} />
+          </span>
+        </>
       )}
     </p>
   );
 }
 
+function ShopName({ label, url }: Readonly<{ label: string; url: null | string }>) {
+  return url ? (
+    <a
+      className="min-w-0 rounded-sm font-medium [overflow-wrap:anywhere] underline underline-offset-4 outline-none focus-visible:focus-ring pointer-coarse:py-3"
+      href={url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      {label}
+    </a>
+  ) : (
+    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{label}</span>
+  );
+}
+
 function Bringer({ bringer }: Readonly<{ bringer: BringerLine }>) {
-  if ("name" in bringer) {
-    return <p className="text-sm [overflow-wrap:anywhere]">Lo propuso {bringer.name}</p>;
-  }
   return (
-    <div className="flex items-center justify-center gap-2 text-sm">
+    <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5 text-sm">
+      <UserRound aria-hidden="true" className="size-4 shrink-0" />
+      {"name" in bringer ? (
+        <p className="min-w-0 [overflow-wrap:anywhere]">Lo propuso {bringer.name}</p>
+      ) : (
+        <BringerReveal revealLabel={bringer.revealLabel} />
+      )}
+    </div>
+  );
+}
+
+function BringerReveal({ revealLabel }: Readonly<{ revealLabel: string }>) {
+  return (
+    <div className="flex items-center justify-center gap-2">
       Lo propuso
       {/* A popover, not a tooltip: tooltips never open on touch, and most people are on their phones. It opens on hover,
           on a tap and from the keyboard. The bar does not pulse: it is not loading, it is waiting. */}
@@ -71,41 +102,49 @@ function Bringer({ bringer }: Readonly<{ bringer: BringerLine }>) {
           render={<button className="inline-flex rounded-md outline-none focus-visible:focus-ring" type="button" />}
         >
           <Skeleton aria-hidden="true" className="h-3.5 w-20 animate-none bg-honey-foreground/60" />
-          <span className="sr-only">{bringer.revealLabel}</span>
+          <span className="sr-only">{revealLabel}</span>
         </PopoverTrigger>
-        <PopoverContent side="bottom">{bringer.revealLabel}</PopoverContent>
+        <PopoverContent side="bottom">{revealLabel}</PopoverContent>
       </Popover>
     </div>
   );
 }
 
 /**
- * The day's tea as a tin's label on the brand band: cream paper with a gold double rule. Before 20:00 a "?" and when
- * it comes out; then its name, its shop and, as a signature, who brought it. Honey-foreground on the cream is 10:1.
+ * The day's tea as a tin's label on the brand band. Before 20:00 a "?" and when it comes out; then its name, a line
+ * with its type and shop, its description and, as a signature, who brought it.
  */
 export default function TeaBox({ bringer, className, tea }: TeaBoxProps) {
   return (
-    <div className={cn("min-w-0 rounded-2xl bg-label p-1.5 text-honey-foreground shadow-sm", className)}>
-      <div className="flex min-w-0 flex-col items-center gap-1.5 rounded-xl border-2 border-label-line px-4 py-3.5 text-center outline-1 -outline-offset-6 outline-label-line sm:px-6">
-        {tea ? (
-          <>
-            <p className="max-w-full font-display text-2xl leading-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">
-              {tea.name}
-            </p>
-            <Shop tea={tea} />
-            {bringer && <Bringer bringer={bringer} />}
-          </>
-        ) : (
-          <>
-            <p aria-hidden="true" className="font-display text-5xl leading-none">
-              ?
-            </p>
-            <p className="text-sm">
-              <span className="sr-only">Té desconocido. </span>Se desvela a las {toHourLabel(HOURS.TEA)} h
-            </p>
-          </>
-        )}
-      </div>
-    </div>
+    <TinLabel className={className}>
+      {tea ? (
+        <>
+          <p className="max-w-full font-display text-2xl leading-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">
+            {tea.name}
+          </p>
+          <MetaLine tea={tea} />
+          {tea.description && (
+            <ClampedText
+              clampClassName="max-sm:line-clamp-2"
+              className="text-sm text-balance"
+              moreLabel="Leer más"
+              text={tea.description}
+              toggleClassName="self-center text-sm"
+              wrapperClassName="max-w-full items-center"
+            />
+          )}
+          {bringer && <Bringer bringer={bringer} />}
+        </>
+      ) : (
+        <>
+          <p aria-hidden="true" className="font-display text-5xl leading-none">
+            ?
+          </p>
+          <p className="text-sm">
+            <span className="sr-only">Té desconocido. </span>Se desvela a las {toHourLabel(HOURS.TEA)} h
+          </p>
+        </>
+      )}
+    </TinLabel>
   );
 }

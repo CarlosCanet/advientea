@@ -2,6 +2,8 @@
 export const DAY_SECTION_IDS = {
   guess: "adivinate",
   informate: "informate",
+  /** The tea form's "Cómo va tu día" card, in the place of the game. */
+  progress: "tu-dia",
   story: "historia",
 } as const;
 

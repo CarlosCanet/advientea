@@ -5,12 +5,24 @@ import { useEffect, useId, useRef, useState } from "react";
 
 interface ClampedTextProps {
   className?: string;
+  /** Where and how far it is cut: five lines unless told otherwise, such as two on phones only. */
+  clampClassName?: string;
+  /** The toggle's label while folded. */
+  moreLabel?: string;
   text: string;
   toggleClassName?: string;
+  wrapperClassName?: string;
 }
 
 /** A text cut at five lines with a "Leer todo" toggle, offered only when the text is longer than that. */
-export default function ClampedText({ className, text, toggleClassName }: ClampedTextProps) {
+export default function ClampedText({
+  clampClassName = "line-clamp-5",
+  className,
+  moreLabel = "Leer todo",
+  text,
+  toggleClassName,
+  wrapperClassName,
+}: ClampedTextProps) {
   const textId = useId();
   const textRef = useRef<HTMLParagraphElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -23,7 +35,7 @@ export default function ClampedText({ className, text, toggleClassName }: Clampe
     }
     // Measured only while clamped: once expanded, the toggle must stay to fold it back.
     const observer = new ResizeObserver(() => {
-      if (!element.classList.contains("line-clamp-5")) {
+      if (element.dataset.clamped !== "true") {
         return;
       }
       setIsOverflowing(element.scrollHeight > element.clientHeight + 1);
@@ -35,8 +47,13 @@ export default function ClampedText({ className, text, toggleClassName }: Clampe
   }, []);
 
   return (
-    <div className="flex flex-col items-start gap-1">
-      <p className={cn("whitespace-pre-line", !isExpanded && "line-clamp-5", className)} id={textId} ref={textRef}>
+    <div className={cn("flex flex-col items-start gap-1", wrapperClassName)}>
+      <p
+        className={cn("whitespace-pre-line", !isExpanded && clampClassName, className)}
+        data-clamped={!isExpanded}
+        id={textId}
+        ref={textRef}
+      >
         {text}
       </p>
       {isOverflowing && (
@@ -50,7 +67,7 @@ export default function ClampedText({ className, text, toggleClassName }: Clampe
           onClick={() => setIsExpanded(!isExpanded)}
           type="button"
         >
-          {isExpanded ? "Leer menos" : "Leer todo"}
+          {isExpanded ? "Leer menos" : moreLabel}
         </button>
       )}
     </div>

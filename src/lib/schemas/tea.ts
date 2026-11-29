@@ -1,11 +1,13 @@
 import { z } from "zod";
 
+import { TeaType } from "@/generated/prisma/enums";
 import { MAX_IMAGE_BYTES } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
 const teaFields = {
   addMilk: z.boolean(),
   canReinfuse: z.boolean(),
+  description: z.string().trim().max(120, "La descripción admite hasta 120 caracteres.").optional(),
   hasTheine: z.boolean(),
   images: z
     .array(
@@ -31,6 +33,7 @@ const teaFields = {
   storyPart2: z.string().optional(),
   storyPart3: z.string().optional(),
   teaName: z.string().trim().min(1, "El nombre del té es requerido"),
+  teaType: z.enum(TeaType, { error: "Elige el tipo de té." }),
   temperature: z.number().min(30, "Temperatura mínima: 30°C").max(150, "Temperatura máxima: 150°C"),
   urlStore: z.url("URL inválida. Debe empezar por http:// o https://.").optional(),
   youtubeURL: z

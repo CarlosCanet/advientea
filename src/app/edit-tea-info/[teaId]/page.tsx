@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { editTeaInfoAction } from "@/app/actions/teaInfoActions";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
 import TeaInfoForm from "@/components/TeaInfoForm";
 import { Role } from "@/generated/prisma/enums";
 import { getSession, getTeaById, getUsernameAssignedToTea } from "@/lib/dal";
@@ -20,20 +21,19 @@ async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string 
   if (!tea || !(await userCanEditTea(session.user, tea))) {
     notFound();
   }
-  const name = (await getUsernameAssignedToTea(teaId)) ?? "Cuenta borrada";
-  const dayNumber = tea.participation.day?.dayNumber;
+  const name = await getUsernameAssignedToTea(teaId);
 
   return (
-    <div className="flex justify-center px-4 py-6 sm:py-10">
-      <TeaInfoForm
-        action={editTeaInfoAction}
-        heading={`Té de ${name}`}
-        subheading={dayNumber === undefined ? "Sin día" : `Día ${dayNumber}`}
-        submitLabel="Guardar cambios"
-        tea={tea}
-        teaId={teaId}
-      />
-    </div>
+    <TeaInfoForm
+      action={editTeaInfoAction}
+      day={tea.participation.day}
+      heading={`Té de ${name ?? "Cuenta borrada"}`}
+      noDayTitle="Sin día"
+      preview={<TeaDayPreview bringerName={name} day={tea.participation.day} tea={tea} />}
+      submitLabel="Guardar cambios"
+      tea={tea}
+      teaId={teaId}
+    />
   );
 }
 export default EditTeaInfoDayPage;

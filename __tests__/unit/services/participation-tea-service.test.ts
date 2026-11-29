@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EditionStatus, Role } from "@/generated/prisma/enums";
+import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { getEdition, getParticipationById, isParticipationDayPlayed, saveParticipationTea } from "@/lib/dal";
 import { ConflictError, ForbiddenError } from "@/lib/errors";
@@ -59,12 +59,14 @@ const publicIdOf = (name: string) => `advientea-local/2026/teaDay/${name}`;
 const content: TeaSubmission["content"] = {
   addMilk: false,
   canReinfuse: true,
+  description: "Con canela y vainilla",
   hasTheine: true,
   infusionTime: 4,
   moreIndications: "Sin azúcar",
   name: "Té de la casa",
   reinfuseNumber: 2,
   storeName: "La tetera azul",
+  teaType: TeaType.GREEN,
   temperature: 85,
   url: "https://www.example.com/te",
 };
@@ -296,6 +298,22 @@ describe("saveTeaForParticipation", () => {
       const { input, participationId } = savedWith();
       expect(participationId).toBe("participation-id");
       expect(input).toEqual({ content, images: [], story });
+    });
+
+    it("saves the description of the submission", async () => {
+      await saveTeaForParticipation(
+        ana,
+        "participation-id",
+        submission({ content: { ...content, description: "Rooibos ahumado" } }),
+      );
+
+      expect(savedWith().input.content.description).toBe("Rooibos ahumado");
+    });
+
+    it.each(Object.values(TeaType))("saves the type %s of the submission", async (teaType) => {
+      await saveTeaForParticipation(ana, "participation-id", submission({ content: { ...content, teaType } }));
+
+      expect(savedWith().input.content.teaType).toBe(teaType);
     });
 
     it.each([
