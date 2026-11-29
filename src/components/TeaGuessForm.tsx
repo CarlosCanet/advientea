@@ -19,22 +19,18 @@ export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
-  ingredients,
-  teaHasIngredients,
   teaTypeOptions,
   users,
 }: TeaGuessFormProps) {
   const [state, action, isPending] = useActionState(submitTeaGuess.bind(null, dayId), initialTeaGuessActionResponse);
-  const [ingredientsFormdata, setIngredientsFormdata] = useState<Array<SelectOption>>([]);
-  // Controlled: React resets the form after the action and applies a select's defaultValue only on mount.
-  const [personName, setPersonName] = useState("");
-  const [teaType, setTeaType] = useState("");
+  // React resets the form after every action, and a reset selects the option marked defaultSelected, which a select
+  // gets from defaultValue only when it mounts: a new key per answer remounts the selects with the typed value first.
+  const [answerCount, setAnswerCount] = useState(0);
   const [answeredState, setAnsweredState] = useState(state);
 
   if (state !== answeredState) {
     setAnsweredState(state);
-    setPersonName(state.success ? "" : (state.inputs?.personName ?? ""));
-    setTeaType(state.success ? "" : (state.inputs?.teaType ?? ""));
+    setAnswerCount(answerCount + 1);
   }
 
   return (
@@ -47,9 +43,9 @@ export default function TeaGuessForm({
             {/* <FaUser /> */}
             <select
               className="select select-bordered bg-base-200 w-full"
+              defaultValue={state.inputs?.personName ?? ""}
+              key={answerCount}
               name="personName"
-              onChange={(event) => setPersonName(event.target.value)}
-              value={personName}
             >
               <option disabled={true} value="">
                 Elige un nombre
@@ -94,9 +90,9 @@ export default function TeaGuessForm({
             {/* <FaUser /> */}
             <select
               className="select select-bordered bg-base-200 w-full"
+              defaultValue={state.inputs?.teaType ?? ""}
+              key={answerCount}
               name="teaType"
-              onChange={(event) => setTeaType(event.target.value)}
-              value={teaType}
             >
               <option disabled={true} value="">
                 Elige un tipo
@@ -113,23 +109,6 @@ export default function TeaGuessForm({
               {state.errors.properties.teaType.errors.join(" ")}
             </p>
           )}
-          {/* ingredients */}
-          {/* {!teaHasIngredients && (
-            <>
-              <label className="floating-label flex items-center gap-2 mb-2 w-full">
-                <span className="floating-label">IngredienTés</span>
-                <select defaultValue="" className="select w-full" name={`ingredient-${ingredientsFormdata.length + 1}`}>
-                  <option value="" disabled={true}>Elige un ingrediente</option>
-                  {ingredients.map((ingredient) => (
-                    <option key={ingredient.id} value={ingredient.id}>{ingredient.name}</option>
-                  ))}
-                </select>
-              </label>
-              {state?.errors?.properties?.ingredients && (
-                <p className="text-xs text-error font-bold -mt-2 mb-2">{state.errors.properties.ingredients.errors.join(" ")}</p>
-              )}
-            </>
-          )} */}
         </>
       )}
       {!state.success && state.message && (
