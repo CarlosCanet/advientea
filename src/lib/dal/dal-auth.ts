@@ -16,13 +16,16 @@ export const getSession = cache(async function getSession() {
 });
 
 /**
- * The request headers with the cookie header taken from the cookie jar. When an action changes the session (a password
- * change revokes it and sets a new cookie), the page re-rendered in the same request sees the new cookie through
- * `cookies()`, while `headers()` still carries the one the browser sent.
+ * After an action sets a cookie, the page re-rendered in the same request sees it through `cookies()`, while
+ * `headers()` keeps the cookie the browser sent.
  */
 async function toSessionHeaders() {
   const sessionHeaders = new Headers(await headers());
-  const cookieHeader = (await cookies()).toString();
+  // Inside an action the jar's `toString()` is Set-Cookie text with attributes, not a Cookie header.
+  const cookieHeader = (await cookies())
+    .getAll()
+    .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
+    .join("; ");
   if (cookieHeader) {
     sessionHeaders.set("cookie", cookieHeader);
   } else {

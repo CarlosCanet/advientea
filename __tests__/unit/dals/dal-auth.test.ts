@@ -25,7 +25,14 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 
 const OLD_COOKIE = "better-auth.session_token=old-token.old-signature";
-const NEW_TOKEN = "new-token.new-signature";
+const NEW_TOKEN = "new-token.new/signature+part=";
+const NEW_TOKEN_ENCODED = encodeURIComponent(NEW_TOKEN);
+const JAR_ENTRIES: [name: string, value: string][] = [
+  ["better-auth.session_token", NEW_TOKEN],
+  ["theme", "dark mode"],
+];
+const EXPECTED_COOKIE = `better-auth.session_token=${NEW_TOKEN_ENCODED}; theme=dark%20mode`;
+const COOKIE_ATTRIBUTES = ["path", "max-age", "expires", "httponly", "samesite", "secure", "domain"];
 const REQUEST_HEADERS: Record<string, string> = {
   accept: "text/html",
   cookie: OLD_COOKIE,
@@ -35,8 +42,20 @@ const REQUEST_HEADERS: Record<string, string> = {
 };
 
 type CookieJar = Awaited<ReturnType<typeof cookies>>;
+// A page render reads the request cookies; a Server Action reads the mutable jar, whose toString() is Set-Cookie text.
+type JarKind = "action" | "request";
 
-function toCookieJar(entries: [name: string, value: string][]): CookieJar {
+function toCookieJar(entries: [name: string, value: string][], kind: JarKind): CookieJar {
+  const toText =
+    kind === "request"
+      ? () => entries.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; ")
+      : () =>
+          entries
+            .map(
+              ([name, value]) =>
+                `${name}=${encodeURIComponent(value)}; Path=/; Expires=Fri, 04 Dec 2026 10:00:00 GMT; Max-Age=604800; HttpOnly; SameSite=lax`,
+            )
+            .join("; ");
   return {
     get: (name: string) => {
       const entry = entries.find(([key]) => key === name);
@@ -45,7 +64,7 @@ function toCookieJar(entries: [name: string, value: string][]): CookieJar {
     getAll: () => entries.map(([name, value]) => ({ name, value })),
     has: (name: string) => entries.some(([key]) => key === name),
     size: entries.length,
-    toString: () => entries.map(([name, value]) => `${name}=${value}`).join("; "),
+    toString: toText,
   } as unknown as CookieJar;
 }
 
@@ -59,6 +78,15 @@ function toEntries(source: Headers): [string, string][] {
   return [...source.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+function expectOnlyNameValuePairs(cookieHeader: null | string) {
+  expect(cookieHeader).not.toBeNull();
+  const pairs = cookieHeader!.split("; ");
+  expect(pairs.map((pair) => pair.split("=")[0])).toEqual(JAR_ENTRIES.map(([name]) => name));
+  for (const attribute of COOKIE_ATTRIBUTES) {
+    expect(cookieHeader!.toLowerCase()).not.toMatch(new RegExp(`(^|; )${attribute}(=|;|$)`));
+  }
+}
+
 describe("getSession", () => {
   let requestHeaders: Headers;
 
@@ -66,12 +94,7 @@ describe("getSession", () => {
     vi.clearAllMocks();
     requestHeaders = new Headers(REQUEST_HEADERS);
     vi.mocked(headers).mockResolvedValue(requestHeaders as Awaited<ReturnType<typeof headers>>);
-    vi.mocked(cookies).mockResolvedValue(
-      toCookieJar([
-        ["better-auth.session_token", NEW_TOKEN],
-        ["theme", "dark"],
-      ]),
-    );
+    vi.mocked(cookies).mockResolvedValue(toCookieJar(JAR_ENTRIES, "request"));
     vi.mocked(auth.api.getSession).mockResolvedValue(null);
   });
 
@@ -79,12 +102,43 @@ describe("getSession", () => {
     expect(cachedFunctions.has(getSession)).toBe(true);
   });
 
-  it("sends the cookie header from the current cookie jar, not the request's", async () => {
-    await getSession();
+  describe.each<JarKind>(["request", "action"])("with a %s cookie jar", (kind) => {
+    beforeEach(() => {
+      vi.mocked(cookies).mockResolvedValue(toCookieJar(JAR_ENTRIES, kind));
+    });
 
-    const sent = toSentHeaders();
-    expect(sent.get("cookie")).toBe(`better-auth.session_token=${NEW_TOKEN}; theme=dark`);
-    expect(sent.get("cookie")).not.toContain("old-token");
+    it("sends the cookie header built from the jar's name=value pairs, not the request's", async () => {
+      await getSession();
+
+      const cookieHeader = toSentHeaders().get("cookie");
+      expect(cookieHeader).toBe(EXPECTED_COOKIE);
+      expect(cookieHeader).not.toContain("old-token");
+    });
+
+    it("sends only name=value pairs, with no cookie attributes", async () => {
+      await getSession();
+
+      expectOnlyNameValuePairs(toSentHeaders().get("cookie"));
+    });
+
+    it("percent-encodes the values", async () => {
+      await getSession();
+
+      const cookieHeader = toSentHeaders().get("cookie")!;
+      expect(cookieHeader).toContain(`better-auth.session_token=${NEW_TOKEN_ENCODED}`);
+      expect(cookieHeader).not.toContain(NEW_TOKEN);
+      expect(cookieHeader).toContain("theme=dark%20mode");
+    });
+
+    it("sends no cookie header when the jar is empty, even if the request had one", async () => {
+      vi.mocked(cookies).mockResolvedValue(toCookieJar([], kind));
+
+      await getSession();
+
+      const sent = toSentHeaders();
+      expect(sent.has("cookie")).toBe(false);
+      expect(sent.get("user-agent")).toBe("Vitest");
+    });
   });
 
   it("sends the jar's cookies when the request carried no cookie header", async () => {
@@ -92,7 +146,7 @@ describe("getSession", () => {
 
     await getSession();
 
-    expect(toSentHeaders().get("cookie")).toBe(`better-auth.session_token=${NEW_TOKEN}; theme=dark`);
+    expect(toSentHeaders().get("cookie")).toBe(EXPECTED_COOKIE);
   });
 
   it("keeps every other request header as it was", async () => {
@@ -106,16 +160,6 @@ describe("getSession", () => {
     }
     const sentNames = [...sent.keys()].sort();
     expect(sentNames).toEqual(Object.keys(REQUEST_HEADERS).sort());
-  });
-
-  it("sends no cookie header when the jar is empty, even if the request had one", async () => {
-    vi.mocked(cookies).mockResolvedValue(toCookieJar([]));
-
-    await getSession();
-
-    const sent = toSentHeaders();
-    expect(sent.has("cookie")).toBe(false);
-    expect(sent.get("user-agent")).toBe("Vitest");
   });
 
   it("does not modify the request headers", async () => {
@@ -134,7 +178,7 @@ describe("getSession", () => {
   });
 
   it("does not modify the request headers when the jar is empty", async () => {
-    vi.mocked(cookies).mockResolvedValue(toCookieJar([]));
+    vi.mocked(cookies).mockResolvedValue(toCookieJar([], "action"));
     const before = toEntries(requestHeaders);
 
     await getSession();
