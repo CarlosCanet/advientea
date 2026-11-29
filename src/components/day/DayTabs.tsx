@@ -8,17 +8,24 @@ import type { DayTab } from "@/components/day/day-sections";
 
 import { isTimerActive, useDayTimer } from "@/components/day/DayTimerContext";
 import { toClockLabel } from "@/components/Timer";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsIndicator, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 interface DayTabsContextValue {
   activeTab: DayTab;
+  /** False until the reader changes tab: the panels fade in only then, never on the first load. */
+  hasChangedTab: boolean;
   setActiveTab: (tab: DayTab) => void;
   /** Empty when there are no tabs: fewer than two sections, or from `lg`, where every section has its column. */
   tabs: DayTab[];
 }
 
-const DayTabsContext = createContext<DayTabsContextValue>({ activeTab: "informate", setActiveTab: () => {}, tabs: [] });
+const DayTabsContext = createContext<DayTabsContextValue>({
+  activeTab: "informate",
+  hasChangedTab: false,
+  setActiveTab: () => {},
+  tabs: [],
+});
 
 /** Tailwind's `lg`: from here there are no tabs. Phones first, so the server renders the tabs. */
 const DESKTOP_QUERY = "(min-width: 64rem)";
@@ -38,18 +45,24 @@ export function DayTabsProvider({
   tabs,
 }: Readonly<{ children: React.ReactNode; defaultTab: DayTab; tabs: DayTab[] }>) {
   const [activeTab, setActiveTab] = useState<DayTab>(defaultTab);
+  const [hasChangedTab, setHasChangedTab] = useState(false);
   const isDesktop = useMediaQuery(DESKTOP_QUERY, false);
+  const changeTab = (tab: DayTab) => {
+    setHasChangedTab(true);
+    setActiveTab(tab);
+  };
   return (
-    <DayTabsContext.Provider value={{ activeTab, setActiveTab, tabs: !isDesktop && tabs.length >= 2 ? tabs : [] }}>
+    <DayTabsContext.Provider
+      value={{
+        activeTab,
+        hasChangedTab,
+        setActiveTab: changeTab,
+        tabs: !isDesktop && tabs.length >= 2 ? tabs : [],
+      }}
+    >
       {children}
     </DayTabsContext.Provider>
   );
-}
-
-/** Whether a section is on screen as far as the tabs go: always without tabs, otherwise only while its tab is active. */
-export function useIsTabShown(tab: DayTab): boolean {
-  const { activeTab, tabs } = useContext(DayTabsContext);
-  return !tabs.includes(tab) || activeTab === tab;
 }
 
 /**
@@ -62,14 +75,22 @@ export function DayTabPanel({
   className,
   tab,
 }: Readonly<{ children: React.ReactNode; className?: string; tab: DayTab }>) {
-  const { activeTab, tabs } = useContext(DayTabsContext);
+  const { activeTab, hasChangedTab, tabs } = useContext(DayTabsContext);
   if (!tabs.includes(tab)) {
     return <div className={className}>{children}</div>;
   }
+  const isActive = activeTab === tab;
   return (
     <div
       aria-labelledby={toTabId(tab)}
-      className={cn(className, activeTab !== tab && "max-lg:hidden")}
+      className={cn(
+        className,
+        !isActive && "max-lg:hidden",
+        // A hidden panel restarts the animation each time it is shown again.
+        isActive &&
+          hasChangedTab &&
+          "animate-in duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
+      )}
       id={toPanelId(tab)}
       role="tabpanel"
     >
@@ -78,8 +99,9 @@ export function DayTabPanel({
   );
 }
 
+// The active tab paints no fill of its own: the indicator slides under it.
 const TAB =
-  "h-11 min-w-0 rounded-full px-2 text-sm font-semibold text-foreground hover:bg-secondary data-active:bg-foreground data-active:text-popover data-active:hover:bg-foreground pointer-coarse:h-11";
+  "h-11 min-w-0 rounded-full px-2 text-sm font-semibold text-foreground transition-colors duration-250 hover:bg-secondary data-active:bg-transparent data-active:text-popover data-active:hover:bg-transparent motion-reduce:transition-none pointer-coarse:h-11";
 
 const TAB_LABELS: Record<DayTab, string> = {
   guess: "Adivinar",
@@ -146,6 +168,7 @@ export function DayTabBar() {
   };
 
   const isRunning = timerState?.isRunning ?? false;
+  const isBrewingTabActive = isRunning && activeTab === "informate";
 
   return (
     <>
@@ -164,6 +187,8 @@ export function DayTabBar() {
             aria-label="Secciones del día"
             className="grid w-full auto-cols-fr grid-flow-col gap-1.5 rounded-full bg-card p-1 shadow-sm"
           >
+            {/* Honey under the running Preparar tab, dark under any other. */}
+            <TabsIndicator className={isBrewingTabActive ? "bg-honey" : "bg-foreground"} renderBeforeHydration={true} />
             {tabs.map((tab) => {
               const Icon = TAB_ICONS[tab];
               const isBrewing = tab === "informate" && isRunning;
@@ -173,9 +198,9 @@ export function DayTabBar() {
                   aria-controls={toPanelId(tab)}
                   className={cn(
                     TAB,
-                    // Honey text would vanish on the card (1.1:1): a running timer fills the tab instead, and turns its text honey once active.
+                    // Honey text would vanish on the card (1.1:1): a running timer fills the tab instead; once active, the indicator turns honey.
                     isBrewing &&
-                      "bg-honey text-honey-foreground hover:bg-honey/85 data-active:bg-foreground data-active:text-honey",
+                      "bg-honey text-honey-foreground hover:bg-honey/85 data-active:bg-transparent data-active:text-honey-foreground",
                   )}
                   id={toTabId(tab)}
                   key={tab}

@@ -16,6 +16,12 @@ import {
 } from "@/components/ui/dialog";
 import { playAlarm, stopAlarm, unlockAlarm } from "@/lib/timer-alarm";
 
+/** What another control on the page may do to this timer; a resume is a start from where it paused. */
+export interface TimerControls {
+  pause: () => void;
+  start: () => void;
+}
+
 export interface TimerState {
   isPaused: boolean;
   isRunning: boolean;
@@ -30,6 +36,8 @@ interface TimerProps {
   isPlayingSound?: boolean;
   /** Called with true while the countdown runs or is paused, false once it is back at the start. */
   onActiveChange?: (isActive: boolean) => void;
+  /** Called with the timer's controls once it mounts, and with null when it unmounts. */
+  onControlsChange?: (controls: null | TimerControls) => void;
   /** Called whenever the countdown moves, starts, pauses or resets, for a copy of it elsewhere on the page. */
   onStateChange?: (state: TimerState) => void;
   seconds: number;
@@ -55,6 +63,7 @@ export default function Timer({
   beside,
   isPlayingSound = true,
   onActiveChange,
+  onControlsChange,
   onStateChange,
   seconds,
   size = "compact",
@@ -105,6 +114,24 @@ export default function Timer({
   useEffect(() => {
     onStateChange?.({ isPaused, isRunning, timeLeft });
   }, [isPaused, isRunning, onStateChange, timeLeft]);
+
+  // The controls handed out stay the same functions; they call this render's start and pause.
+  const latestControlsRef = useRef<TimerControls>({ pause: pauseTimer, start: startTimer });
+  useEffect(() => {
+    latestControlsRef.current = { pause: pauseTimer, start: startTimer };
+  });
+  useEffect(() => {
+    if (!onControlsChange) {
+      return;
+    }
+    onControlsChange({
+      pause: () => latestControlsRef.current.pause(),
+      start: () => latestControlsRef.current.start(),
+    });
+    return () => {
+      onControlsChange(null);
+    };
+  }, [onControlsChange]);
 
   useEffect(() => stopAlarm, []);
 

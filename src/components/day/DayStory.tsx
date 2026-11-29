@@ -86,9 +86,7 @@ export default function DayStory({ dayId, isPart1Released, isPart2Released, isPa
           {hasVideo && (
             <RememberedCollapsible dayId={dayId} section="video" title={story.onlyMusic ? "Música" : "Vídeo"}>
               <StoryVideo
-                dayId={dayId}
                 onlyMusic={Boolean(story.onlyMusic)}
-                section="video"
                 youtubeURL={`https://www.youtube.com/embed/${videoId}?autoplay=0&loop=1&playlist=${videoId}&iv_load_policy=3`}
               />
             </RememberedCollapsible>

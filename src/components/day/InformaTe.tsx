@@ -1,11 +1,11 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, Milk, MilkOff, Repeat, Zap, ZapOff } from "lucide-react";
+import { ChevronDown, Milk, MilkOff, Pause, Play, Repeat, Zap, ZapOff } from "lucide-react";
 
 import ClampedText from "@/components/day/ClampedText";
 import { DAY_SECTION_IDS, INFORMATE_SECTION } from "@/components/day/day-sections";
-import { isTimerActive, useDayTimer } from "@/components/day/DayTimerContext";
+import { useDayTimer } from "@/components/day/DayTimerContext";
 import RevealLock from "@/components/tea/RevealLock";
 import Timer, { toClockLabel } from "@/components/Timer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -52,10 +52,35 @@ function Pill({ children }: Readonly<{ children: React.ReactNode }>) {
   );
 }
 
+/** The folded row's timer button: it starts, pauses and resumes the one timer in the panel, whose controls it borrows. */
+function FoldedTimerButton({ seconds }: Readonly<{ seconds: number }>) {
+  const { controls, timerState } = useDayTimer();
+  const isRunning = timerState?.isRunning ?? false;
+  const isPaused = timerState?.isPaused ?? false;
+  const clock = toClockLabel(timerState?.timeLeft ?? seconds);
+  const label = isRunning
+    ? `Pausar el temporizador, quedan ${clock}`
+    : isPaused
+      ? `Reanudar el temporizador, quedan ${clock}`
+      : `Empezar el temporizador, ${clock}`;
+  return (
+    <button
+      aria-label={label}
+      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-honey px-3 text-base font-semibold text-honey-foreground tabular-nums outline-none hover:bg-honey/85 focus-visible:focus-ring disabled:opacity-60 pointer-coarse:h-11 [&_svg]:size-4 [&_svg]:shrink-0"
+      disabled={!controls}
+      onClick={() => (isRunning ? controls?.pause() : controls?.start())}
+      type="button"
+    >
+      {isRunning ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+      {clock}
+    </button>
+  );
+}
+
 /** The dark brewing panel: how to brew the tea, its timer, and the notes of whoever brought it. */
 export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps) {
   const [isOpen, setIsOpen] = useRememberedOpen(dayId, INFORMATE_SECTION);
-  const { setTimerState, timerState } = useDayTimer();
+  const { setControls, setTimerState } = useDayTimer();
 
   // Text and icons on it are popover (10:1) and honey (8.5:1); the focus outline turns honey to stay visible.
   const surface = "rounded-3xl bg-foreground p-5 text-popover shadow-lg [--focus:var(--honey)] sm:p-6";
@@ -69,31 +94,27 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
     );
   }
 
-  const isActive = isTimerActive(timerState);
-
   return (
     <section aria-labelledby={DAY_SECTION_IDS.informate} className={surface}>
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <div className="flex items-center gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <InformaTeHeading />
             {!isOpen && (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold tabular-nums">
-                <span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <p className="text-base font-semibold tabular-nums">
                   {notes.temperature} °C <span aria-hidden="true">·</span> {notes.infusionTime} min
-                </span>
-                {isActive && (
-                  <span className="rounded-full bg-honey px-2 py-0.5 text-honey-foreground">
-                    <span className="sr-only">Quedan </span>
-                    {toClockLabel(timerState.timeLeft)}
-                  </span>
-                )}
-              </p>
+                </p>
+                <FoldedTimerButton seconds={notes.infusionTime * 60} />
+              </div>
             )}
           </div>
           <CollapsibleTrigger
             aria-label="InformaTé"
-            className="group/trigger ml-auto flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-popover/15 focus-visible:focus-ring"
+            className={cn(
+              "group/trigger ml-auto flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-popover/15 focus-visible:focus-ring",
+              !isOpen && "border-2 border-honey",
+            )}
           >
             <ChevronDown
               aria-hidden="true"
@@ -143,6 +164,7 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
                   </div>
                 </dl>
               }
+              onControlsChange={setControls}
               onStateChange={setTimerState}
               seconds={notes.infusionTime * 60}
               size="dial"

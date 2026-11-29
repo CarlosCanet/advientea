@@ -19,7 +19,7 @@ function TabsList({ className, ...props }: TabsPrimitive.List.Props) {
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex w-fit items-center justify-center rounded-4xl bg-muted p-1 text-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
+        "relative isolate inline-flex w-fit items-center justify-center rounded-4xl bg-muted p-1 text-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
         className,
       )}
       data-slot="tabs-list"
@@ -41,6 +41,20 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   );
 }
 
+/** The pill under the active tab; it slides as the active tab changes, from the list's `--active-tab-*` variables. */
+function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
+  return (
+    <TabsPrimitive.Indicator
+      className={cn(
+        "absolute top-(--active-tab-top) left-0 -z-10 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) rounded-4xl bg-popover transition-[translate,width,background-color] duration-250 ease-out motion-reduce:transition-none",
+        className,
+      )}
+      data-slot="tabs-indicator"
+      {...props}
+    />
+  );
+}
+
 function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return (
     <TabsPrimitive.Panel
@@ -51,4 +65,4 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   );
 }
 
-export { Tabs, TabsContent, TabsList, TabsTrigger };
+export { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger };

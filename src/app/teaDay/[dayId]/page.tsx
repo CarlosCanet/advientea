@@ -93,8 +93,8 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
               </div>
             </Card>
           ) : (
-            // Phones read InformaTé, the game, then the story. From lg, InformaTé is a sticky column and the rest stack beside
-            // it; from xl, with a story, three columns: InformaTé, the story in the middle, the game sticky on the right.
+            // Phones switch between the sections with tabs. From lg, InformaTé is a sticky column with the story and then the
+            // game beside it; from xl, with a story, three columns: InformaTé, the story in the middle, the game on the right.
             <>
               <DayTabBar />
               <div
@@ -128,13 +128,16 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                   />
                 </DayTabPanel>
                 <DayTabPanel
-                  className={cn("min-w-0 lg:col-start-2", story && "xl:sticky xl:top-20 xl:col-start-3 xl:row-start-1")}
+                  className={cn(
+                    "min-w-0 lg:col-start-2",
+                    story && "lg:row-start-2 xl:sticky xl:top-20 xl:col-start-3 xl:row-start-1",
+                  )}
                   tab="guess"
                 >
                   <TeaGuessCard dayId={day.id} />
                 </DayTabPanel>
                 {story && (
-                  <DayTabPanel className="min-w-0 lg:col-start-2 xl:row-start-1" tab="story">
+                  <DayTabPanel className="min-w-0 lg:col-start-2 lg:row-start-1" tab="story">
                     <DayStory
                       dayId={day.id}
                       isPart1Released={advienteaDayState.isPart1Released}

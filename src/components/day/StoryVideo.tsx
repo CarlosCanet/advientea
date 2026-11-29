@@ -1,23 +1,19 @@
-"use client";
-
-import { useIsTabShown } from "@/components/day/DayTabs";
 import YoutubeComponent from "@/components/YoutubeComponent";
-import { useRememberedOpen } from "@/lib/use-remembered-open";
 
 interface StoryVideoProps {
-  dayId: string;
-  /** Music may keep playing while the reader moves on; a video stops when it leaves the screen. */
   onlyMusic: boolean;
-  section: string;
   youtubeURL: string;
 }
 
-/** The story's video, unmounted while it is folded or its tab is not shown, so a playing video falls silent. */
-export default function StoryVideo({ dayId, onlyMusic, section, youtubeURL }: StoryVideoProps) {
-  const [isOpen] = useRememberedOpen(dayId, section);
-  const isTabShown = useIsTabShown("story");
-  if (!onlyMusic && (!isOpen || !isTabShown)) {
-    return null;
-  }
-  return <YoutubeComponent youtubeURL={youtubeURL} />;
+/**
+ * The story's video or music, at full width either way. It stays mounted while the reader is on the day's page,
+ * folded or on another tab, so whatever plays keeps playing.
+ */
+export default function StoryVideo({ onlyMusic, youtubeURL }: StoryVideoProps) {
+  return (
+    <YoutubeComponent
+      title={onlyMusic ? "Música de YouTube de la historia" : "Vídeo de YouTube de la historia"}
+      youtubeURL={youtubeURL}
+    />
+  );
 }
