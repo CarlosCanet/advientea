@@ -3,14 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { sendExistingAccountEmail, sendVerificationEmail } from "@/lib/services/email-verification-service";
 
-const { captureException, sendEmail, toEmailVerificationEmail, toExistingAccountEmail } = vi.hoisted(() => ({
+const { captureException, flush, sendEmail, toEmailVerificationEmail, toExistingAccountEmail } = vi.hoisted(() => ({
   captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
   sendEmail: vi.fn(),
   toEmailVerificationEmail: vi.fn(),
   toExistingAccountEmail: vi.fn(),
 }));
 
-vi.mock("@sentry/nextjs", () => ({ captureException }));
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/email", () => ({ sendEmail }));
 vi.mock("@/lib/email-templates/verify-email", () => ({ toEmailVerificationEmail }));
 vi.mock("@/lib/email-templates/existing-account", () => ({ toExistingAccountEmail }));

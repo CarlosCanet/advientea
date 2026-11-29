@@ -63,12 +63,12 @@ export async function deleteAsset(publicId: string): Promise<undefined | UploadA
   // The trailing slash matters: "advientea" is a plain prefix of "advientea-staging".
   const root = `${assetRoot()}/`;
   if (!publicId.startsWith(root)) {
-    reportError(`[deleteAsset] refused ${publicId}: outside ${root}`);
+    console.warn(`[deleteAsset] refused ${publicId}: outside ${root}`);
     return undefined;
   }
   // Every user without an avatar renders this one; a profile row that stored it must not take it away.
   if (publicId === DEFAULT_IMAGE_PROFILE) {
-    reportError(`[deleteAsset] refused ${publicId}: shared default avatar`);
+    console.warn(`[deleteAsset] refused ${publicId}: shared default avatar`);
     return undefined;
   }
   try {

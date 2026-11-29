@@ -404,6 +404,78 @@ describe("toScrubbedEvent", () => {
     });
   });
 
+  describe("email addresses", () => {
+    it("replaces them with [email] in the message, exception values, breadcrumbs, extra and request data", () => {
+      const event = {
+        breadcrumbs: [{ category: "console", message: "[signin] sent to luis.perez@example.org" }],
+        exception: {
+          values: [{ type: "Error", value: "Resend rejected ana.garcia+test@example.co.uk: mailbox full" }],
+        },
+        extra: { note: "owner is ana@example.com", publicId: "advientea-local/2026/teaDay/one", retries: 2 },
+        message: "Could not email ana@example.com",
+        request: {
+          data: { email: "ana@example.com", username: "Ana" },
+          method: "POST",
+          url: "https://adviente.example/sign-up",
+        },
+      };
+
+      expect(toScrubbedEvent(event)).toEqual({
+        breadcrumbs: [{ category: "console", message: "[signin] sent to [email]" }],
+        exception: { values: [{ type: "Error", value: "Resend rejected [email]: mailbox full" }] },
+        extra: { note: "owner is [email]", publicId: "advientea-local/2026/teaDay/one", retries: 2 },
+        message: "Could not email [email]",
+        request: {
+          data: { email: "[email]", username: "Ana" },
+          method: "POST",
+          url: "https://adviente.example/sign-up",
+        },
+      });
+    });
+
+    it("replaces an email in request data sent as a string", () => {
+      const event = { request: { data: "email=x&note=write to ana@example.com today" } };
+
+      expect(toScrubbedEvent(event)).toEqual({ request: { data: "email=x&note=write to [email] today" } });
+    });
+
+    it("replaces several emails in one string and leaves no part of them behind", () => {
+      const scrubbed = toScrubbedEvent({ message: "from ana@example.com to luis@correo.example.es now" });
+
+      expect(scrubbed).toEqual({ message: "from [email] to [email] now" });
+      for (const part of ["ana", "luis", "example.com", "correo.example.es"]) {
+        expect(scrubbed.message).not.toContain(part);
+      }
+    });
+
+    it("hides a token and an email in the same string", () => {
+      expect(
+        toScrubbedEvent({ message: "reset /reset-password?token=AbC123xyz requested by ana@example.com today" }),
+      ).toEqual({ message: "reset /reset-password?token=[token] requested by [email] today" });
+    });
+
+    it("leaves strings with an @ that is not an email as they are", () => {
+      const event = { extra: { at: "3 @ 5 euros", handle: "@anita", pkg: "@sentry/nextjs" } };
+
+      expect(toScrubbedEvent(event)).toEqual(event);
+    });
+
+    it("gives the same result when applied again", () => {
+      const once = toScrubbedEvent({ message: "Could not email ana@example.com" });
+
+      expect(toScrubbedEvent(once)).toEqual(once);
+    });
+
+    it("does not mutate the input", () => {
+      const input = deepFreeze({ extra: { note: "owner is ana@example.com" }, message: "ana@example.com" });
+
+      const scrubbed = toScrubbedEvent(input);
+
+      expect(input).toEqual({ extra: { note: "owner is ana@example.com" }, message: "ana@example.com" });
+      expect(scrubbed).toEqual({ extra: { note: "owner is [email]" }, message: "[email]" });
+    });
+  });
+
   it("scrubs a string, an array and a plain object given at the top level", () => {
     expect(toScrubbedEvent("/reset-password?token=AbC123")).toBe("/reset-password?token=[token]");
     expect(toScrubbedEvent(["/invitado/abc", "/api/auth/reset-password/def"])).toEqual([

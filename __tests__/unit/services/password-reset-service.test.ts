@@ -3,13 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { sendResetPasswordEmail } from "@/lib/services/password-reset-service";
 
-const { captureException, sendEmail, toResetPasswordEmail } = vi.hoisted(() => ({
+const { captureException, flush, sendEmail, toResetPasswordEmail } = vi.hoisted(() => ({
   captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
   sendEmail: vi.fn(),
   toResetPasswordEmail: vi.fn(),
 }));
 
-vi.mock("@sentry/nextjs", () => ({ captureException }));
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/email", () => ({ sendEmail }));
 vi.mock("@/lib/email-templates/reset-password", () => ({ toResetPasswordEmail }));
 

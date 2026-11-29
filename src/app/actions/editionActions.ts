@@ -240,11 +240,12 @@ export async function unenrolParticipantAction(participationId: string, deleteTe
 
     // Best effort, after the transaction has committed: the participation is gone whatever happens to its assets.
     const deletions = await Promise.allSettled(storyImagePublicIds.map(async (publicId) => deleteAsset(publicId)));
+    // A deletion that resolved to undefined was already reported or warned about by deleteAsset.
     deletions.forEach((deletion, index) => {
       if (deletion.status === "rejected") {
-        reportError(`[unenrolParticipantAction] asset ${storyImagePublicIds[index]} not deleted`, deletion.reason);
-      } else if (deletion.value === undefined) {
-        reportError(`[unenrolParticipantAction] asset ${storyImagePublicIds[index]} not deleted`);
+        reportError("[unenrolParticipantAction] asset not deleted", deletion.reason, {
+          publicId: storyImagePublicIds[index],
+        });
       }
     });
 

@@ -153,8 +153,9 @@ export async function signin(
       console.warn("[signin] rejected: email not verified");
       isEmailNotVerified = true;
     } else {
-      if (error instanceof APIError && error.body?.code === "INVALID_EMAIL_OR_PASSWORD") {
-        console.warn("[signin] rejected: wrong credentials");
+      // A 4xx is better-auth refusing the attempt (wrong credentials, malformed email…), not a failure.
+      if (error instanceof APIError && error.statusCode < 500) {
+        console.warn(`[signin] rejected: ${error.body?.code}`);
       } else {
         reportError("[signin] unexpected error", error);
       }
