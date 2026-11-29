@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 
 import { Role } from "@/generated/prisma/enums";
@@ -12,8 +12,27 @@ import { ForbiddenError, UnauthenticatedError } from "../errors";
  * render (Server Actions, Route Handlers) React's cache does nothing and every call reads it again.
  */
 export const getSession = cache(async function getSession() {
-  return auth.api.getSession({ headers: await headers() });
+  return auth.api.getSession({ headers: await toSessionHeaders() });
 });
+
+/**
+ * After an action sets a cookie, the page re-rendered in the same request sees it through `cookies()`, while
+ * `headers()` keeps the cookie the browser sent.
+ */
+async function toSessionHeaders() {
+  const sessionHeaders = new Headers(await headers());
+  // Inside an action the jar's `toString()` is Set-Cookie text with attributes, not a Cookie header.
+  const cookieHeader = (await cookies())
+    .getAll()
+    .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
+    .join("; ");
+  if (cookieHeader) {
+    sessionHeaders.set("cookie", cookieHeader);
+  } else {
+    sessionHeaders.delete("cookie");
+  }
+  return sessionHeaders;
+}
 
 export const verifySession = cache(async function verifySession() {
   const session = await getSession();
