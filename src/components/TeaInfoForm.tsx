@@ -19,17 +19,28 @@ import TeaListImageForm from "./ui/TeaListImageForm";
 
 type TeaWithStoryImages = Prisma.TeaGetPayload<{ include: { story: { include: { images: true } } } }>;
 
-interface TeaInfoFormProps {
-  action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
+interface TeaInfoContentProps {
   /** A line above the day, such as the guest's greeting. */
   greeting?: string;
   heading: string;
   subheading?: string;
   /** The tea as saved, to prefill the form; none when the participant has not uploaded it yet. */
   tea?: null | TeaWithStoryImages;
+}
+
+interface EditableTeaInfoFormProps extends TeaInfoContentProps {
+  action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
+  readOnly?: false;
   /** Only for editTeaInfoAction, which saves the tea named by it. */
   teaId?: string;
 }
+
+/** The saved tea shown with every field locked and no way to submit, for a participant whose day is played. */
+interface ReadOnlyTeaInfoFormProps extends TeaInfoContentProps {
+  readOnly: true;
+}
+
+type TeaInfoFormProps = EditableTeaInfoFormProps | ReadOnlyTeaInfoFormProps;
 
 function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStoryForm> {
   if (!tea?.story) {
@@ -38,10 +49,29 @@ function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStor
   return tea.story.images.map((img, i) => ({ id: img.id, isNew: false, order: i, publicId: img.publicId }));
 }
 
-interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action"> {
-  action: (formData: FormData) => void;
-  isPending: boolean;
-  state: TeaInfoActionResponse;
+interface TeaInfoFormFieldsProps extends TeaInfoContentProps {
+  /** How the fields are saved; none when the tea is read-only, so nothing is bound to an action. */
+  save?: {
+    action: (formData: FormData) => void;
+    isPending: boolean;
+    state: TeaInfoActionResponse;
+    teaId?: string;
+  };
+}
+
+/** A participation's tea, editable or, once it can no longer change, read-only and bound to no action. */
+function TeaInfoForm(props: TeaInfoFormProps) {
+  if (props.readOnly) {
+    return (
+      <TeaInfoFormFields
+        greeting={props.greeting}
+        heading={props.heading}
+        subheading={props.subheading}
+        tea={props.tea}
+      />
+    );
+  }
+  return <EditableTeaInfoForm {...props} />;
 }
 
 /**
@@ -50,7 +80,14 @@ interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action"> {
  * starts over from the rows the save left behind), and the response that brings the new tea also brings the
  * result to toast.
  */
-function TeaInfoForm({ action: saveAction, ...props }: TeaInfoFormProps) {
+function EditableTeaInfoForm({
+  action: saveAction,
+  greeting,
+  heading,
+  subheading,
+  tea,
+  teaId,
+}: EditableTeaInfoFormProps) {
   const [state, action, isPending] = useActionState(saveAction, initialTeaInfoActionResponse);
   useEffect(() => {
     if (state.message) {
@@ -59,25 +96,18 @@ function TeaInfoForm({ action: saveAction, ...props }: TeaInfoFormProps) {
   }, [state]);
   return (
     <TeaInfoFormFields
-      action={action}
-      isPending={isPending}
-      key={props.tea?.updatedAt.toISOString() ?? "new"}
-      state={state}
-      {...props}
+      greeting={greeting}
+      heading={heading}
+      key={tea?.updatedAt.toISOString() ?? "new"}
+      save={{ action, isPending, state, teaId }}
+      subheading={subheading}
+      tea={tea}
     />
   );
 }
 
-function TeaInfoFormFields({
-  action,
-  greeting,
-  heading,
-  isPending,
-  state,
-  subheading,
-  tea,
-  teaId,
-}: TeaInfoFormFieldsProps) {
+function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfoFormFieldsProps) {
+  const readOnly = !save;
   const [images, setImages] = useState<Array<ImageStoryForm>>(() => initImages(tea));
   const [imageSizeError, setImageSizeError] = useState<string>("");
   const router = useRouter();
@@ -91,9 +121,9 @@ function TeaInfoFormFields({
       });
     };
   }, [images]);
-  const errors = state.errors?.properties ?? undefined;
-  const imagesError = imageSizeError || state.errors?.properties?.images?.errors.join(" ");
-  const defaults = toTeaFormDefaults(state.inputs, tea);
+  const errors = save?.state.errors?.properties ?? undefined;
+  const imagesError = imageSizeError || save?.state.errors?.properties?.images?.errors.join(" ");
+  const defaults = toTeaFormDefaults(save?.state.inputs, tea);
 
   // The size check runs on the submit event, not in the action: React resets a form once its function action
   // starts, so an action that refused the images would wipe everything typed. Cancelling the event keeps the action
@@ -117,18 +147,19 @@ function TeaInfoFormFields({
         formData.append("kept_images_order", img.order.toString());
       }
     });
-    if (teaId) {
-      formData.append("tea_id", teaId);
+    if (save?.teaId) {
+      formData.append("tea_id", save.teaId);
     }
-    action(formData);
+    save?.action(formData);
   };
 
-  return (
-    <div className="card w-full mx-10 bg-base-100 shadow-xl mt-10 mb-10 before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:bg-no-repeat before:opacity-10 before:pointer-events-none">
-      <Form action={onSubmit} className="card-body" onSubmit={onSubmitEvent}>
-        <h2 className="card-title">{heading}</h2>
-        {greeting && <p>{greeting}</p>}
-        {subheading && <p className="text-sm">{subheading}</p>}
+  const content = (
+    <>
+      <h2 className="card-title">{heading}</h2>
+      {greeting && <p>{greeting}</p>}
+      {subheading && <p className="text-sm">{subheading}</p>}
+      {/* display: contents keeps the card-body layout; the fieldset is only there to disable every field at once. */}
+      <fieldset className="contents" disabled={readOnly}>
         <div className="items-center mt-2">
           <div className="divider divider-neutral">Info del té</div>
 
@@ -321,22 +352,36 @@ function TeaInfoFormFields({
             <p className="text-xs text-error font-bold mt-2 mb-2">{errors.onlyMusic.errors.join(", ")}</p>
           )}
         </fieldset>
-        <TeaListImageForm images={images} setImages={setImages} />
+        <TeaListImageForm images={images} readOnly={readOnly} setImages={setImages} />
         {imagesError && (
           <p className="text-xs text-error font-bold self-center -mt-2 mb-2" role="alert">
             {imagesError}
           </p>
         )}
+      </fieldset>
 
+      {save && (
         <div className="card-actions justify-center mt-4 gap-2">
           <button className="btn btn-error" onClick={() => router.back()} type="button">
             Cancelar
           </button>
-          <button className="btn btn-primary" disabled={isPending} type="submit">
-            {isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
+          <button className="btn btn-primary" disabled={save.isPending} type="submit">
+            {save.isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
           </button>
         </div>
-      </Form>
+      )}
+    </>
+  );
+
+  return (
+    <div className="card w-full mx-10 bg-base-100 shadow-xl mt-10 mb-10 before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:bg-no-repeat before:opacity-10 before:pointer-events-none">
+      {save ? (
+        <Form action={onSubmit} className="card-body" onSubmit={onSubmitEvent}>
+          {content}
+        </Form>
+      ) : (
+        <div className="card-body">{content}</div>
+      )}
     </div>
   );
 }

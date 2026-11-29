@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 
 import { saveGuestTeaAction } from "@/app/actions/teaInfoActions";
 import TeaInfoForm from "@/components/TeaInfoForm";
+import TeaLockedBanner from "@/components/ui/TeaLockedBanner";
 import { getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
 
@@ -38,15 +39,20 @@ export default async function GuestPage() {
   // A guest has no account: the participation is what tells their errors apart.
   Sentry.setUser({ id: `guest:${participation.id}` });
 
+  const greeting = `Hola, ${participation.guestName}.`;
+  const heading = `Tu té · ${participation.edition.name}`;
+  const subheading = participation.day
+    ? `Día ${participation.day.dayNumber}`
+    : "Aún no tienes día: el té se queda contigo cuando te lo den.";
   // A played day only protects a tea that exists: one still missing can be uploaded late.
   if (participation.tea !== null && (await isParticipationDayPlayed(participation.id))) {
     return (
-      <GuestNotice>
-        <p className="font-[Griffy] text-2xl">
-          Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
-          <span className="italic">Té</span>.
-        </p>
-      </GuestNotice>
+      <div className="flex flex-col">
+        <TeaLockedBanner dayId={participation.day?.id} />
+        <div className="flex justify-center">
+          <TeaInfoForm greeting={greeting} heading={heading} readOnly subheading={subheading} tea={participation.tea} />
+        </div>
+      </div>
     );
   }
 
@@ -54,13 +60,9 @@ export default async function GuestPage() {
     <div className="flex justify-center">
       <TeaInfoForm
         action={saveGuestTeaAction}
-        greeting={`Hola, ${participation.guestName}.`}
-        heading={`Tu té · ${participation.edition.name}`}
-        subheading={
-          participation.day
-            ? `Día ${participation.day.dayNumber}`
-            : "Aún no tienes día: el té se queda contigo cuando te lo den."
-        }
+        greeting={greeting}
+        heading={heading}
+        subheading={subheading}
         tea={participation.tea}
       />
     </div>
