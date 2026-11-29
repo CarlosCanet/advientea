@@ -6,13 +6,14 @@ import { cookies } from "next/headers";
 
 import { saveGuestTeaAction } from "@/app/actions/teaInfoActions";
 import PageContainer from "@/components/PageContainer";
-import TeaDayPreview, { toPlayedGuessText } from "@/components/tea-form/TeaDayPreview";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
 import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { getNow } from "@/lib/advientea-time";
+import { Role } from "@/generated/prisma/enums";
+import { getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getEditionInfo, getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
-import { getTodayDayNumber } from "@/lib/day-view";
+import { toPlayedGuessText } from "@/lib/day-view";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
 
 export const metadata: Metadata = {
@@ -52,12 +53,14 @@ export default async function GuestPage() {
   // A played day only protects a tea that exists: one still missing can be uploaded late.
   if (participation.tea !== null && (await isParticipationDayPlayed(participation.id))) {
     const { day } = participation;
-    const isToday = day !== null && getTodayDayNumber(await getEditionInfo(day.year), getNow()) === day.dayNumber;
+    const schedule = day
+      ? getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER)
+      : { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true };
     return (
       <TeaDayPreview
         bringerName={participation.guestName}
         day={day}
-        guessText={toPlayedGuessText(isToday)}
+        guessText={toPlayedGuessText(schedule)}
         notice={<TeaLockedBanner dayId={participation.day?.id} greeting={`Hola, ${participation.guestName}.`} />}
         tea={participation.tea}
       />

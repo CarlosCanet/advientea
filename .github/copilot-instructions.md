@@ -185,7 +185,7 @@ src/proxy.ts          # Deny-by-default session check
 - Store the Cloudinary `publicId` in the database; it is also used to delete the asset
 - One folder per environment (`assetRoot()`); `deleteAsset` refuses assets outside the environment's folder
 - Multiple images per StoryTea supported via the `StoryImage` model
-- Image size limits in `src/lib/tea-image-limits.ts`
+- Image size limits in `src/lib/image-budget.ts`
 
 ### Security Considerations
 

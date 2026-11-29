@@ -39,7 +39,7 @@ export const TEA_TYPE_LABELS: Record<string, string> = {
 };
 
 /** The order the selects list the types in: the teas first, then the other plants, «Mezcla» last. */
-const TEA_TYPE_ORDER: readonly string[] = [
+const TEA_TYPE_ORDER: readonly TeaType[] = [
   "BLACK",
   "GREEN",
   "WHITE",
@@ -50,19 +50,18 @@ const TEA_TYPE_ORDER: readonly string[] = [
   "ROOIBOS",
   "CHAI",
   "HERBAL",
-  "FRUIT",
   "BLEND",
 ];
 
 /** Every tea type the database knows as a select option, in TEA_TYPE_ORDER; a type missing there goes last. */
 export function toTeaTypeOptions(): SelectOption[] {
-  const rank = (value: string) => {
+  const rank = (value: TeaType) => {
     const index = TEA_TYPE_ORDER.indexOf(value);
     return index === -1 ? TEA_TYPE_ORDER.length : index;
   };
   return Object.values(TeaType)
-    .map((value) => ({ id: value, name: TEA_TYPE_LABELS[value] ?? value }))
-    .toSorted((first, second) => rank(first.id) - rank(second.id));
+    .toSorted((first, second) => rank(first) - rank(second))
+    .map((value) => ({ id: value, name: TEA_TYPE_LABELS[value] ?? value }));
 }
 
 export const EDITION_STATUS_LABELS: Record<EditionStatus, string> = {
@@ -78,5 +77,6 @@ export function toParticipantName(participation: ParticipantNameSource): null | 
   return participation.user?.username ?? participation.guestName;
 }
 
-// The page widths of globals.css, so that a width and its override (`max-w-reading`, `max-w-none`) merge.
+// The page widths of globals.css, so that a width and its override (`max-w-reading`, `max-w-none`) merge. Only this
+// `cn` knows them: most ui files import `cn` from "cn" directly, which does not merge max-w-narrow/reading/wide/shell.
 export const cn = createCn({ extend: { theme: { container: ["narrow", "reading", "wide", "shell"] } } });

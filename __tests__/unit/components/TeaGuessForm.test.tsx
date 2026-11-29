@@ -20,8 +20,6 @@ interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
-  ingredients: SelectOption[];
-  teaHasIngredients: boolean;
   teaTypeOptions: SelectOption[];
   users: SelectOption[];
 }
@@ -47,8 +45,6 @@ function renderForm(overrides: Partial<TeaGuessFormProps> = {}) {
     canUserGuessPerson: true,
     canUserGuessTea: true,
     dayId: DAY_ID,
-    ingredients: [],
-    teaHasIngredients: false,
     teaTypeOptions: TEA_TYPES,
     users: USERS,
     ...overrides,

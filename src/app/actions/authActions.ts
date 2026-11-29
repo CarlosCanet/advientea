@@ -471,6 +471,8 @@ export async function updateUserProfile(
       await deleteAsset(currentImageId);
     }
     revalidatePath("/profile");
+    // The navbar avatar and the home page's photo nudge read the profile on every page.
+    revalidatePath("/", "layout");
     return { message: "Perfil actualizado", success: true };
   } catch (error: unknown) {
     const isGuardError = error instanceof UnauthenticatedError || error instanceof ForbiddenError;

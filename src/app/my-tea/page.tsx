@@ -3,14 +3,14 @@ import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
 import PageContainer from "@/components/PageContainer";
-import TeaDayPreview, { toPlayedGuessText } from "@/components/tea-form/TeaDayPreview";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
 import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { canEditTea } from "@/lib/advientea-rules";
-import { getNow } from "@/lib/advientea-time";
+import { Role } from "@/generated/prisma/enums";
+import { canEditTea, getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getEditionInfo, getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
-import { getTodayDayNumber } from "@/lib/day-view";
+import { toPlayedGuessText } from "@/lib/day-view";
 
 interface MyTeaNoticeProps {
   children: React.ReactNode;
@@ -61,12 +61,14 @@ export default async function MyTeaPage() {
       return <PageContainer width="reading">{banner}</PageContainer>;
     }
     const { day } = participation;
-    const isToday = day !== null && getTodayDayNumber(await getEditionInfo(day.year), getNow()) === day.dayNumber;
+    const schedule = day
+      ? getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER)
+      : { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true };
     return (
       <TeaDayPreview
         bringerName={session.user.username}
         day={day}
-        guessText={toPlayedGuessText(isToday)}
+        guessText={toPlayedGuessText(schedule)}
         notice={banner}
         tea={participation.tea}
       />

@@ -38,6 +38,8 @@ function subscribe(onChange: () => void): () => void {
 }
 
 interface AvatarNudgeProps {
+  /** The element that takes the focus once the nudge is dismissed, made focusable with tabIndex={-1}. */
+  focusAfterDismissId: string;
   userId: string;
 }
 
@@ -45,7 +47,7 @@ interface AvatarNudgeProps {
  * Asks a user still on the default avatar to add a photo. The server decides who sees it; the dismissal is this
  * browser's. The server and the first client render show nothing, so the stored dismissal never causes a mismatch.
  */
-export default function AvatarNudge({ userId }: AvatarNudgeProps) {
+export default function AvatarNudge({ focusAfterDismissId, userId }: AvatarNudgeProps) {
   const key = toStorageKey(userId);
   const isDismissed = useSyncExternalStore(
     subscribe,
@@ -53,6 +55,7 @@ export default function AvatarNudge({ userId }: AvatarNudgeProps) {
     () => true,
   );
   const dismiss = useCallback(() => {
+    document.getElementById(focusAfterDismissId)?.focus({ preventScroll: true });
     dismissedInMemory.add(key);
     try {
       window.localStorage.setItem(key, DISMISSED);
@@ -60,7 +63,7 @@ export default function AvatarNudge({ userId }: AvatarNudgeProps) {
       // Kept in memory only: it lasts until the page reloads.
     }
     window.dispatchEvent(new Event(CHANGE_EVENT));
-  }, [key]);
+  }, [focusAfterDismissId, key]);
 
   if (isDismissed) {
     return null;

@@ -5,6 +5,12 @@ import { toDateNumber, toEditionDate, toMadridDateTime } from "./advientea-time"
 
 export type GuessCardState = "assignee" | "authorOnly" | "closed" | "noTea" | "open" | "signedOut";
 
+export interface PlayedGuessSchedule {
+  isPart1Released: boolean;
+  isPersonNameReleased: boolean;
+  isTeaReleased: boolean;
+}
+
 export interface GuessCardInput {
   canGuessPerson: boolean;
   canGuessTea: boolean;
@@ -48,6 +54,23 @@ export function getGuessCardState(input: GuessCardInput): GuessCardState {
     return "authorOnly";
   }
   return "closed";
+}
+
+/**
+ * What the others can still guess of a played tea, told to its owner from the reveal state of their day; the first
+ * rule that matches wins. A tea with no day is given every flag set.
+ */
+export function toPlayedGuessText(schedule: PlayedGuessSchedule): string {
+  if (!schedule.isPart1Released) {
+    return `A partir de las ${toHourLabel(HOURS.PART1)} los demás adivinarán tu té y quién lo trae.`;
+  }
+  if (!schedule.isTeaReleased) {
+    return "Hoy los demás adivinan tu té y quién lo trae.";
+  }
+  if (!schedule.isPersonNameReleased) {
+    return "Tu té ya se ha desvelado; los demás aún pueden adivinar quién lo trae.";
+  }
+  return "Los demás ya adivinaron tu té y quién lo trae.";
 }
 
 /** When day N opens, in Spanish: "Se abre el 1 de diciembre". A day opens at midnight, so no hour. */

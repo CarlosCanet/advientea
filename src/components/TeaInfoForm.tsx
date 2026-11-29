@@ -108,19 +108,14 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
   const previewHeadingRef = useRef<HTMLHeadingElement>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const focusAfterSwitch = useRef<null | React.RefObject<HTMLElement | null>>(null);
-  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   /**
-   * From the start of a save until it is refused: the saved tea comes back with a new key, the fields mount again
-   * (during the save or right after it), and the new "Guardar" takes back the focus the old one dropped with it.
+   * The save in flight, by the fields' key and the response when it started. The saved tea comes back with a new key,
+   * so the fields mount again, during the save or right after it, and the new "Guardar" takes back the focus the old
+   * one dropped. Cleared once the answer and that remount have both come, or when the save is refused.
    */
-  const keepsSaveFocus = useRef(false);
-
-  const attachSaveButton = useCallback((element: HTMLButtonElement | null) => {
-    saveButtonRef.current = element;
-    if (element && keepsSaveFocus.current && isFocusLost()) {
-      element.focus({ preventScroll: true });
-    }
-  }, []);
+  const saveInFlight = useRef<null | { fieldsKey: string; response: TeaInfoActionResponse }>(null);
+  const fieldsKey = props.tea?.updatedAt.toISOString() ?? "new";
 
   useEffect(() => {
     if (state.message) {
@@ -129,18 +124,23 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
   }, [state]);
 
   useEffect(() => {
-    if (!keepsSaveFocus.current) {
+    const save = saveInFlight.current;
+    if (!save) {
       return;
     }
+    const isAnswered = state !== save.response;
     // A refused save keeps the fields, and the focus is left to the first invalid field.
-    if (!state.success) {
-      keepsSaveFocus.current = false;
+    if (isAnswered && !state.success) {
+      saveInFlight.current = null;
       return;
     }
     if (isFocusLost()) {
       saveButtonRef.current?.focus({ preventScroll: true });
     }
-  }, [state]);
+    if (isAnswered && fieldsKey !== save.fieldsKey) {
+      saveInFlight.current = null;
+    }
+  }, [fieldsKey, state]);
 
   useEffect(() => {
     const target = focusAfterSwitch.current;
@@ -153,12 +153,12 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
   }, [isPreviewing]);
 
   const startSave = (formData: FormData) => {
-    keepsSaveFocus.current = true;
+    saveInFlight.current = { fieldsKey, response: state };
     action(formData);
   };
 
   const showPreview = () => {
-    keepsSaveFocus.current = false;
+    saveInFlight.current = null;
     focusAfterSwitch.current = previewHeadingRef;
     setResponseBeforePreview(state);
     setIsPreviewing(true);
@@ -180,10 +180,10 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
           action={startSave}
           canPreview={Boolean(preview)}
           isPending={isPending}
-          key={props.tea?.updatedAt.toISOString() ?? "new"}
+          key={fieldsKey}
           onPreview={showPreview}
           previewButtonRef={previewButtonRef}
-          saveButtonRef={attachSaveButton}
+          saveButtonRef={saveButtonRef}
           state={state === responseBeforePreview ? initialTeaInfoActionResponse : state}
           {...props}
         />
@@ -391,7 +391,12 @@ function TeaInfoFormFields({
   };
 
   // Stopped before the action starts: React resets the form when an action runs, which would wipe what was typed.
-  const blockSubmitIfImagesTooLarge = (event: React.FormEvent<HTMLFormElement>) => {
+  const blockSubmitWhileSavingOrImagesTooLarge = (event: React.FormEvent<HTMLFormElement>) => {
+    // Enter in a field submits through requestSubmit, which the pending button's aria-disabled cannot stop.
+    if (isPending) {
+      event.preventDefault();
+      return;
+    }
     if (budgetError) {
       event.preventDefault();
       imageListRef.current?.focusLastNewImage();
@@ -415,7 +420,7 @@ function TeaInfoFormFields({
   };
 
   return (
-    <Form action={onSubmit} onChange={followTextField} onSubmit={blockSubmitIfImagesTooLarge} ref={formRef}>
+    <Form action={onSubmit} onChange={followTextField} onSubmit={blockSubmitWhileSavingOrImagesTooLarge} ref={formRef}>
       <DayLayout
         isBandStacked
         label={
