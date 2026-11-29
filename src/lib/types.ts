@@ -145,14 +145,14 @@ export const initialUpdateProfileActionResponse: UpdateProfileActionResponse = {
 };
 
 export interface TeaGuessFormData {
-  ingredients?: Array<string>;
-  personName?: string;
+  ingredientIds?: Array<string>;
+  participationId?: string;
   teaName?: string;
   teaType?: TeaType;
 }
 
 /** What the viewer's latest guess for a day said, shown in the form so the next attempt starts from it. */
-export type PreviousGuessValues = Pick<TeaGuessFormData, "personName" | "teaName" | "teaType">;
+export type PreviousGuessValues = Pick<TeaGuessFormData, "participationId" | "teaName" | "teaType">;
 
 /** The guess form's values as typed: the tea type is still a plain string, not yet a `TeaType`. */
 export type TeaGuessInputs = Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
@@ -183,6 +183,7 @@ export type SelectOption = {
 
 export interface RankingEntry {
   avatar: string;
+  isManager: boolean;
   points: number;
   /** `null` for a manager: managers always come last, without a place. */
   rank: null | number;

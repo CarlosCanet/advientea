@@ -1,8 +1,8 @@
 import { Prisma } from "@/generated/prisma/client";
+import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 
-import { GuessScore } from "../tea-guess-scoring";
-import { TeaGuessFormData } from "../types";
+import { GuessAnswers, GuessScore } from "../tea-guess-scoring";
 
 export type TeaGuessWithGuessedIngredients = Prisma.TeaGuessGetPayload<{ include: { guessedIngredients: true } }>;
 
@@ -61,44 +61,40 @@ export async function getAllGuesses(userId: string, dayId: string): Promise<Arra
 export async function createTeaGuess(
   userId: string,
   dayId: string,
-  guessData: TeaGuessFormData,
+  guess: GuessAnswers,
   score: GuessScore,
-): Promise<null | TeaGuessWithGuessedIngredients> {
+): Promise<TeaGuessWithGuessedIngredients> {
   const newGuess: Prisma.TeaGuessCreateInput = {
     day: { connect: { id: dayId } },
+    guessedTeaName: guess.teaName,
+    guessedTeaType: guess.teaType,
+    ingredientsAnsweredAt: guess.ingredientsAnsweredAt ?? null,
     ingredientsPoints: score.ingredients,
     personPoints: score.person,
     points: score.total,
+    teaNameAnsweredAt: guess.teaNameAnsweredAt ?? null,
     teaNamePoints: score.teaName,
+    teaTypeAnsweredAt: guess.teaTypeAnsweredAt ?? null,
     teaTypePoints: score.teaType,
     timePoints: score.time,
     user: { connect: { id: userId } },
   };
 
-  if (guessData.teaName) {
-    newGuess.guessedTeaName = guessData.teaName;
+  if (guess.ingredientIds && guess.ingredientIds.length > 0) {
+    newGuess.guessedIngredients = { connect: guess.ingredientIds.map((ingredientId) => ({ id: ingredientId })) };
   }
 
-  if (guessData.teaType) {
-    newGuess.guessedTeaType = guessData.teaType;
-  }
-
-  if (guessData.ingredients && guessData.ingredients.length > 0) {
-    newGuess.guessedIngredients = { connect: guessData.ingredients.map((ingredientId) => ({ id: ingredientId })) };
-  }
-
-  if (guessData.personName) {
-    newGuess.guessedPersonName = guessData.personName;
+  // A connect, not the bare foreign key: a participation removed since the checks then fails as P2025, like an
+  // ingredient, instead of as a foreign key violation.
+  if (guess.participationId) {
+    newGuess.guessedParticipation = { connect: { id: guess.participationId } };
   }
 
   try {
-    const result = await prisma.teaGuess.create({ data: newGuess, include: { guessedIngredients: true } });
-    return result;
+    return await prisma.teaGuess.create({ data: newGuess, include: { guessedIngredients: true } });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === "P2025") {
-        return null;
-      }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw new ConflictError("Algún dato de tu respuesta ya no existe. Recarga la página.");
     }
     throw error;
   }

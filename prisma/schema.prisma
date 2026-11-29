@@ -34,22 +34,41 @@ enum TeaType {
   CHAI
   MATCHA
   BLEND
+  FRUIT
+}
+
+enum Allergen {
+  GLUTEN
+  CRUSTACEANS
+  EGGS
+  FISH
+  PEANUTS
+  SOY
+  MILK
+  TREE_NUTS
+  CELERY
+  MUSTARD
+  SESAME
+  SULPHITES
+  LUPIN
+  MOLLUSCS
 }
 
 model Tea {
-  id              String    @id @default(cuid())
-  participationId String    @unique
+  id              String     @id @default(cuid())
+  participationId String     @unique
   name            String
-  teaType         TeaType   @default(BLEND)
+  teaType         TeaType    @default(BLEND)
   infusionTime    Int
   temperature     Int
   hasTheine       Boolean
   canReinfuse     Boolean
   reinfuseNumber  Int?
   moreIndications String?
-  addMilk         Boolean   @default(false)
+  addMilk         Boolean    @default(false)
   storeName       String?
   url             String?
+  allergens       Allergen[] @default([])
   story           StoryTea?
 
   createdAt DateTime @default(now())
@@ -84,6 +103,8 @@ model Participation {
   edition    Edition @relation(fields: [year], references: [year], onDelete: Restrict)
   guestToken String? @unique
   tea        Tea?
+
+  guessedBy TeaGuess[] @relation("GuessedParticipation")
 
   @@unique([userId, year])
   @@index([year])
@@ -148,25 +169,32 @@ model User {
 }
 
 model TeaGuess {
-  id                 String          @id @default(cuid())
-  userId             String
-  dayId              String
-  guessedTeaName     String?
-  guessedTeaType     TeaType?
-  guessedIngredients TeaIngredient[] @relation("GuessedIngredients")
-  guessedPersonName  String?
-  points             Int             @default(0)
-  teaNamePoints      Int?
-  teaTypePoints      Int?
-  ingredientsPoints  Int?
-  timePoints         Int?
-  personPoints       Int?
+  id                     String          @id @default(cuid())
+  userId                 String
+  dayId                  String
+  guessedTeaName         String?
+  guessedTeaType         TeaType?
+  guessedIngredients     TeaIngredient[] @relation("GuessedIngredients")
+  guessedPersonName      String?
+  // Who the guesser says wrote the day; 2025 rows only have guessedPersonName.
+  guessedParticipationId String?
+  teaNameAnsweredAt      DateTime?
+  teaTypeAnsweredAt      DateTime?
+  ingredientsAnsweredAt  DateTime?
+  points                 Int             @default(0)
+  teaNamePoints          Int?
+  teaTypePoints          Int?
+  ingredientsPoints      Int?
+  timePoints             Int?
+  personPoints           Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   day  Day  @relation(fields: [dayId], references: [id], onDelete: Cascade)
+
+  guessedParticipation Participation? @relation("GuessedParticipation", fields: [guessedParticipationId], references: [id], onDelete: SetNull)
 
   @@index([dayId])
 }

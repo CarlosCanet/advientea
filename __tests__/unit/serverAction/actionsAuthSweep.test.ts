@@ -142,11 +142,10 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn(), uploadImage: vi.fn() }));
 vi.mock("@/lib/services/user-service", () => ({ createUser: vi.fn() }));
 vi.mock("@/lib/services/tea-guess-service", () => ({
-  calculateCarriedGuessPoints: vi.fn(),
-  calculatePointsFromGuess: vi.fn(),
   canUserGuessPerson: vi.fn(),
   canUserGuessTea: vi.fn(),
-  toMergedGuess: vi.fn(),
+  toDayAnswer: vi.fn(),
+  toNextGuess: vi.fn(),
   validateTeaGuess: vi.fn().mockResolvedValue({ error: { errors: [] }, inputs: {}, success: false }),
 }));
 

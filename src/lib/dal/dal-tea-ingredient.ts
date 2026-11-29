@@ -7,3 +7,11 @@ export async function getAllIngredients(): Promise<Array<TeaIngredient> | null> 
   });
   return result;
 }
+
+export async function getExistingIngredientIds(ids: Array<string>): Promise<Array<string>> {
+  const result = await prisma.teaIngredient.findMany({
+    select: { id: true },
+    where: { id: { in: ids } },
+  });
+  return result.map((ingredient) => ingredient.id);
+}

@@ -36,20 +36,21 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return null;
   }
 
-  const [dayForGuessing, users, lastGuess] = await Promise.all([
+  const [dayForGuessing, participations, lastGuess] = await Promise.all([
     getDayForGuessing(dayId),
     getAssignees(day.year),
     getLastGuess(viewer.userId, dayId),
   ]);
   const previousGuess: null | PreviousGuessValues = lastGuess && {
-    personName: lastGuess.guessedPersonName ?? undefined,
+    participationId: lastGuess.guessedParticipationId ?? undefined,
     teaName: lastGuess.guessedTeaName ?? undefined,
     teaType: lastGuess.guessedTeaType ?? undefined,
   };
 
-  const userList: Array<SelectOption> = users
-    .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
-    .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
+  const participantOptions: Array<SelectOption> = participations
+    .filter((participation) => participation.userId !== viewer.userId)
+    .map((participation) => ({ id: participation.id, name: toParticipantName(participation) ?? "" }))
+    .toSorted((participant1, participant2) => participant1.name.localeCompare(participant2.name));
   const canGuessTea = await canUserGuessTea(dayId, viewer);
   const canGuessPerson = await canUserGuessPerson(dayId, viewer);
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), viewer.role, false);
@@ -80,9 +81,9 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
               canUserGuessPerson={canGuessPerson}
               canUserGuessTea={canGuessTea}
               dayId={dayId}
+              participants={participantOptions}
               previousGuess={previousGuess}
               teaTypeOptions={teaTypeOptions}
-              users={userList}
             />
           </>
         )}

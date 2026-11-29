@@ -15,7 +15,7 @@ export type ParticipationWithDayAndTeaAndUser = Prisma.ParticipationGetPayload<{
 }>;
 export type ParticipationWithDayAndUser = Prisma.ParticipationGetPayload<{ include: { day: true; user: true } }>;
 export type Assignee = Prisma.ParticipationGetPayload<{
-  select: { guestName: true; user: { select: { username: true } }; userId: true };
+  select: { guestName: true; id: true; user: { select: { username: true } }; userId: true };
 }>;
 /** Only for the managers' edition page: it carries each guest's secret token, to build their link. */
 export type ParticipationForEdition = Prisma.ParticipationGetPayload<{
@@ -77,7 +77,7 @@ export async function getAllParticipations(year: number): Promise<Array<Particip
 
 export async function getAssignees(year: number): Promise<Array<Assignee>> {
   const result = await prisma.participation.findMany({
-    select: { guestName: true, user: { select: { username: true } }, userId: true },
+    select: { guestName: true, id: true, user: { select: { username: true } }, userId: true },
     where: { year },
   });
   return result;

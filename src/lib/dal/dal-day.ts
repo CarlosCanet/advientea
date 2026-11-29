@@ -26,7 +26,8 @@ export type DayForGuessing = Prisma.DayGetPayload<{
     participation: {
       select: {
         guestName: true;
-        tea: { select: { ingredients: true; name: true; teaType: true } };
+        id: true;
+        tea: { select: { ingredients: { select: { id: true } }; name: true; teaType: true } };
         user: { select: { id: true; username: true } };
       };
     };
@@ -69,7 +70,8 @@ export const getDayForGuessing = cache(async function getDayForGuessing(id: stri
       participation: {
         select: {
           guestName: true,
-          tea: { select: { ingredients: true, name: true, teaType: true } },
+          id: true,
+          tea: { select: { ingredients: { select: { id: true } }, name: true, teaType: true } },
           user: { select: { id: true, username: true } },
         },
       },

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
-import { Day, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
-import { requireSession } from "@/lib/dal";
+import { Day, Participation, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { requireSession, upsertEdition } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { getDailyRanking, getOverallRanking } from "@/lib/services/ranking-service";
-import { calculatePersonNameScore } from "@/lib/tea-guess-scoring";
 
 // Only the session is faked: the checks, the scoring and the rows are the real ones.
 vi.mock("@/lib/dal", async (importOriginal) => ({
@@ -14,14 +14,20 @@ vi.mock("@/lib/dal", async (importOriginal) => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-type Typed = { ingredients?: string[]; personName?: string; teaName?: string; teaType?: TeaType };
+type Typed = { ingredientIds?: string[]; participationId?: string; teaName?: string; teaType?: TeaType };
 
-function toForm({ ingredients, personName, teaName, teaType }: Typed): FormData {
+function toForm({ ingredientIds, participationId, teaName, teaType }: Typed): FormData {
   const formData = new FormData();
-  if (teaName !== undefined) formData.append("teaName", teaName);
-  if (teaType !== undefined) formData.append("teaType", teaType);
-  if (personName !== undefined) formData.append("personName", personName);
-  ingredients?.forEach((id, index) => formData.append(`ingredient-${index}`, id));
+  if (teaName !== undefined) {
+    formData.append("teaName", teaName);
+  }
+  if (teaType !== undefined) {
+    formData.append("teaType", teaType);
+  }
+  if (participationId !== undefined) {
+    formData.append("participationId", participationId);
+  }
+  ingredientIds?.forEach((id, index) => formData.append(`ingredient-${index}`, id));
   return formData;
 }
 
@@ -33,7 +39,7 @@ type Sections = {
   timePoints: null | number;
 };
 
-// Odd section points no scorer would give for these guesses: a kept section shows up as exactly this value.
+// Odd section points no scorer would give for these guesses: a stored section that leaked into a new row shows up.
 const ODD: Sections = { ingredientsPoints: 7, personPoints: 11, teaNamePoints: 13, teaTypePoints: 17, timePoints: 19 };
 const ODD_TOTAL = 7 + 11 + 13 + 17 + 19;
 const NO_SECTIONS: Sections = {
@@ -44,19 +50,20 @@ const NO_SECTIONS: Sections = {
   timePoints: null,
 };
 
-// The seed's 2025 edition is active with five days: day 1 is Deinos's «Ruta del desierto», a rooibos with apple and
-// lemon; its tea comes out on 1 December at 20:00 and the names on 5 December at 20:00. Ñita takes part and does
-// not hold day 1. Only Date is faked: the database driver keeps its real timers. Madrid is UTC+1 in December.
-// Time points: 200 until 10:59, 20 fewer each hour after (100 at 15:00), none from 20:00.
-// Guessed ingredients score nothing today: the scoring compares the tea's ingredient names with the guessed ids.
-// The ids are still stored. Known bug, left to the ingredients work; these cases expect it until then.
-const INGREDIENT_POINTS = 0;
-const DEINO_POINTS = calculatePersonNameScore("Deinos", "Deino");
-const SONY_POINTS = calculatePersonNameScore("Deinos", "Sony");
+const TEA_CLOSED = "No puedes adivinar el té de este día";
+const PERSON_CLOSED = "No puedes adivinar la persona de este día";
 
+// The seed's 2025 edition is active with five days: day 1 is Deinos's «Ruta del desierto», a rooibos with apple and
+// lemon; part 1 of its story comes out on 1 December at 07:00, its tea at 20:00 and the names on 5 December at 20:00.
+// Ñita takes part, on day 3. Only Date is faked: the database driver keeps its real timers. Madrid is UTC+1 in
+// December. A tea section weighs its full points until 12:59, 140/200 from 13:00, 80/200 from 18:00 and nothing
+// from 20:00; time points = floor(Σ points × weight / 600).
 describe("submitTeaGuess stores the points of each section", () => {
   let nita: User;
   let day1: Day;
+  let deinos: Participation;
+  let sony: Participation;
+  let nitaParticipation: Participation;
   let apple: TeaIngredient;
   let lemon: TeaIngredient;
   let cinnamon: TeaIngredient;
@@ -65,6 +72,9 @@ describe("submitTeaGuess stores the points of each section", () => {
   beforeEach(async () => {
     nita = await prisma.user.findFirstOrThrow({ where: { username: "Ñita" } });
     day1 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 1, year: 2025 } });
+    deinos = await prisma.participation.findFirstOrThrow({ where: { dayId: day1.id } });
+    sony = await prisma.participation.findFirstOrThrow({ where: { user: { username: "Sony" }, year: 2025 } });
+    nitaParticipation = await prisma.participation.findFirstOrThrow({ where: { userId: nita.id, year: 2025 } });
     apple = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Manzana" } });
     lemon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Limón" } });
     cinnamon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Canela" } });
@@ -106,31 +116,40 @@ describe("submitTeaGuess stores the points of each section", () => {
 
   /** A row as an earlier attempt left it, written straight to the database. */
   async function storePrevious({
+    answeredAt = null,
     createdAt = "2025-12-01T08:00:00+01:00",
     ingredients = [],
+    participationId = null,
     personName = null,
     points,
     sections,
     teaName = null,
     teaType = null,
   }: {
+    answeredAt?: null | string;
     createdAt?: string;
     ingredients?: TeaIngredient[];
+    participationId?: null | string;
     personName?: null | string;
     points: number;
     sections: Sections;
     teaName?: null | string;
     teaType?: null | TeaType;
   }) {
+    const at = answeredAt ? new Date(answeredAt) : null;
     const row = await prisma.teaGuess.create({
       data: {
         createdAt: new Date(createdAt),
         dayId: day1.id,
         guessedIngredients: { connect: ingredients.map(({ id }) => ({ id })) },
+        guessedParticipationId: participationId,
         guessedPersonName: personName,
         guessedTeaName: teaName,
         guessedTeaType: teaType,
+        ingredientsAnsweredAt: ingredients.length > 0 ? at : null,
         points,
+        teaNameAnsweredAt: teaName ? at : null,
+        teaTypeAnsweredAt: teaType ? at : null,
         userId: nita.id,
         ...sections,
       },
@@ -147,13 +166,17 @@ describe("submitTeaGuess stores the points of each section", () => {
     });
     return rows.map((row) => ({
       ingredients: row.guessedIngredients.map(({ id }) => id).sort(),
+      ingredientsAnsweredAt: row.ingredientsAnsweredAt,
       ingredientsPoints: row.ingredientsPoints,
+      participationId: row.guessedParticipationId,
       personName: row.guessedPersonName,
       personPoints: row.personPoints,
       points: row.points,
       teaName: row.guessedTeaName,
+      teaNameAnsweredAt: row.teaNameAnsweredAt,
       teaNamePoints: row.teaNamePoints,
       teaType: row.guessedTeaType,
+      teaTypeAnsweredAt: row.teaTypeAnsweredAt,
       teaTypePoints: row.teaTypePoints,
       timePoints: row.timePoints,
     }));
@@ -165,307 +188,353 @@ describe("submitTeaGuess stores the points of each section", () => {
   }
 
   /** The day's tea, guessed exactly; built per test because the ingredients are read in beforeEach. */
-  function previousTea() {
+  function rightTea() {
     return { ingredients: [apple, lemon], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS };
   }
 
+  async function anotherEditionsParticipation() {
+    await upsertEdition(2030, EditionStatus.PREPARING);
+    return prisma.participation.create({ data: { guestName: "Fantasma", year: 2030 } });
+  }
+
   describe("a first guess", () => {
-    it("is scored now, section by section, with the total in points", async () => {
+    it("is scored now, section by section, with the total in points and every answer time", async () => {
       await guessAt("2025-12-01T10:30:00+01:00", {
-        ingredients: [apple.id, lemon.id],
-        personName: "Deino",
+        ingredientIds: [apple.id, lemon.id],
+        participationId: deinos.id,
         teaName: "Ruta del desierto",
         teaType: TeaType.ROOIBOS,
       });
 
+      const at = new Date("2025-12-01T10:30:00+01:00");
       expect(await storedRows()).toEqual([
         {
           ingredients: [apple.id, lemon.id].sort(),
-          ingredientsPoints: INGREDIENT_POINTS,
-          personName: "Deino",
-          personPoints: DEINO_POINTS,
-          points: 200 + 200 + INGREDIENT_POINTS + 200 + DEINO_POINTS,
+          ingredientsAnsweredAt: at,
+          ingredientsPoints: 250,
+          participationId: deinos.id,
+          personName: null,
+          personPoints: 200,
+          points: 1000,
           teaName: "Ruta del desierto",
-          teaNamePoints: 200,
+          teaNameAnsweredAt: at,
+          teaNamePoints: 250,
           teaType: TeaType.ROOIBOS,
-          teaTypePoints: 200,
+          teaTypeAnsweredAt: at,
+          teaTypePoints: 100,
           timePoints: 200,
         },
       ]);
     });
 
-    it("gives whole time points by the hour", async () => {
+    it("gives a section left out no answer time, and the time points by the hour of the rest", async () => {
       await guessAt("2025-12-01T15:45:00+01:00", { teaType: TeaType.ROOIBOS });
 
-      expect(await lastRow()).toMatchObject({ points: 300, teaTypePoints: 200, timePoints: 100 });
+      // floor(100 × 140 / 600) = 23.
+      expect(await lastRow()).toMatchObject({
+        ingredientsAnsweredAt: null,
+        points: 123,
+        teaNameAnsweredAt: null,
+        teaTypeAnsweredAt: new Date("2025-12-01T15:45:00+01:00"),
+        teaTypePoints: 100,
+        timePoints: 23,
+      });
     });
 
     it("gives no time points to a person-only guess, even in the morning", async () => {
-      await guessAt("2025-12-01T09:00:00+01:00", { personName: "Deinos" });
+      await guessAt("2025-12-01T09:00:00+01:00", { participationId: deinos.id });
 
       expect(await storedRows()).toEqual([
         {
           ingredients: [],
+          ingredientsAnsweredAt: null,
           ingredientsPoints: 0,
-          personName: "Deinos",
+          participationId: deinos.id,
+          personName: null,
           personPoints: 200,
           points: 200,
           teaName: null,
+          teaNameAnsweredAt: null,
           teaNamePoints: 0,
           teaType: null,
+          teaTypeAnsweredAt: null,
           teaTypePoints: 0,
           timePoints: 0,
         },
       ]);
     });
+
+    it("scores a wrong author with no person points", async () => {
+      await guessAt("2025-12-01T09:00:00+01:00", { participationId: sony.id });
+
+      expect(await lastRow()).toMatchObject({ participationId: sony.id, personPoints: 0, points: 0 });
+    });
+  });
+
+  describe("the day opens for guessing at 07:00", () => {
+    it.each([
+      { message: TEA_CLOSED, name: "the tea", typed: () => ({ teaName: "Ruta del desierto" }) },
+      { message: PERSON_CLOSED, name: "the person", typed: () => ({ participationId: deinos.id }) },
+    ])("refuses $name at 06:59 and stores nothing", async ({ message, typed }) => {
+      const result = await attemptAt("2025-12-01T06:59:00+01:00", typed());
+
+      expect(result).toMatchObject({ message, success: false });
+      expect(await storedRows()).toHaveLength(0);
+    });
+
+    it.each([
+      { name: "the tea", typed: () => ({ teaName: "Ruta del desierto" }) },
+      { name: "the person", typed: () => ({ participationId: deinos.id }) },
+    ])("accepts $name at 07:00", async ({ typed }) => {
+      await guessAt("2025-12-01T07:00:00+01:00", typed());
+
+      expect(await storedRows()).toHaveLength(1);
+    });
   });
 
   describe("a later attempt starts from the latest one", () => {
-    it("keeps the points of every unchanged section exactly and rescores only the person", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+    it("keeps the answer time of every unchanged section and scores each by its own", async () => {
+      await guessAt("2025-12-01T09:00:00+01:00", { teaName: "Ruta del desierto", teaType: TeaType.BLACK });
+      await guessAt("2025-12-01T15:00:00+01:00", { teaType: TeaType.ROOIBOS });
 
-      // After the tea reveal: the tea may no longer be guessed, but it is not changing.
-      await guessAt("2025-12-01T21:00:00+01:00", { personName: "Deinos" });
-
-      const rows = await storedRows();
-      expect(rows).toHaveLength(2);
-      expect(rows[1]).toEqual({
-        ingredients: [apple.id, lemon.id].sort(),
-        ingredientsPoints: 7,
-        personName: "Deinos",
-        personPoints: 200,
-        points: 7 + 200 + 13 + 17 + 19,
+      // floor((250 × 200 + 100 × 140) / 600) = 106.
+      expect(await lastRow()).toMatchObject({
+        points: 250 + 100 + 106,
         teaName: "Ruta del desierto",
-        teaNamePoints: 13,
+        teaNameAnsweredAt: new Date("2025-12-01T09:00:00+01:00"),
+        teaNamePoints: 250,
         teaType: TeaType.ROOIBOS,
-        teaTypePoints: 17,
-        timePoints: 19,
+        teaTypeAnsweredAt: new Date("2025-12-01T15:00:00+01:00"),
+        teaTypePoints: 100,
+        timePoints: 106,
       });
     });
 
-    it("treats tea fields resent as they were like fields left empty, ingredients in any order", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+    it("lets the person change after the tea reveal, the tea keeping its time points", async () => {
+      await guessAt("2025-12-01T09:00:00+01:00", { teaName: "Ruta del desierto" });
+      await guessAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id });
+
+      // floor(250 × 200 / 600) = 83.
+      expect(await lastRow()).toMatchObject({
+        participationId: deinos.id,
+        personPoints: 200,
+        points: 250 + 83 + 200,
+        teaName: "Ruta del desierto",
+        teaNameAnsweredAt: new Date("2025-12-01T09:00:00+01:00"),
+        timePoints: 83,
+      });
+    });
+
+    it("treats tea fields resent as they were like fields left out, ingredients in any order", async () => {
+      await storePrevious({
+        ...rightTea(),
+        answeredAt: "2025-12-01T08:00:00+01:00",
+        participationId: sony.id,
+        points: ODD_TOTAL,
+        sections: ODD,
+      });
 
       await guessAt("2025-12-01T21:00:00+01:00", {
-        ingredients: [lemon.id, apple.id],
-        personName: "Deinos",
+        ingredientIds: [lemon.id, apple.id],
+        participationId: deinos.id,
         teaName: "Ruta del desierto",
         teaType: TeaType.ROOIBOS,
       });
 
+      const morning = new Date("2025-12-01T08:00:00+01:00");
       expect(await lastRow()).toMatchObject({
-        ingredientsPoints: 7,
+        ingredientsAnsweredAt: morning,
+        participationId: deinos.id,
+        teaNameAnsweredAt: morning,
+        teaTypeAnsweredAt: morning,
+      });
+    });
+
+    it("scores every section again from the stored answers, never copying the stored points", async () => {
+      await storePrevious({
+        ...rightTea(),
+        answeredAt: "2025-12-01T08:00:00+01:00",
+        participationId: sony.id,
+        points: ODD_TOTAL,
+        sections: ODD,
+      });
+
+      await guessAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id });
+
+      expect(await lastRow()).toMatchObject({
+        ingredientsPoints: 250,
         personPoints: 200,
-        points: 7 + 200 + 13 + 17 + 19,
-        teaNamePoints: 13,
-        teaTypePoints: 17,
-        timePoints: 19,
+        points: 1000,
+        teaNamePoints: 250,
+        teaTypePoints: 100,
+        timePoints: 200,
       });
     });
 
     it("starts from the latest attempt, not an earlier one", async () => {
       await storePrevious({
+        answeredAt: "2025-12-01T08:00:00+01:00",
         createdAt: "2025-12-01T08:00:00+01:00",
-        personName: "Sony",
+        participationId: sony.id,
         points: 500,
-        sections: {
-          ingredientsPoints: 100,
-          personPoints: 100,
-          teaNamePoints: 100,
-          teaTypePoints: 100,
-          timePoints: 100,
-        },
+        sections: ODD,
         teaName: "Chai",
         teaType: TeaType.BLACK,
       });
       await storePrevious({
-        ...previousTea(),
+        ...rightTea(),
+        answeredAt: "2025-12-01T09:00:00+01:00",
         createdAt: "2025-12-01T09:00:00+01:00",
-        personName: "Sony",
+        participationId: sony.id,
         points: ODD_TOTAL,
         sections: ODD,
       });
 
-      await guessAt("2025-12-01T21:00:00+01:00", { personName: "Deinos" });
+      await guessAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id });
 
       expect(await lastRow()).toMatchObject({
         ingredients: [apple.id, lemon.id].sort(),
-        personName: "Deinos",
-        points: 7 + 200 + 13 + 17 + 19,
+        participationId: deinos.id,
         teaName: "Ruta del desierto",
+        teaNameAnsweredAt: new Date("2025-12-01T09:00:00+01:00"),
         teaType: TeaType.ROOIBOS,
       });
     });
 
-    it("rescores a changed tea type and the time now, keeping the other sections", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
-
-      await guessAt("2025-12-01T15:00:00+01:00", { teaType: TeaType.BLACK });
-
-      expect(await lastRow()).toEqual({
-        ingredients: [apple.id, lemon.id].sort(),
-        ingredientsPoints: 7,
-        personName: "Sony",
-        personPoints: 11,
-        points: 7 + 11 + 13 + 0 + 100,
-        teaName: "Ruta del desierto",
-        teaNamePoints: 13,
-        teaType: TeaType.BLACK,
-        teaTypePoints: 0,
-        timePoints: 100,
-      });
-    });
-
-    it("rescores a changed tea name and the time now, keeping the other sections", async () => {
+    it("answers changed ingredients now, compared as a set", async () => {
       await storePrevious({
-        ingredients: [apple],
-        personName: "Sony",
+        ...rightTea(),
+        answeredAt: "2025-12-01T08:00:00+01:00",
+        participationId: sony.id,
         points: ODD_TOTAL,
         sections: ODD,
-        teaName: "Chai",
-        teaType: TeaType.ROOIBOS,
       });
 
-      await guessAt("2025-12-01T17:00:00+01:00", { teaName: "Ruta del desierto" });
+      await guessAt("2025-12-01T12:00:00+01:00", { ingredientIds: [apple.id, cinnamon.id] });
 
-      expect(await lastRow()).toEqual({
-        ingredients: [apple.id],
-        ingredientsPoints: 7,
-        personName: "Sony",
-        personPoints: 11,
-        points: 7 + 11 + 200 + 17 + 60,
-        teaName: "Ruta del desierto",
-        teaNamePoints: 200,
-        teaType: TeaType.ROOIBOS,
-        teaTypePoints: 17,
-        timePoints: 60,
-      });
-    });
-
-    it("rescores changed ingredients, compared as a set, and the time now", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
-
-      await guessAt("2025-12-01T12:00:00+01:00", { ingredients: [apple.id, cinnamon.id] });
-
-      expect(await lastRow()).toEqual({
+      // Jaccard: {apple} of {apple, lemon, cinnamon} = floor(250 / 3) = 83.
+      expect(await lastRow()).toMatchObject({
         ingredients: [apple.id, cinnamon.id].sort(),
-        ingredientsPoints: INGREDIENT_POINTS,
-        personName: "Sony",
-        personPoints: 11,
-        points: INGREDIENT_POINTS + 11 + 13 + 17 + 160,
-        teaName: "Ruta del desierto",
-        teaNamePoints: 13,
-        teaType: TeaType.ROOIBOS,
-        teaTypePoints: 17,
-        timePoints: 160,
+        ingredientsAnsweredAt: new Date("2025-12-01T12:00:00+01:00"),
+        ingredientsPoints: 83,
+        teaNameAnsweredAt: new Date("2025-12-01T08:00:00+01:00"),
       });
-    });
-
-    it("rescores both the tea and the person when both change", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
-
-      await guessAt("2025-12-01T10:00:00+01:00", { personName: "Deino", teaType: TeaType.GREEN });
-
-      expect(await lastRow()).toMatchObject({
-        ingredientsPoints: 7,
-        personPoints: DEINO_POINTS,
-        points: 7 + DEINO_POINTS + 13 + 0 + 200,
-        teaNamePoints: 13,
-        teaTypePoints: 0,
-        timePoints: 200,
-      });
-    });
-
-    it("adds time points once a person-only guess gets a tea part, and keeps them for a later person", async () => {
-      await guessAt("2025-12-01T09:00:00+01:00", { personName: "Sony" });
-      await guessAt("2025-12-01T15:00:00+01:00", { teaName: "Ruta del desierto" });
-      await guessAt("2025-12-01T21:00:00+01:00", { personName: "Deinos" });
-
-      const rows = await storedRows();
-      expect(
-        rows.map(({ personPoints, points, teaNamePoints, timePoints }) => ({
-          personPoints,
-          points,
-          teaNamePoints,
-          timePoints,
-        })),
-      ).toEqual([
-        { personPoints: SONY_POINTS, points: SONY_POINTS, teaNamePoints: 0, timePoints: 0 },
-        { personPoints: SONY_POINTS, points: 300 + SONY_POINTS, teaNamePoints: 200, timePoints: 100 },
-        { personPoints: 200, points: 500, teaNamePoints: 200, timePoints: 100 },
-      ]);
-      expect(rows[2]).toMatchObject({ personName: "Deinos", teaName: "Ruta del desierto" });
-    });
-
-    it("keeps a person-only guess at no time points when only the person changes", async () => {
-      await storePrevious({
-        personName: "Sony",
-        points: 11,
-        sections: { ingredientsPoints: 0, personPoints: 11, teaNamePoints: 0, teaTypePoints: 0, timePoints: 0 },
-      });
-
-      await guessAt("2025-12-01T09:00:00+01:00", { personName: "Deinos" });
-
-      expect(await lastRow()).toMatchObject({ personPoints: 200, points: 200, timePoints: 0 });
     });
 
     it("leaves the earlier rows as they were", async () => {
-      const previous = await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+      const previous = await storePrevious({
+        ...rightTea(),
+        participationId: sony.id,
+        points: ODD_TOTAL,
+        sections: ODD,
+      });
 
-      await guessAt("2025-12-01T21:00:00+01:00", { personName: "Deinos" });
+      await guessAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id });
 
       expect(await prisma.teaGuess.findUniqueOrThrow({ where: { id: previous.id } })).toMatchObject({
-        guessedPersonName: "Sony",
+        guessedParticipationId: sony.id,
         points: ODD_TOTAL,
         ...ODD,
       });
     });
   });
 
-  describe("a row from before the sections", () => {
-    it("gets every section rescored now", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: 999, sections: NO_SECTIONS });
+  describe("a row from 2025, with a person's name and no answer times", () => {
+    it("gets its carried tea answered now, and the new row no person's name", async () => {
+      await storePrevious({ ...rightTea(), personName: "Sony", points: 999, sections: NO_SECTIONS });
 
-      await guessAt("2025-12-01T10:00:00+01:00", { personName: "Deino" });
+      await guessAt("2025-12-01T15:00:00+01:00", { participationId: deinos.id });
 
+      const afternoon = new Date("2025-12-01T15:00:00+01:00");
+      // floor(600 × 140 / 600) = 140.
       expect(await lastRow()).toEqual({
         ingredients: [apple.id, lemon.id].sort(),
-        ingredientsPoints: INGREDIENT_POINTS,
-        personName: "Deino",
-        personPoints: DEINO_POINTS,
-        points: 200 + 200 + INGREDIENT_POINTS + 200 + DEINO_POINTS,
+        ingredientsAnsweredAt: afternoon,
+        ingredientsPoints: 250,
+        participationId: deinos.id,
+        personName: null,
+        personPoints: 200,
+        points: 250 + 100 + 250 + 140 + 200,
         teaName: "Ruta del desierto",
-        teaNamePoints: 200,
+        teaNameAnsweredAt: afternoon,
+        teaNamePoints: 250,
         teaType: TeaType.ROOIBOS,
-        teaTypePoints: 200,
-        timePoints: 200,
+        teaTypeAnsweredAt: afternoon,
+        teaTypePoints: 100,
+        timePoints: 140,
       });
     });
 
     it("gives no time points when it had no tea part", async () => {
       await storePrevious({ personName: "Sony", points: 999, sections: NO_SECTIONS });
 
-      await guessAt("2025-12-01T09:00:00+01:00", { personName: "Deinos" });
+      await guessAt("2025-12-01T09:00:00+01:00", { participationId: deinos.id });
 
       expect(await lastRow()).toMatchObject({
+        ingredientsAnsweredAt: null,
         ingredientsPoints: 0,
         personPoints: 200,
         points: 200,
+        teaNameAnsweredAt: null,
         teaNamePoints: 0,
+        teaTypeAnsweredAt: null,
         teaTypePoints: 0,
         timePoints: 0,
       });
     });
   });
 
+  describe("the checks against the database", () => {
+    it("refuses an ingredient that is not in the catalogue", async () => {
+      const result = await attemptAt("2025-12-01T10:00:00+01:00", {
+        ingredientIds: [apple.id, "cl0000000000000000000ghost"],
+      });
+
+      expect(result).toMatchObject({ message: "Algún ingrediente no está en el catálogo.", success: false });
+      expect(await storedRows()).toHaveLength(0);
+    });
+
+    it("refuses a participation of another edition as the author", async () => {
+      const stranger = await anotherEditionsParticipation();
+
+      const result = await attemptAt("2025-12-01T10:00:00+01:00", { participationId: stranger.id });
+
+      expect(result).toMatchObject({ message: "Esa persona no participa en esta edición.", success: false });
+      expect(await storedRows()).toHaveLength(0);
+    });
+
+    it("refuses a participation that does not exist as the author", async () => {
+      const result = await attemptAt("2025-12-01T10:00:00+01:00", { participationId: "cl0000000000000000000ghost" });
+
+      expect(result).toMatchObject({ message: "Esa persona no participa en esta edición.", success: false });
+      expect(await storedRows()).toHaveLength(0);
+    });
+
+    it("refuses the guesser's own participation as the author", async () => {
+      const result = await attemptAt("2025-12-01T10:00:00+01:00", { participationId: nitaParticipation.id });
+
+      expect(result).toMatchObject({ message: "No puedes elegirte a ti.", success: false });
+      expect(await storedRows()).toHaveLength(0);
+    });
+
+    it("does not check again an author carried unchanged from the previous guess", async () => {
+      const stranger = await anotherEditionsParticipation();
+      await storePrevious({ participationId: stranger.id, points: 0, sections: ODD, teaName: "Chai" });
+
+      await guessAt("2025-12-01T10:00:00+01:00", { teaName: "Ruta del desierto" });
+
+      expect(await lastRow()).toMatchObject({ participationId: stranger.id, teaName: "Ruta del desierto" });
+    });
+  });
+
   describe("refused attempts store nothing", () => {
     it("refuses an attempt that changes nothing", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+      await storePrevious({ ...rightTea(), participationId: sony.id, points: ODD_TOTAL, sections: ODD });
       vi.spyOn(console, "warn").mockImplementation(() => {});
 
       const result = await attemptAt("2025-12-01T12:00:00+01:00", {
-        ingredients: [lemon.id, apple.id],
-        personName: "Sony",
+        ingredientIds: [lemon.id, apple.id],
+        participationId: sony.id,
         teaName: "Ruta del desierto",
         teaType: TeaType.ROOIBOS,
       });
@@ -475,20 +544,20 @@ describe("submitTeaGuess stores the points of each section", () => {
     });
 
     it("refuses a changed tea after the tea reveal with today's message", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+      await storePrevious({ ...rightTea(), participationId: sony.id, points: ODD_TOTAL, sections: ODD });
 
-      const result = await attemptAt("2025-12-01T21:00:00+01:00", { personName: "Deinos", teaName: "Chai" });
+      const result = await attemptAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id, teaName: "Chai" });
 
-      expect(result).toMatchObject({ message: "No puedes adivinar el té de este día", success: false });
+      expect(result).toMatchObject({ message: TEA_CLOSED, success: false });
       expect(await storedRows()).toHaveLength(1);
     });
 
     it("refuses a changed person after the names are out with today's message", async () => {
-      await storePrevious({ ...previousTea(), personName: "Sony", points: ODD_TOTAL, sections: ODD });
+      await storePrevious({ ...rightTea(), participationId: sony.id, points: ODD_TOTAL, sections: ODD });
 
-      const result = await attemptAt("2025-12-06T10:00:00+01:00", { personName: "Deinos" });
+      const result = await attemptAt("2025-12-06T10:00:00+01:00", { participationId: deinos.id });
 
-      expect(result).toMatchObject({ message: "No puedes adivinar la persona de este día", success: false });
+      expect(result).toMatchObject({ message: PERSON_CLOSED, success: false });
       expect(await storedRows()).toHaveLength(1);
     });
   });
@@ -496,12 +565,12 @@ describe("submitTeaGuess stores the points of each section", () => {
   describe("the rankings read the stored sections", () => {
     it("leave the person's points out until the names are revealed, then add them", async () => {
       await guessAt("2025-12-01T10:00:00+01:00", {
-        ingredients: [apple.id, lemon.id],
+        ingredientIds: [apple.id, lemon.id],
         teaName: "Ruta del desierto",
         teaType: TeaType.ROOIBOS,
       });
-      await guessAt("2025-12-01T21:00:00+01:00", { personName: "Deinos" });
-      const full = 200 + 200 + INGREDIENT_POINTS + 200 + 200;
+      await guessAt("2025-12-01T21:00:00+01:00", { participationId: deinos.id });
+      const full = 1000;
 
       vi.setSystemTime(new Date("2025-12-03T12:00:00+01:00"));
       const hiddenDaily = await getDailyRanking(day1.id);

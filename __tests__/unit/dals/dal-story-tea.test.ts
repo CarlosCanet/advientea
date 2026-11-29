@@ -27,6 +27,7 @@ describe("DAL StoryTea", () => {
       storyPart3: null,
       tea: {
         addMilk: true,
+        allergens: [],
         canReinfuse: true,
         createdAt: new Date(),
         hasTheine: true,
