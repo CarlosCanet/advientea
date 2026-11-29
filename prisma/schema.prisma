@@ -158,6 +158,11 @@ model TeaGuess {
   guessedIngredients TeaIngredient[] @relation("GuessedIngredients")
   guessedPersonName  String?
   points             Int             @default(0)
+  teaNamePoints      Int?
+  teaTypePoints      Int?
+  ingredientsPoints  Int?
+  timePoints         Int?
+  personPoints       Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

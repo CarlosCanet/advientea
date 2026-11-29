@@ -16,17 +16,23 @@ interface RankingListProps {
 
 const CURRENT_USER_ANCHOR = "tu-posicion";
 
-const PODIUM_PLACES = [
-  { avatar: "size-16", column: "col-start-2", step: "h-20 text-4xl", surface: "bg-honey text-honey-foreground" },
-  { avatar: "size-12", column: "col-start-1", step: "h-14 text-3xl", surface: "bg-card text-card-foreground" },
-  { avatar: "size-12", column: "col-start-3", step: "h-10 text-2xl", surface: "bg-card text-card-foreground" },
-];
+/** Where the first, second and third podium entries stand: the centre, then the left, then the right. */
+const PODIUM_COLUMNS = ["col-start-2", "col-start-1", "col-start-3"];
+
+// Styled by rank, not by position, so players tied on a rank stand on steps of the same height and colour.
+const PODIUM_STEPS: Record<number, { avatar: string; step: string; surface: string }> = {
+  1: { avatar: "size-16", step: "h-20 text-4xl", surface: "bg-honey text-honey-foreground" },
+  2: { avatar: "size-12", step: "h-14 text-3xl", surface: "bg-card text-card-foreground" },
+  3: { avatar: "size-12", step: "h-10 text-2xl", surface: "bg-card text-card-foreground" },
+};
 
 function toPointsLabel(points: number): string {
-  if (points < 0) {
-    return "Próximamente";
-  }
   return points === 1 ? "1 punto" : `${points} puntos`;
+}
+
+function toPositionLabel(entry: RankingEntry): string {
+  const place = entry.rank === null ? "sin puesto" : `${entry.rank}º`;
+  return `Tu posición: ${place} · ${toPointsLabel(entry.points)}`;
 }
 
 export default function RankingList({ currentUserId, ranking }: RankingListProps) {
@@ -43,14 +49,19 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
     );
   }
 
-  const { currentUser, isCurrentUserOnPodium, podium, rest } = toRankingView(ranking, currentUserId);
+  // Managers come last without a place, so they never stand on the podium, even when fewer than three are ranked.
+  const ranked = ranking.filter((entry) => entry.rank !== null);
+  const unranked = ranking.filter((entry) => entry.rank === null);
+  const { currentUser, isCurrentUserOnPodium, podium, rest } = toRankingView(ranked, currentUserId);
+  const currentUnranked = unranked.find((entry) => entry.userId === currentUserId) ?? null;
+  const currentRow = currentUser && !isCurrentUserOnPodium ? currentUser : currentUnranked;
 
   return (
     <div className="flex flex-col gap-4">
       {/* `role="list"`: Safari drops list semantics once `list-style` is none. */}
       <ol aria-label="Clasificación" className="grid grid-cols-3 items-end gap-2 sm:gap-3" role="list">
         {podium.map((entry, index) => {
-          const place = PODIUM_PLACES[index];
+          const place = { column: PODIUM_COLUMNS[index], ...(PODIUM_STEPS[entry.rank ?? 3] ?? PODIUM_STEPS[3]) };
           const isCurrentUser = entry.userId === currentUserId;
           return (
             <li
@@ -75,7 +86,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
           );
         })}
 
-        {rest.map((entry, index) => {
+        {[...rest, ...unranked].map((entry, index) => {
           const isCurrentUser = entry.userId === currentUserId;
           const pointsLabel = toPointsLabel(entry.points);
           return (
@@ -92,8 +103,17 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
               tabIndex={isCurrentUser ? -1 : undefined}
             >
               <span className="w-9 shrink-0 text-right text-lg font-semibold tabular-nums">
-                <span className="sr-only">Puesto </span>
-                {entry.rank}º
+                {entry.rank === null ? (
+                  <>
+                    <span className="sr-only">Sin puesto</span>
+                    <span aria-hidden="true">—</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sr-only">Puesto </span>
+                    {entry.rank}º
+                  </>
+                )}
               </span>
               <ItemMedia>
                 <ProfileImage className="size-10" image={entry.avatar} isDecorative name={entry.username} />
@@ -119,12 +139,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
         })}
       </ol>
 
-      {currentUser && !isCurrentUserOnPodium && (
-        <RankingPositionBar
-          label={`Tu posición: ${currentUser.rank}º · ${toPointsLabel(currentUser.points)}`}
-          targetId={CURRENT_USER_ANCHOR}
-        />
-      )}
+      {currentRow && <RankingPositionBar label={toPositionLabel(currentRow)} targetId={CURRENT_USER_ANCHOR} />}
     </div>
   );
 }

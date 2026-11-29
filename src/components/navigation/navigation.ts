@@ -18,8 +18,12 @@ export const MANAGEMENT_ITEMS: Array<NavItem> = [
   { href: "/users", icon: UsersIcon, label: "Usuarios" },
 ];
 
-export function toPrimaryItems(signedIn: boolean): Array<NavItem> {
-  return signedIn ? [CALENDAR, RANKING, MY_TEA, TIMER] : [CALENDAR, TIMER];
+/** `canSeeRanking`: only those who play the active edition see its ranking (managers always, see `isEditionInsider`). */
+export function toPrimaryItems(signedIn: boolean, canSeeRanking: boolean): Array<NavItem> {
+  if (!signedIn) {
+    return [CALENDAR, TIMER];
+  }
+  return canSeeRanking ? [CALENDAR, RANKING, MY_TEA, TIMER] : [CALENDAR, MY_TEA, TIMER];
 }
 
 /** Whether `href` is the current section: the page itself or any page below it (`/teaDay/abc` is Calendario). */

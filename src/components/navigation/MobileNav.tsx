@@ -23,10 +23,12 @@ const PROFILE_HREF = "/profile";
 /** The menu button of the bar below `md` and the sheet it opens. Sign-out submits `signoutFormId`, a form outside the sheet. */
 function MobileNav({
   canManage,
+  canSeeRanking,
   signoutFormId,
   user,
 }: {
   canManage: boolean;
+  canSeeRanking: boolean;
   signoutFormId: string;
   user: NavUser | null;
 }) {
@@ -79,7 +81,7 @@ function MobileNav({
         </SheetHeader>
 
         <nav aria-label="Secciones" className="flex flex-col gap-4 overflow-y-auto p-3">
-          <ul className="flex flex-col gap-1">{toPrimaryItems(user !== null).map(renderLink)}</ul>
+          <ul className="flex flex-col gap-1">{toPrimaryItems(user !== null, canSeeRanking).map(renderLink)}</ul>
           {canManage && (
             <div className="flex flex-col gap-1">
               <h2 className="px-3 text-sm font-medium text-muted-foreground" id="sheet-management">

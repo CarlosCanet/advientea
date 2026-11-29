@@ -168,6 +168,12 @@ export interface TeaGuessFormData {
   teaType?: TeaType;
 }
 
+/** What the viewer's latest guess for a day said, shown in the form so the next attempt starts from it. */
+export type PreviousGuessValues = Pick<TeaGuessFormData, "personName" | "teaName" | "teaType">;
+
+/** The guess form's values as typed: the tea type is still a plain string, not yet a `TeaType`. */
+export type TeaGuessInputs = Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
+
 export interface TeaGuessActionResponse {
   errors?: {
     errors: Array<string>;
@@ -177,7 +183,7 @@ export interface TeaGuessActionResponse {
       };
     };
   };
-  inputs?: Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
+  inputs?: TeaGuessInputs;
   message: string;
   success: boolean;
 }
@@ -195,7 +201,8 @@ export type SelectOption = {
 export interface RankingEntry {
   avatar: string;
   points: number;
-  rank: number;
+  /** `null` for a manager: managers always come last, without a place. */
+  rank: null | number;
   userId: string;
   username: string;
 }

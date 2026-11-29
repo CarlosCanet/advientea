@@ -32,14 +32,22 @@ function CurrentPill() {
 }
 
 /** The inline section links of the bar from `md` up, with the "Gestión" menu for managers. */
-function DesktopNav({ canManage, signedIn }: { canManage: boolean; signedIn: boolean }) {
+function DesktopNav({
+  canManage,
+  canSeeRanking,
+  signedIn,
+}: {
+  canManage: boolean;
+  canSeeRanking: boolean;
+  signedIn: boolean;
+}) {
   const pathname = usePathname();
   const managing = MANAGEMENT_ITEMS.some((item) => isActivePath(pathname, item.href));
 
   return (
     // One stacking context for the whole list: the pill (-z-10) slides under every label and hover veil, not over the ones before it.
     <ul className="isolate hidden items-center gap-1.5 md:flex">
-      {toPrimaryItems(signedIn).map((item) => {
+      {toPrimaryItems(signedIn, canSeeRanking).map((item) => {
         const active = isActivePath(pathname, item.href);
         return (
           <li key={item.href}>

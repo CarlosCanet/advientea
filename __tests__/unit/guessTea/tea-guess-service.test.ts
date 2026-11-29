@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeaIngredient } from "@/generated/prisma/client";
-import { EditionStatus, TeaType } from "@/generated/prisma/enums";
-import { DayForGuessing, getDayForGuessing, getEditionInfo } from "@/lib/dal";
+import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
+import { DayForGuessing, getDayForGuessing, getEditionInfo, hasParticipation } from "@/lib/dal";
 import {
   calculatePointsFromGuess,
   canUserGuessPerson,
@@ -14,7 +14,12 @@ import { TeaGuessFormData } from "@/lib/types";
 vi.mock("@/lib/dal", () => ({
   getDayForGuessing: vi.fn(),
   getEditionInfo: vi.fn(),
+  hasParticipation: vi.fn(),
 }));
+
+// A participant of the edition who does not hold the day, and the participant who does.
+const player = { role: Role.USER, userId: "user-player" };
+const owner = { role: Role.USER, userId: "user-owner" };
 
 function createMockFormData(data: TeaGuessFormData): FormData {
   const formData = new FormData();
@@ -63,6 +68,8 @@ describe("Tea service", () => {
       vi.useFakeTimers();
       // The cases below expect the names on day 21 at 20:00, so the edition ends on day 21.
       vi.mocked(getEditionInfo).mockResolvedValue({ lastDayNumber: 21, status: EditionStatus.ACTIVE, year: 2025 });
+      // Everyone below takes part in the edition unless a case says otherwise.
+      vi.mocked(hasParticipation).mockResolvedValue(true);
     });
     afterEach(() => {
       vi.resetAllMocks();
@@ -105,7 +112,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5, 2025, false);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(false);
         });
 
@@ -113,7 +120,7 @@ describe("Tea service", () => {
           vi.mocked(getDayForGuessing).mockResolvedValue(null);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-999", "user-player");
+          const result = await canUserGuessTea("day-999", player);
           expect(result).toBe(false);
         });
       });
@@ -123,7 +130,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -131,7 +138,7 @@ describe("Tea service", () => {
           mockGuessInDB(null, 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -139,7 +146,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-owner");
+          const result = await canUserGuessTea("day-5", owner);
           expect(result).toBe(false);
         });
       });
@@ -149,7 +156,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -157,7 +164,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T20:01:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(false);
         });
 
@@ -165,7 +172,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-06T02:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(false);
         });
 
@@ -173,7 +180,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-01T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessTea("day-5", "user-player");
+          const result = await canUserGuessTea("day-5", player);
           expect(result).toBe(false);
         });
       });
@@ -185,7 +192,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5, 2025, false);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-owner");
+          const result = await canUserGuessPerson("day-5", owner);
           expect(result).toBe(false);
         });
 
@@ -193,7 +200,7 @@ describe("Tea service", () => {
           vi.mocked(getDayForGuessing).mockResolvedValue(null);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-owner");
+          const result = await canUserGuessPerson("day-5", owner);
           expect(result).toBe(false);
         });
       });
@@ -203,7 +210,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -211,7 +218,7 @@ describe("Tea service", () => {
           mockGuessInDB(null, 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -219,7 +226,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-owner");
+          const result = await canUserGuessPerson("day-5", owner);
           expect(result).toBe(false);
         });
       });
@@ -229,7 +236,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-05T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -237,7 +244,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 21);
           const simulatedNow = new Date("2025-12-21T20:01:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-21", "user-player");
+          const result = await canUserGuessPerson("day-21", player);
           expect(result).toBe(false);
         });
 
@@ -245,7 +252,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-06T02:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(true);
         });
 
@@ -253,7 +260,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-21T20:01:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(false);
         });
 
@@ -261,7 +268,7 @@ describe("Tea service", () => {
           mockGuessInDB("user-owner", 5);
           const simulatedNow = new Date("2025-12-01T11:00:00+01:00");
           vi.setSystemTime(simulatedNow);
-          const result = await canUserGuessPerson("day-5", "user-player");
+          const result = await canUserGuessPerson("day-5", player);
           expect(result).toBe(false);
         });
       });
@@ -282,8 +289,8 @@ describe("Tea service", () => {
         { expectedPerson: false, expectedTea: false, moment: "2026-12-02T12:00:00+01:00", name: "2 Dec" },
       ])("$name: tea $expectedTea, person $expectedPerson", async ({ expectedPerson, expectedTea, moment }) => {
         vi.setSystemTime(new Date(moment));
-        expect(await canUserGuessTea("day-3", "user-player")).toBe(expectedTea);
-        expect(await canUserGuessPerson("day-3", "user-player")).toBe(expectedPerson);
+        expect(await canUserGuessTea("day-3", player)).toBe(expectedTea);
+        expect(await canUserGuessPerson("day-3", player)).toBe(expectedPerson);
       });
 
       it.each([
@@ -291,20 +298,20 @@ describe("Tea service", () => {
         { moment: "2026-12-03T06:00:00+01:00", name: "at 06:00" },
       ])("should refuse both guesses on the day itself $name", async ({ moment }) => {
         vi.setSystemTime(new Date(moment));
-        expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-        expect(await canUserGuessPerson("day-3", "user-player")).toBe(false);
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(false);
       });
 
       it("should refuse both guesses on a day that has not opened yet", async () => {
         vi.setSystemTime(new Date("2026-11-29T12:00:00+01:00"));
-        expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-        expect(await canUserGuessPerson("day-3", "user-player")).toBe(false);
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(false);
       });
 
       it("should keep the person guess open on a past day, early in the morning, until the names are revealed", async () => {
         vi.setSystemTime(new Date("2026-12-04T03:00:00+01:00"));
-        expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-        expect(await canUserGuessPerson("day-3", "user-player")).toBe(true);
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(true);
       });
 
       describe("existing rules still hold inside the window", () => {
@@ -314,19 +321,19 @@ describe("Tea service", () => {
 
         it("should refuse both guesses without a tea", async () => {
           mockGuessInDB("user-owner", 3, 2026, false);
-          expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-          expect(await canUserGuessPerson("day-3", "user-player")).toBe(false);
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
         });
 
         it("should refuse both guesses to the tea's bringer", async () => {
-          expect(await canUserGuessTea("day-3", "user-owner")).toBe(false);
-          expect(await canUserGuessPerson("day-3", "user-owner")).toBe(false);
+          expect(await canUserGuessTea("day-3", owner)).toBe(false);
+          expect(await canUserGuessPerson("day-3", owner)).toBe(false);
         });
 
         it("should allow both guesses on an anonymous (guest) day", async () => {
           mockGuessInDB(null, 3, 2026);
-          expect(await canUserGuessTea("day-3", "user-player")).toBe(true);
-          expect(await canUserGuessPerson("day-3", "user-player")).toBe(true);
+          expect(await canUserGuessTea("day-3", player)).toBe(true);
+          expect(await canUserGuessPerson("day-3", player)).toBe(true);
         });
       });
 
@@ -337,21 +344,74 @@ describe("Tea service", () => {
 
         it("should refuse both guesses before 07:00", async () => {
           vi.setSystemTime(new Date("2026-12-03T06:59:00+01:00"));
-          expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-          expect(await canUserGuessPerson("day-3", "user-player")).toBe(false);
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
         });
 
         it("should allow both guesses at 19:59", async () => {
           vi.setSystemTime(new Date("2026-12-03T19:59:00+01:00"));
-          expect(await canUserGuessTea("day-3", "user-player")).toBe(true);
-          expect(await canUserGuessPerson("day-3", "user-player")).toBe(true);
+          expect(await canUserGuessTea("day-3", player)).toBe(true);
+          expect(await canUserGuessPerson("day-3", player)).toBe(true);
         });
 
         it("should refuse both guesses at 20:00, when the tea and the names are revealed", async () => {
           vi.setSystemTime(new Date("2026-12-03T20:00:00+01:00"));
-          expect(await canUserGuessTea("day-3", "user-player")).toBe(false);
-          expect(await canUserGuessPerson("day-3", "user-player")).toBe(false);
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
         });
+      });
+    });
+
+    describe.each([
+      { canUserGuess: canUserGuessTea, name: "canUserGuessTea" },
+      { canUserGuess: canUserGuessPerson, name: "canUserGuessPerson" },
+    ])("$name: only insiders of the day's edition guess", ({ canUserGuess }) => {
+      // Day 5 at 11:00 on 5 December: both the tea and the person can be guessed by whoever may play.
+      beforeEach(() => {
+        mockGuessInDB("user-owner", 5);
+        vi.setSystemTime(new Date("2025-12-05T11:00:00+01:00"));
+      });
+
+      it("refuses a USER who does not take part in the edition", async () => {
+        vi.mocked(hasParticipation).mockResolvedValue(false);
+
+        expect(await canUserGuess("day-5", player)).toBe(false);
+      });
+
+      it("asks whether the USER takes part in the edition of that day", async () => {
+        mockGuessInDB("user-owner", 5, 2026);
+        vi.mocked(getEditionInfo).mockResolvedValue({ lastDayNumber: 21, status: EditionStatus.ACTIVE, year: 2026 });
+        vi.setSystemTime(new Date("2026-12-05T11:00:00+01:00"));
+
+        expect(await canUserGuess("day-5", player)).toBe(true);
+        expect(hasParticipation).toHaveBeenCalledWith("user-player", 2026);
+      });
+
+      it("lets a USER who takes part in the edition guess", async () => {
+        expect(await canUserGuess("day-5", player)).toBe(true);
+      });
+
+      it.each([Role.ADMIN, Role.EXECUTEAVE])("lets a %s guess without taking part in the edition", async (role) => {
+        vi.mocked(hasParticipation).mockResolvedValue(false);
+
+        expect(await canUserGuess("day-5", { role, userId: "manager-id" })).toBe(true);
+      });
+
+      it.each([Role.ADMIN, Role.EXECUTEAVE])("still refuses a %s who holds the day", async (role) => {
+        expect(await canUserGuess("day-5", { role, userId: "user-owner" })).toBe(false);
+      });
+
+      it.each([Role.ADMIN, Role.EXECUTEAVE])("still refuses a %s before the day opens", async (role) => {
+        vi.setSystemTime(new Date("2025-12-01T11:00:00+01:00"));
+
+        expect(await canUserGuess("day-5", { role, userId: "manager-id" })).toBe(false);
+      });
+
+      it("refuses an outsider on a day that does not exist", async () => {
+        vi.mocked(getDayForGuessing).mockResolvedValue(null);
+        vi.mocked(hasParticipation).mockResolvedValue(false);
+
+        expect(await canUserGuess("day-999", player)).toBe(false);
       });
     });
 

@@ -1,12 +1,10 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
+import { GuessScore } from "../tea-guess-scoring";
 import { TeaGuessFormData } from "../types";
 
 export type TeaGuessWithGuessedIngredients = Prisma.TeaGuessGetPayload<{ include: { guessedIngredients: true } }>;
-export type TeaGuessWithGuessedIngredientsAndUser = Prisma.TeaGuessGetPayload<{
-  include: { guessedIngredients: true; user: { select: { image: true; username: true } } };
-}>;
 
 export async function getLastGuess(userId: string, dayId: string): Promise<null | TeaGuessWithGuessedIngredients> {
   const result = await prisma.teaGuess.findFirst({
@@ -17,18 +15,34 @@ export async function getLastGuess(userId: string, dayId: string): Promise<null 
   return result;
 }
 
+export type TeaGuessWithGuessedIngredientsAndUser = Prisma.TeaGuessGetPayload<{
+  include: { guessedIngredients: true; user: { select: { image: true; role: true; username: true } } };
+}>;
+
 export async function getGuessesByDayId(dayId: string): Promise<Array<TeaGuessWithGuessedIngredientsAndUser>> {
   const result = await prisma.teaGuess.findMany({
-    include: { guessedIngredients: true, user: { select: { image: true, username: true } } },
+    include: { guessedIngredients: true, user: { select: { image: true, role: true, username: true } } },
     orderBy: { createdAt: "desc" },
     where: { dayId },
   });
   return result;
 }
 
-export async function getGuessesByYear(year: number): Promise<Array<TeaGuessWithGuessedIngredientsAndUser>> {
+export type TeaGuessWithDayAndGuessedIngredientsAndUser = Prisma.TeaGuessGetPayload<{
+  include: {
+    day: { select: { dayNumber: true } };
+    guessedIngredients: true;
+    user: { select: { image: true; role: true; username: true } };
+  };
+}>;
+
+export async function getGuessesByYear(year: number): Promise<Array<TeaGuessWithDayAndGuessedIngredientsAndUser>> {
   const result = await prisma.teaGuess.findMany({
-    include: { guessedIngredients: true, user: { select: { image: true, username: true } } },
+    include: {
+      day: { select: { dayNumber: true } },
+      guessedIngredients: true,
+      user: { select: { image: true, role: true, username: true } },
+    },
     orderBy: { createdAt: "desc" },
     where: { day: { year } },
   });
@@ -48,11 +62,16 @@ export async function createTeaGuess(
   userId: string,
   dayId: string,
   guessData: TeaGuessFormData,
-  points: number,
+  score: GuessScore,
 ): Promise<null | TeaGuessWithGuessedIngredients> {
   const newGuess: Prisma.TeaGuessCreateInput = {
     day: { connect: { id: dayId } },
-    points,
+    ingredientsPoints: score.ingredients,
+    personPoints: score.person,
+    points: score.total,
+    teaNamePoints: score.teaName,
+    teaTypePoints: score.teaType,
+    timePoints: score.time,
     user: { connect: { id: userId } },
   };
 

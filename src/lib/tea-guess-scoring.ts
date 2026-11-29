@@ -41,7 +41,33 @@ export function calculateTimeScore(timestamp: Date): number {
   const { hour } = toMadridDateTime(timestamp);
   const normalizedH = Math.min(1, (hour - START_HOUR) / (END_HOUR - START_HOUR));
   const score = (1 - normalizedH) * 200;
-  return hour < START_HOUR ? 200 : score;
+  // Rounded because the points are stored as integers: at 17:00 the float gives 60.00000000000001.
+  return Math.round(hour < START_HOUR ? 200 : score);
+}
+
+export interface GuessScore {
+  ingredients: number;
+  person: number;
+  teaName: number;
+  teaType: number;
+  time: number;
+  total: number;
+}
+
+export function hasTeaPart(guess: TeaGuessFormData): boolean {
+  return Boolean(guess.teaName || guess.teaType || (guess.ingredients && guess.ingredients.length > 0));
+}
+
+/** Each section scored on its own; the time points only reward a guess that says something about the tea. */
+export function calculateGuessScore(teaData: TeaGuessFormData, guess: TeaGuessFormData, timestamp: Date): GuessScore {
+  const teaName = teaData.teaName && guess.teaName ? calculateTeaNameScore(teaData.teaName, guess.teaName) : 0;
+  const teaType = teaData.teaType && guess.teaType ? calculateTeaTypeScore(teaData.teaType, guess.teaType) : 0;
+  const ingredients =
+    teaData.ingredients && guess.ingredients ? calculateIngredientsScore(teaData.ingredients, guess.ingredients) : 0;
+  const person =
+    teaData.personName && guess.personName ? calculatePersonNameScore(teaData.personName, guess.personName) : 0;
+  const time = hasTeaPart(guess) ? calculateTimeScore(timestamp) : 0;
+  return { ingredients, person, teaName, teaType, time, total: teaName + teaType + ingredients + person + time };
 }
 
 export function calculateDailyScore(
@@ -49,21 +75,5 @@ export function calculateDailyScore(
   teaGuess: TeaGuessFormData,
   guessTimestamp: Date,
 ): number {
-  let score = 0;
-  if (teaData.teaName && teaGuess.teaName) {
-    score += calculateTeaNameScore(teaData.teaName, teaGuess.teaName);
-  }
-  if (teaData.teaType && teaGuess.teaType) {
-    score += calculateTeaTypeScore(teaData.teaType, teaGuess.teaType);
-  }
-  if (guessTimestamp) {
-    score += calculateTimeScore(guessTimestamp);
-  }
-  if (teaData.ingredients && teaGuess.ingredients) {
-    score += calculateIngredientsScore(teaData.ingredients, teaGuess.ingredients);
-  }
-  if (teaData.personName && teaGuess.personName) {
-    score += calculatePersonNameScore(teaData.personName, teaGuess.personName);
-  }
-  return score;
+  return calculateGuessScore(teaData, teaGuess, guessTimestamp).total;
 }

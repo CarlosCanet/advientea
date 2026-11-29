@@ -1,17 +1,19 @@
 import { cn } from "cn";
-import { LogIn, Trophy, UserPlus } from "lucide-react";
+import { AlarmClock, ChevronDown, Leaf, LogIn, type LucideIcon, Repeat, Sprout, Trophy, UserRound } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import SideCard from "@/components/day/SideCard";
 import { buttonVariants } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
-import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
+import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getLastGuess, getSession } from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
-import { SelectOption } from "@/lib/types";
+import { PreviousGuessValues, SelectOption } from "@/lib/types";
 import { toParticipantName, toTeaTypeOptions } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
@@ -38,47 +40,131 @@ function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
 function GuessCardNote({ children }: Readonly<{ children: React.ReactNode }>) {
   return <p className="text-center text-sm text-foreground">{children}</p>;
 }
+
+// Written from `src/lib/tea-guess-scoring.ts` as it scores today; change both together.
+
+/** The scoring help: one honey bullet per way to score, with «té» always in italics as everywhere in the brand. */
+const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?: string; title: React.ReactNode }> = [
+  {
+    detail: "cuanto más se parezca, letra a letra",
+    icon: Leaf,
+    points: "0-200 puntos",
+    title: (
+      <>
+        Nombre del <span className="italic">té</span>
+      </>
+    ),
+  },
+  {
+    icon: Sprout,
+    points: "0-200 puntos",
+    title: (
+      <>
+        Tipo de <span className="italic">té</span>
+      </>
+    ),
+  },
+  {
+    detail: "se suman el último día",
+    icon: UserRound,
+    points: "0-200 puntos",
+    title: (
+      <>
+        Proponen<span className="italic">Té</span>
+      </>
+    ),
+  },
+  { detail: "según cuándo respondas", icon: AlarmClock, points: "0-200 puntos", title: "Bonus de hora" },
+  {
+    icon: Repeat,
+    title: "Puedes adivinar tantas veces como quieras: solo cuenta tu último intento.",
+  },
+];
+
+function GuessScoringHelp() {
+  return (
+    <Collapsible className="-mt-1">
+      <CollapsibleTrigger className="group/trigger mx-auto flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium outline-none hover:underline focus-visible:focus-ring">
+        ¿Cómo se puntúa?
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 shrink-0 transition-transform group-data-panel-open/trigger:rotate-180 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
+        <p className="mb-3 text-center font-display text-xl">0-800 puntos</p>
+        <ul className="flex flex-col gap-2.5">
+          {SCORING_LINES.map(({ detail, icon: Icon, points, title }, i) => (
+            <li className="flex items-start gap-2.5" key={i}>
+              <span
+                aria-hidden="true"
+                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-honey text-honey-foreground"
+              >
+                <Icon className="size-3.5" />
+              </span>
+              <span>
+                <span className="font-semibold">{title}</span>
+                {points && <span className="tabular-nums">: {points}</span>}
+                {detail && <span className="text-muted-foreground"> ({detail})</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
-  const session = await getSession();
+  const viewer = toViewer(await getSession());
   const day = await getDayById(dayId);
   if (!day) {
     notFound();
   }
   const editionInfo = await getEditionInfo(day.year);
-  if (!session) {
+  if (!viewer) {
     // The raw schedule, because the anonymous view hides names and would close the card while users still guess the author.
     const schedule = getDaySchedule(day.dayNumber, editionInfo, getNow());
     const isGuessingOver = schedule.isTeaReleased && schedule.isPersonNameReleased;
     return (
       <GuessCardFrame>
         <p className="text-center text-lg font-medium">
-          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Entra para jugar"}
+          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Juegan quienes participan en esta edición."}
         </p>
+        {/* No sign-up here: a new account plays only once a manager enrols it in the edition. */}
         <div className="flex flex-wrap justify-center gap-3">
           <Link className={buttonVariants()} href="/sign-in">
             <LogIn data-icon="inline-start" />
             Entrar
           </Link>
-          <Link className={buttonVariants({ variant: "outline" })} href="/sign-up">
-            <UserPlus data-icon="inline-start" />
-            Crear cuenta
-          </Link>
         </div>
       </GuessCardFrame>
     );
   }
+  if (!(await isEditionInsider(viewer, day.year))) {
+    return null;
+  }
 
   const teaTypeOptions = toTeaTypeOptions();
 
-  const [dayForGuessing, users] = await Promise.all([getDayForGuessing(dayId), getAssignees(day.year)]);
+  const [dayForGuessing, users, lastGuess] = await Promise.all([
+    getDayForGuessing(dayId),
+    getAssignees(day.year),
+    getLastGuess(viewer.userId, dayId),
+  ]);
+  const previousGuess: null | PreviousGuessValues = lastGuess && {
+    personName: lastGuess.guessedPersonName ?? undefined,
+    teaName: lastGuess.guessedTeaName ?? undefined,
+    teaType: lastGuess.guessedTeaType ?? undefined,
+  };
 
   const userList: Array<SelectOption> = users
     .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
     .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
-  const canGuessTea = await canUserGuessTea(dayId, session.user.id);
-  const canGuessPerson = await canUserGuessPerson(dayId, session.user.id);
-  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session.user.role, false);
-  const isAssignee = dayForGuessing?.participation?.user?.id === session.user.id;
+  const canGuessTea = await canUserGuessTea(dayId, viewer);
+  const canGuessPerson = await canUserGuessPerson(dayId, viewer);
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewer.role, false);
+  const isAssignee = dayForGuessing?.participation?.user?.id === viewer.userId;
   const cardState = getGuessCardState({
     canGuessPerson,
     canGuessTea,
@@ -109,10 +195,12 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             canUserGuessPerson={canGuessPerson}
             canUserGuessTea={canGuessTea}
             dayId={dayId}
+            previousGuess={previousGuess}
             teaTypeOptions={teaTypeOptions}
             users={userList}
           />
           <GuessCardNote>{deadlineNote}</GuessCardNote>
+          <GuessScoringHelp />
         </>
       )}
       {cardState === "closed" && <p className="text-center text-lg font-medium">Ya no se puede adivinar</p>}

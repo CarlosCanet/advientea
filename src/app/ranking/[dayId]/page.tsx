@@ -5,8 +5,10 @@ import { notFound } from "next/navigation";
 
 import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
+import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
+import RankingForParticipantsOnly from "@/components/states/RankingForParticipantsOnly";
 import RevealLock from "@/components/tea/RevealLock";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,6 +16,7 @@ import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
 interface RankingPageProps {
@@ -28,9 +31,10 @@ export default async function RankingPage({ params }: RankingPageProps) {
   if (!day || !session) {
     notFound();
   }
+  const isInsider = await isEditionInsider(toViewer(session), day.year);
   const editionInfo = await getEditionInfo(day.year);
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session.user.role, false, now);
-  const ranking = await getDailyRanking(dayId);
+  const ranking = isInsider ? await getDailyRanking(dayId) : [];
   if (!ranking) {
     notFound();
   }
@@ -44,8 +48,13 @@ export default async function RankingPage({ params }: RankingPageProps) {
         <ArrowLeft data-icon="inline-start" />
         Volver al día {day.dayNumber}
       </Link>
-      {advienteaDayState.isTeaReleased ? (
-        <RankingList currentUserId={session.user.id} ranking={ranking} />
+      {!isInsider ? (
+        <RankingForParticipantsOnly />
+      ) : advienteaDayState.isTeaReleased ? (
+        <>
+          {!advienteaDayState.isPersonNameReleased && <ProvisionalRankingNotice />}
+          <RankingList currentUserId={session.user.id} ranking={ranking} />
+        </>
       ) : (
         <Card className="px-5 text-base">
           {/* An opened day whose tea is still hidden can only be today; any other is still to come. */}
