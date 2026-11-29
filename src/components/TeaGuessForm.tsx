@@ -1,4 +1,5 @@
 "use client";
+import { cn } from "cn";
 import Form from "next/form";
 import { useActionState, useEffect, useId, useState } from "react";
 
@@ -58,56 +59,11 @@ export default function TeaGuessForm({
   const formErrors = state?.errors?.errors;
 
   return (
-    <Form action={action} className="flex w-full flex-col gap-4">
-      {/* personName */}
-      {canUserGuessPerson && (
-        <Field data-invalid={personNameErrors ? true : undefined}>
-          <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
-          <Select
-            items={users.map((user) => ({ label: user.name, value: user.name }))}
-            name="personName"
-            onValueChange={(value) => setPersonName(value)}
-            value={personName}
-          >
-            <SelectTrigger
-              aria-describedby={personNameErrors ? `${fieldId}-personName-error` : undefined}
-              aria-invalid={personNameErrors ? true : undefined}
-              className="w-full bg-popover"
-              id={`${fieldId}-personName`}
-            >
-              <SelectValue placeholder="Elige un nombre" />
-            </SelectTrigger>
-            <SelectContent>
-              {users.map((user, index) => (
-                <SelectItem key={index} value={user.name}>
-                  {user.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldError id={`${fieldId}-personName-error`}>{personNameErrors?.join(" ")}</FieldError>
-        </Field>
-      )}
-      {/* teaName */}
-      {canUserGuessTea && (
-        <>
-          <Field data-invalid={teaNameErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
-            <Input
-              aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
-              aria-invalid={teaNameErrors ? true : undefined}
-              autoComplete="off"
-              className="bg-popover"
-              id={`${fieldId}-teaName`}
-              name="teaName"
-              onChange={(event) => setTeaName(event.target.value)}
-              placeholder="Nombre del té"
-              type="text"
-              value={teaName}
-            />
-            <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
-          </Field>
-          {/* teaType */}
+    <Form action={action} className="@container flex w-full flex-col gap-4">
+      {/* Side by side once the card is wide enough; alone, a field keeps the whole width. */}
+      <div className={cn("grid gap-4", canUserGuessTea && canUserGuessPerson && "@md:grid-cols-2")}>
+        {/* teaType */}
+        {canUserGuessTea && (
           <Field data-invalid={teaTypeErrors ? true : undefined}>
             <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
             <Select
@@ -134,6 +90,56 @@ export default function TeaGuessForm({
             </Select>
             <FieldError id={`${fieldId}-teaType-error`}>{teaTypeErrors?.join(" ")}</FieldError>
           </Field>
+        )}
+        {/* personName */}
+        {canUserGuessPerson && (
+          <Field data-invalid={personNameErrors ? true : undefined}>
+            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+            <Select
+              items={users.map((user) => ({ label: user.name, value: user.name }))}
+              name="personName"
+              onValueChange={(value) => setPersonName(value)}
+              value={personName}
+            >
+              <SelectTrigger
+                aria-describedby={personNameErrors ? `${fieldId}-personName-error` : undefined}
+                aria-invalid={personNameErrors ? true : undefined}
+                className="w-full bg-popover"
+                id={`${fieldId}-personName`}
+              >
+                <SelectValue placeholder="Elige un nombre" />
+              </SelectTrigger>
+              <SelectContent>
+                {users.map((user, index) => (
+                  <SelectItem key={index} value={user.name}>
+                    {user.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id={`${fieldId}-personName-error`}>{personNameErrors?.join(" ")}</FieldError>
+          </Field>
+        )}
+      </div>
+      {/* teaName */}
+      {canUserGuessTea && (
+        <>
+          <Field data-invalid={teaNameErrors ? true : undefined}>
+            <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+            <Input
+              aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
+              aria-invalid={teaNameErrors ? true : undefined}
+              autoComplete="off"
+              className="bg-popover"
+              id={`${fieldId}-teaName`}
+              name="teaName"
+              onChange={(event) => setTeaName(event.target.value)}
+              placeholder="Nombre del té"
+              type="text"
+              value={teaName}
+            />
+            <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
+          </Field>
           {/* ingredients */}
           {/* {!teaHasIngredients && (
             <>
@@ -158,8 +164,8 @@ export default function TeaGuessForm({
           {formErrors.join(" ")}
         </p>
       )}
-      <div className="mt-2 flex justify-center">
-        <Button className="min-w-36" disabled={isPending} size="lg" type="submit">
+      <div className="mt-1">
+        <Button className="w-full" disabled={isPending} size="lg" type="submit">
           {isPending && <Spinner data-icon="inline-start" />}
           AdivinaTé
         </Button>

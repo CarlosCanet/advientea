@@ -36,6 +36,8 @@ const MONTH_NAMES = [
   "diciembre",
 ];
 
+const WEEKDAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
 /** The four moments of a day, in order; the first one not released yet is the next. */
 export function getRevealSteps(state: AdvienteaDayState): RevealStep[] {
   const steps = [
@@ -72,6 +74,19 @@ export function getGuessCardState(input: GuessCardInput): GuessCardState {
 export function toDayOpeningLabel(year: number, dayNumber: number): string {
   const date = toEditionDate(year, dayNumber);
   return `Se abre el ${date.day} de ${MONTH_NAMES[date.month - 1]}`;
+}
+
+/** The date of day N as read under its title: "lunes, 7 de diciembre". The weekday comes from the UTC date, so no time zone moves it. */
+export function toDayDateLabel(year: number, dayNumber: number): string {
+  const date = toEditionDate(year, dayNumber);
+  const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
+  return `${WEEKDAY_NAMES[weekday]}, ${date.day} de ${MONTH_NAMES[date.month - 1]}`;
+}
+
+/** When the bringers' names come out: the edition's last day at 20:00, "Se desvela el 24 de diciembre a las 20:00". */
+export function toNameRevealLabel(year: number, lastDayNumber: number): string {
+  const date = toEditionDate(year, lastDayNumber);
+  return `Se desvela el ${date.day} de ${MONTH_NAMES[date.month - 1]} a las ${toHourLabel(HOURS.NAME)}`;
 }
 
 /** The day of an active edition whose date is today in Madrid, or null when no day falls today. */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditionStatus } from "@/generated/prisma/enums";
 import { type AdvienteaDayState, type EditionInfo } from "@/lib/advientea-rules";
@@ -9,7 +9,9 @@ import {
   type GuessCardInput,
   type GuessCardState,
   type RevealStep,
+  toDayDateLabel,
   toDayOpeningLabel,
+  toNameRevealLabel,
 } from "@/lib/day-view";
 
 function state(overrides: Partial<AdvienteaDayState> = {}): AdvienteaDayState {
@@ -290,6 +292,206 @@ describe("toDayOpeningLabel", () => {
   it("gives the same label in another edition year", () => {
     expect(toDayOpeningLabel(2025, 1)).toBe("Se abre el 1 de diciembre");
     expect(toDayOpeningLabel(2027, 33)).toBe("Se abre el 2 de enero");
+  });
+});
+
+describe("toDayDateLabel", () => {
+  const originalTimeZone = process.env.TZ;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalTimeZone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTimeZone;
+    }
+  });
+
+  it("labels day 1 of 2026 as Tuesday 1 December", () => {
+    expect(toDayDateLabel(2026, 1)).toBe("martes, 1 de diciembre");
+  });
+
+  it("labels day 7 of 2026 as Monday 7 December", () => {
+    expect(toDayDateLabel(2026, 7)).toBe("lunes, 7 de diciembre");
+  });
+
+  it("labels day 25 of 2026 as Friday 25 December", () => {
+    expect(toDayDateLabel(2026, 25)).toBe("viernes, 25 de diciembre");
+  });
+
+  it("labels day 31 of 2026 as Thursday 31 December", () => {
+    expect(toDayDateLabel(2026, 31)).toBe("jueves, 31 de diciembre");
+  });
+
+  it("rolls day 32 into Friday 1 January of the next year", () => {
+    expect(toDayDateLabel(2026, 32)).toBe("viernes, 1 de enero");
+  });
+
+  it("rolls day 40 into Saturday 9 January, with no leading zero", () => {
+    expect(toDayDateLabel(2026, 40)).toBe("sábado, 9 de enero");
+  });
+
+  it("uses every Spanish weekday name, lowercase and accented, across the first week", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map((dayNumber) => toDayDateLabel(2026, dayNumber))).toEqual([
+      "martes, 1 de diciembre",
+      "miércoles, 2 de diciembre",
+      "jueves, 3 de diciembre",
+      "viernes, 4 de diciembre",
+      "sábado, 5 de diciembre",
+      "domingo, 6 de diciembre",
+      "lunes, 7 de diciembre",
+    ]);
+  });
+
+  it("follows the calendar of the edition year", () => {
+    expect(toDayDateLabel(2025, 1)).toBe("lunes, 1 de diciembre");
+    expect(toDayDateLabel(2025, 25)).toBe("jueves, 25 de diciembre");
+    expect(toDayDateLabel(2027, 33)).toBe("domingo, 2 de enero");
+  });
+
+  it("carries no year, no hour and no trailing punctuation", () => {
+    const label = toDayDateLabel(2026, 32);
+
+    expect(label).not.toContain("2026");
+    expect(label).not.toContain("2027");
+    expect(label).not.toMatch(/\d{1,2}:\d{2}/);
+    expect(label).toMatch(/[a-z]$/);
+  });
+
+  it("gives the same labels in UTC, Pacific/Kiritimati (UTC+14) and Pacific/Pago_Pago (UTC-11)", () => {
+    const dayNumbers = [1, 7, 25, 31, 32, 40];
+
+    process.env.TZ = "UTC";
+    const inUtc = dayNumbers.map((dayNumber) => toDayDateLabel(2026, dayNumber));
+
+    process.env.TZ = "Pacific/Kiritimati";
+    const inKiritimati = dayNumbers.map((dayNumber) => toDayDateLabel(2026, dayNumber));
+
+    process.env.TZ = "Pacific/Pago_Pago";
+    const inPagoPago = dayNumbers.map((dayNumber) => toDayDateLabel(2026, dayNumber));
+
+    const expected = [
+      "martes, 1 de diciembre",
+      "lunes, 7 de diciembre",
+      "viernes, 25 de diciembre",
+      "jueves, 31 de diciembre",
+      "viernes, 1 de enero",
+      "sábado, 9 de enero",
+    ];
+    expect(inUtc).toEqual(expected);
+    expect(inKiritimati).toEqual(expected);
+    expect(inPagoPago).toEqual(expected);
+  });
+
+  it("does not depend on the current time", () => {
+    vi.useFakeTimers();
+
+    vi.setSystemTime(new Date("2020-06-15T03:00:00Z"));
+    expect(toDayDateLabel(2026, 1)).toBe("martes, 1 de diciembre");
+    expect(toDayDateLabel(2026, 32)).toBe("viernes, 1 de enero");
+
+    vi.setSystemTime(new Date("2026-12-31T23:59:59Z"));
+    expect(toDayDateLabel(2026, 1)).toBe("martes, 1 de diciembre");
+    expect(toDayDateLabel(2026, 32)).toBe("viernes, 1 de enero");
+
+    vi.setSystemTime(new Date("2031-01-01T00:00:00+14:00"));
+    expect(toDayDateLabel(2025, 1)).toBe("lunes, 1 de diciembre");
+  });
+});
+
+describe("toNameRevealLabel", () => {
+  const originalTimeZone = process.env.TZ;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalTimeZone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTimeZone;
+    }
+  });
+
+  it("reveals the names of a 24-day edition on 24 December at 20:00", () => {
+    expect(toNameRevealLabel(2026, 24)).toBe("Se desvela el 24 de diciembre a las 20:00");
+  });
+
+  it("reveals the names of a 25-day edition on 25 December at 20:00", () => {
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+  });
+
+  it("reveals the names of a 31-day edition on 31 December at 20:00", () => {
+    expect(toNameRevealLabel(2026, 31)).toBe("Se desvela el 31 de diciembre a las 20:00");
+  });
+
+  it("rolls a last day 32 into 1 January", () => {
+    expect(toNameRevealLabel(2026, 32)).toBe("Se desvela el 1 de enero a las 20:00");
+  });
+
+  it("rolls a last day 33 into 2 January", () => {
+    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00");
+  });
+
+  it("writes single-digit days without a leading zero", () => {
+    expect(toNameRevealLabel(2026, 6)).toBe("Se desvela el 6 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 40)).toBe("Se desvela el 9 de enero a las 20:00");
+  });
+
+  it("always uses 20:00 as the hour", () => {
+    for (const lastDayNumber of [1, 6, 24, 25, 31, 32, 33, 40]) {
+      expect(toNameRevealLabel(2026, lastDayNumber)).toMatch(/ a las 20:00$/);
+    }
+  });
+
+  it("carries no year, no weekday and no trailing punctuation", () => {
+    const label = toNameRevealLabel(2026, 33);
+
+    expect(label).not.toContain("2026");
+    expect(label).not.toContain("2027");
+    expect(label).not.toMatch(/lunes|martes|miércoles|jueves|viernes|sábado|domingo/);
+    expect(label).toMatch(/\d$/);
+  });
+
+  it("gives the same label in another edition year", () => {
+    expect(toNameRevealLabel(2025, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2027, 33)).toBe("Se desvela el 2 de enero a las 20:00");
+  });
+
+  it("gives the same labels in UTC, Pacific/Kiritimati (UTC+14) and Pacific/Pago_Pago (UTC-11)", () => {
+    const lastDayNumbers = [6, 24, 25, 31, 32, 33];
+
+    process.env.TZ = "UTC";
+    const inUtc = lastDayNumbers.map((lastDayNumber) => toNameRevealLabel(2026, lastDayNumber));
+
+    process.env.TZ = "Pacific/Kiritimati";
+    const inKiritimati = lastDayNumbers.map((lastDayNumber) => toNameRevealLabel(2026, lastDayNumber));
+
+    process.env.TZ = "Pacific/Pago_Pago";
+    const inPagoPago = lastDayNumbers.map((lastDayNumber) => toNameRevealLabel(2026, lastDayNumber));
+
+    const expected = [
+      "Se desvela el 6 de diciembre a las 20:00",
+      "Se desvela el 24 de diciembre a las 20:00",
+      "Se desvela el 25 de diciembre a las 20:00",
+      "Se desvela el 31 de diciembre a las 20:00",
+      "Se desvela el 1 de enero a las 20:00",
+      "Se desvela el 2 de enero a las 20:00",
+    ];
+    expect(inUtc).toEqual(expected);
+    expect(inKiritimati).toEqual(expected);
+    expect(inPagoPago).toEqual(expected);
+  });
+
+  it("does not depend on the current time", () => {
+    vi.useFakeTimers();
+
+    vi.setSystemTime(new Date("2020-06-15T03:00:00Z"));
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+
+    vi.setSystemTime(new Date("2026-12-25T19:59:59Z"));
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+
+    vi.setSystemTime(new Date("2027-01-02T23:00:00Z"));
+    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00");
   });
 });
 
