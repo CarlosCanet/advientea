@@ -106,8 +106,28 @@ function EditableTeaInfoForm({
   );
 }
 
+interface TeaCardBodyProps {
+  action?: (formData: FormData) => void;
+  children: React.ReactNode;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}
+
+/** The card's body: a form bound to the save, or a plain block when there is no save to bind it to. */
+function TeaCardBody({ action, children, onSubmit }: TeaCardBodyProps) {
+  if (!action) {
+    return <div className="card-body">{children}</div>;
+  }
+  return (
+    <Form action={action} className="card-body" onSubmit={onSubmit}>
+      {children}
+    </Form>
+  );
+}
+
 function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfoFormFieldsProps) {
   const readOnly = !save;
+  // Read-only, an empty field must not invite filling it in, but the hint still names it for screen readers.
+  const toFieldHint = (text: string) => (readOnly ? { "aria-label": text } : { placeholder: text });
   const [images, setImages] = useState<Array<ImageStoryForm>>(() => initImages(tea));
   const [imageSizeError, setImageSizeError] = useState<string>("");
   const router = useRouter();
@@ -153,13 +173,12 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
     save?.action(formData);
   };
 
-  const content = (
-    <>
-      <h2 className="card-title">{heading}</h2>
-      {greeting && <p>{greeting}</p>}
-      {subheading && <p className="text-sm">{subheading}</p>}
-      {/* display: contents keeps the card-body layout; the fieldset is only there to disable every field at once. */}
-      <fieldset className="contents" disabled={readOnly}>
+  return (
+    <div className="card w-full mx-10 bg-base-100 shadow-xl mt-10 mb-10 before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:bg-no-repeat before:opacity-10 before:pointer-events-none">
+      <TeaCardBody action={save ? onSubmit : undefined} onSubmit={onSubmitEvent}>
+        <h2 className="card-title">{heading}</h2>
+        {greeting && <p>{greeting}</p>}
+        {subheading && <p className="text-sm">{subheading}</p>}
         <div className="items-center mt-2">
           <div className="divider divider-neutral">Info del té</div>
 
@@ -169,7 +188,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
               className="grow"
               defaultValue={defaults.teaName}
               name="teaName"
-              placeholder="Nombre del té"
+              readOnly={readOnly}
+              {...toFieldHint("Nombre del té")}
               required
               type="text"
             />
@@ -186,7 +206,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
                 max={150}
                 min={30}
                 name="temperature"
-                placeholder="Temperatura"
+                readOnly={readOnly}
+                {...toFieldHint("Temperatura")}
                 required
                 type="number"
               />
@@ -202,7 +223,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
                 max={30}
                 min={1}
                 name="infusionTime"
-                placeholder="Tiempo de infusión"
+                readOnly={readOnly}
+                {...toFieldHint("Tiempo de infusión")}
                 required
                 type="number"
               />
@@ -214,14 +236,26 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
           <div className="flex gap-2 my-2 py-2">
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Tiene teína?
-              <input className="checkbox" defaultChecked={defaults.hasTheine} name="hasTheine" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.hasTheine}
+                disabled={readOnly}
+                name="hasTheine"
+                type="checkbox"
+              />
             </label>
             {errors?.hasTheine && (
               <p className="text-xs text-error font-bold -mt-2 mb-2">{errors.hasTheine.errors.join(", ")}</p>
             )}
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Con leche?
-              <input className="checkbox" defaultChecked={defaults.addMilk} name="addMilk" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.addMilk}
+                disabled={readOnly}
+                name="addMilk"
+                type="checkbox"
+              />
             </label>
             {errors?.addMilk && (
               <p className="text-xs text-error font-bold -mt-2 mb-2">{errors.addMilk.errors.join(", ")}</p>
@@ -230,7 +264,13 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
           <div className="flex gap-2 my-2">
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Reinfusiona?
-              <input className="checkbox" defaultChecked={defaults.canReinfuse} name="canReinfuse" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.canReinfuse}
+                disabled={readOnly}
+                name="canReinfuse"
+                type="checkbox"
+              />
             </label>
             <label className="input input-bordered flex items-center gap-2 w-full">
               <FaRepeat />
@@ -239,7 +279,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
                 defaultValue={defaults.reinfuseNumber}
                 min={0}
                 name="reinfuseNumber"
-                placeholder="¿Cuántas veces?"
+                readOnly={readOnly}
+                {...toFieldHint("¿Cuántas veces?")}
                 type="number"
               />
             </label>
@@ -259,7 +300,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
               className="grow"
               defaultValue={defaults.moreIndications}
               name="moreIndications"
-              placeholder="Más indicaciones"
+              readOnly={readOnly}
+              {...toFieldHint("Más indicaciones")}
               type="text"
             />
           </label>
@@ -272,7 +314,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
               className="grow"
               defaultValue={defaults.storeName}
               name="storeName"
-              placeholder="Nombre de la tienda"
+              readOnly={readOnly}
+              {...toFieldHint("Nombre de la tienda")}
               type="text"
             />
           </label>
@@ -285,7 +328,8 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
               className="grow"
               defaultValue={defaults.urlStore}
               name="urlStore"
-              placeholder="Web de la tienda"
+              readOnly={readOnly}
+              {...toFieldHint("Web de la tienda")}
               type="text"
             />
           </label>
@@ -296,10 +340,12 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
 
         <div className="divider divider-neutral">Ambientación</div>
 
-        <label className="label justify-center text-center">
-          No tienes que rellenar toda la ambientación, <br />
-          sólo lo que te interese o hayas podido
-        </label>
+        {!readOnly && (
+          <label className="label justify-center text-center">
+            No tienes que rellenar toda la ambientación, <br />
+            sólo lo que te interese o hayas podido
+          </label>
+        )}
         <fieldset className="fieldset">
           <legend className="fieldset-legend">
             <SiUndertale /> Historia
@@ -309,21 +355,24 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
             className="textarea w-full"
             defaultValue={defaults.storyPart1}
             name="storyPart1"
-            placeholder="Historia: parte 1"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 1")}
           />
           <label className="label">Parte 2 (13:00 h)</label>
           <textarea
             className="textarea w-full"
             defaultValue={defaults.storyPart2}
             name="storyPart2"
-            placeholder="Historia: parte 2"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 2")}
           />
           <label className="label">Parte 3 (18:00 h)</label>
           <textarea
             className="textarea w-full"
             defaultValue={defaults.storyPart3}
             name="storyPart3"
-            placeholder="Historia: parte 3"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 3")}
           />
         </fieldset>
         <fieldset className="fieldset">
@@ -336,13 +385,20 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
                 className="grow"
                 defaultValue={defaults.youtubeURL}
                 name="youtubeURL"
-                placeholder="Enlace de youtube a video o música"
+                readOnly={readOnly}
+                {...toFieldHint("Enlace de youtube a video o música")}
                 type="text"
               />
             </label>
             <label className="label flex justify-center items-center">
               ¿Sólo música?
-              <input className="checkbox" defaultChecked={defaults.onlyMusic} name="onlyMusic" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.onlyMusic}
+                disabled={readOnly}
+                name="onlyMusic"
+                type="checkbox"
+              />
             </label>
           </div>
           {errors?.youtubeURL && (
@@ -358,30 +414,18 @@ function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfo
             {imagesError}
           </p>
         )}
-      </fieldset>
 
-      {save && (
-        <div className="card-actions justify-center mt-4 gap-2">
-          <button className="btn btn-error" onClick={() => router.back()} type="button">
-            Cancelar
-          </button>
-          <button className="btn btn-primary" disabled={save.isPending} type="submit">
-            {save.isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
-          </button>
-        </div>
-      )}
-    </>
-  );
-
-  return (
-    <div className="card w-full mx-10 bg-base-100 shadow-xl mt-10 mb-10 before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:bg-no-repeat before:opacity-10 before:pointer-events-none">
-      {save ? (
-        <Form action={onSubmit} className="card-body" onSubmit={onSubmitEvent}>
-          {content}
-        </Form>
-      ) : (
-        <div className="card-body">{content}</div>
-      )}
+        {save && (
+          <div className="card-actions justify-center mt-4 gap-2">
+            <button className="btn btn-error" onClick={() => router.back()} type="button">
+              Cancelar
+            </button>
+            <button className="btn btn-primary" disabled={save.isPending} type="submit">
+              {save.isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
+            </button>
+          </div>
+        )}
+      </TeaCardBody>
     </div>
   );
 }
