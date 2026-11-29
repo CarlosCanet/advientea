@@ -35,7 +35,7 @@ const TEA_TYPES: SelectOption[] = [
   { id: "GREEN", name: "Verde" },
   { id: "BLACK", name: "Negro" },
 ];
-const SUCCESS: TeaGuessActionResponse = { message: "Respuesta guardada", success: true };
+const SUCCESS: TeaGuessActionResponse = { message: "Adivinación guardada", success: true };
 const FAILURE: TeaGuessActionResponse = {
   errors: { errors: [], properties: { teaName: { errors: ["Escribe un nombre"] } } },
   message: "Hay errores en el formulario",

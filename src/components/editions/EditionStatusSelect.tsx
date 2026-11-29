@@ -21,7 +21,7 @@ const STATUS_ITEMS = STATUS_ORDER.map((option) => ({ label: EDITION_STATUS_LABEL
 
 const CONSEQUENCES: Record<EditionStatus, (year: number) => string> = {
   [EditionStatus.ACTIVE]: (year) =>
-    `El calendario, las apuestas y el ranking pasarán a ser los de ${year}, que se abre por días desde el 1 de diciembre de ${year}. Solo puede haber una edición activa.`,
+    `El calendario, el juego y el ranking pasarán a ser los de ${year}, que se abre por días desde el 1 de diciembre de ${year}. Solo puede haber una edición activa.`,
   [EditionStatus.ARCHIVED]: (year) =>
     `La edición ${year} quedará cerrada y todo su contenido se revelará, nombres incluidos, a cualquiera con sesión. Lo revelado no se puede volver a ocultar.`,
   [EditionStatus.PREPARING]: (year) =>
