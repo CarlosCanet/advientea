@@ -128,7 +128,7 @@ const EXPECTED_BY_CATEGORY: Record<IngredientCategory, string[]> = {
     "Piñones",
     "Algarroba",
     "Trigo sarraceno",
-    "Arroz",
+    "Arroz tostado (Genmaicha)",
     "Palomitas de maíz",
     "Amaranto",
     "Avena",
@@ -201,7 +201,6 @@ const RENAMES = [
   { id: "cmvsphbe5002l11xyjgt9ed99", newName: "Cártamo", oldName: "Azafrán silvestre" },
   { id: "cmvsphbe5002w11xyksyp43q1", newName: "Nubes", oldName: "Nubes de azúcar (Marshmallows)" },
   { id: "cmvsphbe5003211xy3gt1ws0b", newName: "Macadamia", oldName: "Nuez de Macadamia" },
-  { id: "cmvsphbe5003d11xyzdpt2vgz", newName: "Arroz", oldName: "Arroz tostado (Genmaicha)" },
   { id: "cmvsphbe5003f11xyhx4j2iue", newName: "Hojas de mora", oldName: "Hojas de zarzamora" },
 ];
 
@@ -252,6 +251,7 @@ const NON_MERGES = [
 ];
 
 const ORIGINAL_IDS = {
+  arrozTostado: "cmvsphbe5003d11xyzdpt2vgz",
   azahar: "cmvsphbe5002e11xyyrz4n7ls",
   florDeAzahar: "cmvsphbe4001g11xy66d1xb62",
   maracuya: "cmvsphbe5002311xy36pfcp4h",
@@ -355,6 +355,13 @@ describe("Ingredient catalogue 2026", () => {
 
       expect(blackPepper?.id).toBe(ORIGINAL_IDS.pimientaNegra);
       expect(await prisma.teaIngredient.findUnique({ where: { name: "Pimienta" } })).toBeNull();
+    });
+
+    it("keeps «Arroz tostado (Genmaicha)» under its name and id, with no plain «Arroz»", async () => {
+      const toastedRice = await prisma.teaIngredient.findUnique({ where: { name: "Arroz tostado (Genmaicha)" } });
+
+      expect(toastedRice?.id).toBe(ORIGINAL_IDS.arrozTostado);
+      expect(await prisma.teaIngredient.findUnique({ where: { name: "Arroz" } })).toBeNull();
     });
 
     it("has no «Sin añadidos» entry", async () => {

@@ -54,6 +54,7 @@ export default function TeaGuessForm({
 
   // Someone removed from the edition since the last guess is no longer an option: the select starts empty.
   const previousParticipant = participants.find((participant) => participant.id === previousGuess?.participationId);
+  const previousPersonName = previousGuess?.participationId ? previousParticipant?.name : previousGuess?.personName;
   const defaultValues: GuessFieldValues = {
     participationId: state.inputs?.participationId ?? previousParticipant?.id ?? "",
     teaName: state.inputs?.teaName ?? previousGuess?.teaName ?? "",
@@ -102,10 +103,10 @@ export default function TeaGuessForm({
           )}
         </>
       )}
-      {!canUserGuessPerson && previousParticipant && (
+      {!canUserGuessPerson && previousPersonName && (
         <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
           <span className="floating-label bg-base-200">Persona proponenTé</span>
-          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousParticipant.name} />
+          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousPersonName} />
         </label>
       )}
       {/* teaName */}

@@ -23,7 +23,6 @@ UPDATE "TeaIngredient" SET "name" = 'Cártamo' WHERE "name" = 'Azafrán silvestr
 UPDATE "TeaIngredient" SET "name" = 'Goji' WHERE "name" = 'Bayas de Goji';
 UPDATE "TeaIngredient" SET "name" = 'Nubes' WHERE "name" = 'Nubes de azúcar (Marshmallows)';
 UPDATE "TeaIngredient" SET "name" = 'Macadamia' WHERE "name" = 'Nuez de Macadamia';
-UPDATE "TeaIngredient" SET "name" = 'Arroz' WHERE "name" = 'Arroz tostado (Genmaicha)';
 UPDATE "TeaIngredient" SET "name" = 'Hojas de mora' WHERE "name" = 'Hojas de zarzamora';
 
 -- Merge 'Sauco' into 'Saúco'.
@@ -271,7 +270,7 @@ UPDATE "TeaIngredient" SET "category" = 'NUT_SEED_GRAIN' WHERE "name" IN (
   'Piñones',
   'Algarroba',
   'Trigo sarraceno',
-  'Arroz',
+  'Arroz tostado (Genmaicha)',
   'Palomitas de maíz',
   'Amaranto',
   'Avena',

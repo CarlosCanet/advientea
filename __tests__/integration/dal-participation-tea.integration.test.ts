@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type TeaGuess } from "@/generated/prisma/client";
 import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
   addStoryTea,
@@ -987,6 +987,248 @@ describe("dal participation tea", () => {
           expect(await everything()).toEqual(before);
         },
       );
+    });
+
+    // Day 1 of 2025 is Deinos's «Ruta del desierto», a rooibos with apple and lemon; fullContent renames it «Té de la
+    // casa», whose only word that counts is «casa», and leaves its type and ingredients alone. Madrid is UTC+1 in
+    // December. A tea section weighs its full points until 12:59, 140/200 from 13:00, 80/200 from 18:00 and nothing
+    // from 20:00; time points = floor(Σ points × weight / 600). Only Date is faked, at 21:00, so a rescore that read
+    // the clock would give no time points.
+    describe("rescoring the day", () => {
+      type Sections = Pick<
+        TeaGuess,
+        "ingredientsPoints" | "personPoints" | "points" | "teaNamePoints" | "teaTypePoints" | "timePoints"
+      >;
+
+      // Odd section points no scorer would give for these guesses: a row left alone keeps them.
+      const ODD: Sections = {
+        ingredientsPoints: 7,
+        personPoints: 11,
+        points: 7 + 11 + 13 + 17 + 19,
+        teaNamePoints: 13,
+        teaTypePoints: 17,
+        timePoints: 19,
+      };
+
+      beforeEach(() => {
+        vi.stubEnv("ADVIENTEA_FAKE_NOW", "");
+        vi.useFakeTimers({ now: new Date("2025-12-10T21:00:00+01:00"), toFake: ["Date"] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      });
+
+      async function ingredientNamed(name: string) {
+        return prisma.teaIngredient.findUniqueOrThrow({ where: { name } });
+      }
+
+      async function storeGuess({
+        at,
+        dayNumber,
+        ingredientIds = [],
+        participationId = null,
+        teaName = null,
+        teaType = null,
+        username,
+      }: {
+        at: string;
+        dayNumber: number;
+        ingredientIds?: Array<string>;
+        participationId?: null | string;
+        teaName?: null | string;
+        teaType?: null | TeaType;
+        username: string;
+      }) {
+        const day = await prisma.day.findFirstOrThrow({ where: { dayNumber, year: 2025 } });
+        const user = await userNamed(username);
+        const answeredAt = new Date(at);
+        return prisma.teaGuess.create({
+          data: {
+            createdAt: answeredAt,
+            dayId: day.id,
+            guessedIngredients: { connect: ingredientIds.map((id) => ({ id })) },
+            guessedParticipationId: participationId,
+            guessedTeaName: teaName,
+            guessedTeaType: teaType,
+            ingredientsAnsweredAt: ingredientIds.length > 0 ? answeredAt : null,
+            teaNameAnsweredAt: teaName === null ? null : answeredAt,
+            teaTypeAnsweredAt: teaType === null ? null : answeredAt,
+            userId: user.id,
+            ...ODD,
+          },
+        });
+      }
+
+      /** Ñita's two tries on day 1 and Sony's author-only one, all with odd points. */
+      async function storeDay1Guesses() {
+        const manager = await participationOn(1);
+        const apple = await ingredientNamed("Manzana");
+        const lemon = await ingredientNamed("Limón");
+        const sony = await prisma.participation.findFirstOrThrow({ where: { day: { dayNumber: 4, year: 2025 } } });
+        const oldTry = await storeGuess({
+          at: "2025-12-01T08:00:00+01:00",
+          dayNumber: 1,
+          ingredientIds: [apple.id, lemon.id],
+          participationId: manager.id,
+          teaName: "Ruta del desierto",
+          teaType: TeaType.ROOIBOS,
+          username: "Ñita",
+        });
+        const latestTry = await storeGuess({
+          at: "2025-12-01T19:00:00+01:00",
+          dayNumber: 1,
+          participationId: sony.id,
+          teaName: "Casa",
+          username: "Ñita",
+        });
+        // Black at 14:00 and apple at 19:00 on the latest try, whose name was answered at 08:00.
+        await prisma.teaGuess.update({
+          data: {
+            guessedIngredients: { connect: [{ id: apple.id }] },
+            guessedTeaType: TeaType.BLACK,
+            ingredientsAnsweredAt: new Date("2025-12-01T19:00:00+01:00"),
+            teaNameAnsweredAt: new Date("2025-12-01T08:00:00+01:00"),
+            teaTypeAnsweredAt: new Date("2025-12-01T14:00:00+01:00"),
+          },
+          where: { id: latestTry.id },
+        });
+        const authorOnly = await storeGuess({
+          at: "2025-12-01T09:00:00+01:00",
+          dayNumber: 1,
+          participationId: manager.id,
+          username: "Sony",
+        });
+        return { authorOnly, latestTry, oldTry };
+      }
+
+      async function rowOf(id: string) {
+        return prisma.teaGuess.findUniqueOrThrow({ include: { guessedIngredients: true }, where: { id } });
+      }
+
+      function sectionsOf(row: TeaGuess): Sections {
+        const { ingredientsPoints, personPoints, points, teaNamePoints, teaTypePoints, timePoints } = row;
+        return { ingredientsPoints, personPoints, points, teaNamePoints, teaTypePoints, timePoints };
+      }
+
+      function answerTimesOf(row: TeaGuess) {
+        const { createdAt, ingredientsAnsweredAt, teaNameAnsweredAt, teaTypeAnsweredAt } = row;
+        return { createdAt, ingredientsAnsweredAt, teaNameAnsweredAt, teaTypeAnsweredAt };
+      }
+
+      it("rescores the latest guesses of a played day against the corrected tea, keeping their answer times", async () => {
+        const manager = await participationOn(1);
+        const { authorOnly, latestTry, oldTry } = await storeDay1Guesses();
+        const before = {
+          authorOnly: await rowOf(authorOnly.id),
+          latestTry: await rowOf(latestTry.id),
+          oldTry: await rowOf(oldTry.id),
+        };
+
+        await saveParticipationTea(manager.id, teaInput(), ALLOW_PLAYED, duringTheEdition);
+
+        const latestAfter = await rowOf(latestTry.id);
+        const authorOnlyAfter = await rowOf(authorOnly.id);
+        // «Casa» is the name, 250; black is not rooibos, 0; {apple} against {apple, lemon} is 1 of 2, 125; Sony is not
+        // the author, 0; time floor((250 × 200 + 0 × 140 + 125 × 80) / 600) = 100.
+        expect(sectionsOf(latestAfter)).toEqual({
+          ingredientsPoints: 125,
+          personPoints: 0,
+          points: 475,
+          teaNamePoints: 250,
+          teaTypePoints: 0,
+          timePoints: 100,
+        });
+        expect(sectionsOf(authorOnlyAfter)).toEqual({
+          ingredientsPoints: 0,
+          personPoints: 200,
+          points: 200,
+          teaNamePoints: 0,
+          teaTypePoints: 0,
+          timePoints: 0,
+        });
+        expect(answerTimesOf(latestAfter)).toEqual(answerTimesOf(before.latestTry));
+        expect(answerTimesOf(authorOnlyAfter)).toEqual(answerTimesOf(before.authorOnly));
+        // Ñita's earlier try is not the one the rankings count.
+        expect(await rowOf(oldTry.id)).toEqual(before.oldTry);
+      });
+
+      it("rescores the guesses of a played day when the missing tea is created", async () => {
+        const ana = await participationOn(3);
+        const guess = await storeGuess({
+          at: "2025-12-03T08:00:00+01:00",
+          dayNumber: 3,
+          participationId: ana.id,
+          teaName: "Casa",
+          username: "Sony",
+        });
+
+        const result = await saveParticipationTea(ana.id, teaInput(), REFUSE_PLAYED, duringTheEdition);
+
+        expect(result.created).toBe(true);
+        // «Casa» is the name, 250; the right author, 200; time floor(250 × 200 / 600) = 83.
+        expect(sectionsOf(await rowOf(guess.id))).toEqual({
+          ingredientsPoints: 0,
+          personPoints: 200,
+          points: 533,
+          teaNamePoints: 250,
+          teaTypePoints: 0,
+          timePoints: 83,
+        });
+      });
+
+      it("changes no guess when the saved tea's day has none", async () => {
+        const manager = await participationOn(1);
+        const ana = await participationOn(3);
+        const guest = await participationOn(2);
+        // Stale points on another day: a save of day 1 or day 3 must not reach them.
+        await storeGuess({
+          at: "2025-12-02T08:00:00+01:00",
+          dayNumber: 2,
+          participationId: guest.id,
+          teaName: "Pakistaní",
+          username: "Ñita",
+        });
+        const before = await prisma.teaGuess.findMany({ orderBy: { id: "asc" } });
+
+        await saveParticipationTea(manager.id, teaInput(), ALLOW_PLAYED, duringTheEdition);
+        await saveParticipationTea(ana.id, teaInput(), ALLOW_PLAYED, duringTheEdition);
+
+        expect((await teaWithStoryOf(manager.id))?.name).toBe("Té de la casa");
+        expect((await teaWithStoryOf(ana.id))?.name).toBe("Té de la casa");
+        expect(await prisma.teaGuess.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+      });
+
+      it("does not rescore a day of an archived edition, even when the save goes through", async () => {
+        const manager = await participationOn(1);
+        await storeDay1Guesses();
+        await setEditionStatus(EditionStatus.ARCHIVED);
+        const before = await prisma.teaGuess.findMany({ orderBy: { id: "asc" } });
+
+        await saveParticipationTea(manager.id, teaInput(), ALLOW_ALL, duringTheEdition);
+
+        expect((await teaWithStoryOf(manager.id))?.name).toBe("Té de la casa");
+        expect(await prisma.teaGuess.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+      });
+
+      it("changes no points when the save is refused", async () => {
+        const manager = await participationOn(1);
+        await storeDay1Guesses();
+        const before = await everything();
+
+        // A USER on their played day.
+        await expectConflict(saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, duringTheEdition), DAY_PLAYED);
+        expect(await everything()).toEqual(before);
+
+        // A calendar manager on an archived edition.
+        await setEditionStatus(EditionStatus.ARCHIVED);
+        const archived = await everything();
+        await expectConflict(
+          saveParticipationTea(manager.id, teaInput(), ALLOW_PLAYED, duringTheEdition),
+          editionArchived(2025),
+        );
+        expect(await everything()).toEqual(archived);
+      });
     });
 
     describe("races", () => {

@@ -178,25 +178,16 @@ describe("rescoreDayGuessesInTransaction", () => {
     return { ingredientsPoints, personPoints, points, teaNamePoints, teaTypePoints, timePoints };
   }
 
-  it("rescores every row of the day with sections against the changed tea, and counts them", async () => {
+  it("rescores only each user's latest row of the day against the changed tea, and counts the rows it updated", async () => {
     const oldTry = await storeOldTeaGuess();
     const newTry = await storeNewTeaGuess();
     const authorOnly = await storeAuthorOnlyGuess();
+    const oldTryBefore = await rowOf(oldTry.id);
     await changeDay1Tea();
 
     const updated = await rescore(day1.id);
 
-    expect(updated).toBe(3);
-    // Name 250; rooibos is not black, 0; {apple, lemon} against {apple, cinnamon} is 1 of 3, 83; the author 200;
-    // time floor((250 + 0 + 83) × 200 / 600) = 111.
-    expect(sectionsOf(await rowOf(oldTry.id))).toEqual({
-      ingredientsPoints: 83,
-      personPoints: 200,
-      points: 644,
-      teaNamePoints: 250,
-      teaTypePoints: 0,
-      timePoints: 111,
-    });
+    expect(updated).toBe(2);
     // Name 1 word of 2, 125; black 100; the ingredients exactly, 250; Sony is not the author, 0;
     // time floor((125 × 200 + 100 × 140 + 250 × 80) / 600) = 98.
     expect(sectionsOf(await rowOf(newTry.id))).toEqual({
@@ -215,10 +206,26 @@ describe("rescoreDayGuessesInTransaction", () => {
       teaTypePoints: 0,
       timePoints: 0,
     });
+    // Ñita's earlier try is not the one the rankings count: it keeps its odd points and is not even written.
+    expect(await rowOf(oldTry.id)).toEqual(oldTryBefore);
+  });
+
+  it("finds the latest row by when it was answered, not by the order the rows were stored in", async () => {
+    const newTry = await storeNewTeaGuess();
+    const oldTry = await storeOldTeaGuess();
+    const oldTryBefore = await rowOf(oldTry.id);
+    await changeDay1Tea();
+
+    const updated = await rescore(day1.id);
+
+    expect(updated).toBe(1);
+    expect(sectionsOf(await rowOf(newTry.id))).toMatchObject({ points: 573 });
+    expect(await rowOf(oldTry.id)).toEqual(oldTryBefore);
   });
 
   it("gives every rescored row the total calculateGuessScore gives its stored answers", async () => {
-    const rows = [await storeOldTeaGuess(), await storeNewTeaGuess(), await storeAuthorOnlyGuess()];
+    await storeOldTeaGuess();
+    const rows = [await storeNewTeaGuess(), await storeAuthorOnlyGuess()];
     await changeDay1Tea();
 
     await rescore(day1.id);
@@ -289,6 +296,24 @@ describe("rescoreDayGuessesInTransaction", () => {
 
     expect(updated).toBe(1);
     expect(await rowOf(legacy.id)).toEqual(before);
+  });
+
+  it("leaves a user alone when their latest row of the day is from before the sections", async () => {
+    const withSections = await storeGuess({
+      createdAt: "2025-12-01T08:00:00+01:00",
+      day: day1,
+      participationId: deinos.id,
+      user: miko,
+    });
+    const legacy = await storeLegacyGuess(day1);
+    await storeAuthorOnlyGuess();
+    const before = [await rowOf(withSections.id), await rowOf(legacy.id)];
+    await changeDay1Tea();
+
+    const updated = await rescore(day1.id);
+
+    expect(updated).toBe(1);
+    expect([await rowOf(withSections.id), await rowOf(legacy.id)]).toEqual(before);
   });
 
   it("leaves the rows of other days alone", async () => {

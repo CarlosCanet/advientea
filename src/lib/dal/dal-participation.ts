@@ -373,8 +373,7 @@ export async function enrolGuest(year: number, name: string): Promise<Participat
   try {
     return await prisma.$transaction(async (tx) => {
       await assertEditionAcceptsEnrolments(tx, year);
-      // The author guess is scored by name, compared with cleanGuessName: two participants whose names
-      // are equal that way could not be told apart, whether the other one is a guest or an account.
+      // Two participations with the same name could not be told apart in the author select of the guess form.
       const participants = await tx.participation.findMany({
         select: { guestName: true, user: { select: { username: true } } },
         where: { year },

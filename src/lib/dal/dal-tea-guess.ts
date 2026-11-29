@@ -109,7 +109,9 @@ type TeaGuessForRescoring = Prisma.TeaGuessGetPayload<{
     id: true;
     ingredientsAnsweredAt: true;
     teaNameAnsweredAt: true;
+    teaNamePoints: true;
     teaTypeAnsweredAt: true;
+    userId: true;
   };
 }>;
 
@@ -126,9 +128,10 @@ function toStoredGuessAnswers(guess: TeaGuessForRescoring): GuessAnswers {
 }
 
 /**
- * Scores every guess of the day again against its current tea and author, each row with its own stored answers
- * and answer times, and returns how many rows it rewrote. Rows from 2025 carry no section points and are left as
- * they were scored, and so is an archived edition: its rankings are final.
+ * Scores the guess the rankings count, each user's latest of the day, again against the current tea and author,
+ * with its own stored answers and answer times, and returns how many rows it rewrote. Older rows are history and
+ * keep their points. Rows from 2025 carry no section points and are left as they were scored, and so is an
+ * archived edition: its rankings are final.
  */
 export async function rescoreDayGuessesInTransaction(tx: Prisma.TransactionClient, dayId: string): Promise<number> {
   const day = await tx.day.findUnique({
@@ -162,11 +165,22 @@ export async function rescoreDayGuessesInTransaction(tx: Prisma.TransactionClien
       id: true,
       ingredientsAnsweredAt: true,
       teaNameAnsweredAt: true,
+      teaNamePoints: true,
       teaTypeAnsweredAt: true,
+      userId: true,
     },
-    where: { dayId, teaNamePoints: { not: null } },
+    // The same order as the rankings, so the row rescored is the one they count.
+    orderBy: { createdAt: "desc" },
+    where: { dayId },
   });
+  const latestGuesses = new Map<string, TeaGuessForRescoring>();
   for (const guess of guesses) {
+    if (!latestGuesses.has(guess.userId)) {
+      latestGuesses.set(guess.userId, guess);
+    }
+  }
+  const countedGuesses = [...latestGuesses.values()].filter((guess) => guess.teaNamePoints !== null);
+  for (const guess of countedGuesses) {
     const score = calculateGuessScore(answer, toStoredGuessAnswers(guess));
     await tx.teaGuess.update({
       data: {
@@ -180,5 +194,5 @@ export async function rescoreDayGuessesInTransaction(tx: Prisma.TransactionClien
       where: { id: guess.id },
     });
   }
-  return guesses.length;
+  return countedGuesses.length;
 }

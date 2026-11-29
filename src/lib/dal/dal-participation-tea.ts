@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getEditionInfo } from "./dal-edition";
 import { PARTICIPATION_GONE } from "./dal-participation";
 import { replaceStoryImagesInTransaction, StoryImageSlot } from "./dal-story-image";
+import { rescoreDayGuessesInTransaction } from "./dal-tea-guess";
 import { getDayLock } from "./day-lock";
 import { storyTeaWithImagesInclude } from "./includes";
 
@@ -136,7 +137,8 @@ function toStoryData(story: ParticipationTeaInput["story"]) {
  * and the tea type are never touched, and neither is the participation's day. With `refuseArchivedEdition`, an
  * archived edition refuses the save. With `refusePlayedDay`, a tea whose day has opened or has guesses cannot
  * be changed: those guesses were scored against it. A missing tea can always be created, since without a tea
- * nobody could guess, so nothing has been scored.
+ * nobody could guess, so nothing has been scored. When the participation holds a day, the guesses counted on it
+ * are scored again against the saved tea, so a manager's correction reaches the rankings.
  */
 export async function saveParticipationTea(
   participationId: string,
@@ -183,6 +185,9 @@ export async function saveParticipationTea(
       const tea = existingTea
         ? await tx.tea.update({ data: content, select: { id: true }, where: { id: existingTea.id } })
         : await tx.tea.create({ data: { ...content, participationId }, select: { id: true } });
+      if (participation.dayId) {
+        await rescoreDayGuessesInTransaction(tx, participation.dayId);
+      }
 
       const storyData = toStoryData(input.story);
       let story = existingTea ? await tx.storyTea.findUnique({ select: { id: true }, where: { teaId: tea.id } }) : null;

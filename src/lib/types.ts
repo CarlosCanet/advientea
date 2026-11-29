@@ -152,7 +152,10 @@ export interface TeaGuessFormData {
 }
 
 /** What the viewer's latest guess for a day said, shown in the form so the next attempt starts from it. */
-export type PreviousGuessValues = Pick<TeaGuessFormData, "participationId" | "teaName" | "teaType">;
+export type PreviousGuessValues = Pick<TeaGuessFormData, "participationId" | "teaName" | "teaType"> & {
+  /** The author a 2025 guess named: those rows have no participation. */
+  personName?: string;
+};
 
 /** The guess form's values as typed: the tea type is still a plain string, not yet a `TeaType`. */
 export type TeaGuessInputs = Omit<TeaGuessFormData, "teaType"> & { teaType?: string };

@@ -43,6 +43,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   ]);
   const previousGuess: null | PreviousGuessValues = lastGuess && {
     participationId: lastGuess.guessedParticipationId ?? undefined,
+    personName: lastGuess.guessedPersonName ?? undefined,
     teaName: lastGuess.guessedTeaName ?? undefined,
     teaType: lastGuess.guessedTeaType ?? undefined,
   };
@@ -74,6 +75,11 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
               Como eres le proponen<span className="italic">Té</span> de hoy, no puedes participar en el juego.
             </p>
           </div>
+        ) : !canGuessTea &&
+          !canGuessPerson &&
+          !advienteaDayState.isTeaReleased &&
+          !advienteaDayState.isPart1Released ? (
+          <p className="text-center p-4 text-md">Podrás adivinar a partir de las 07:00.</p>
         ) : (
           <>
             <div className="font-[Griffy] text-lg">¡ Vamos a jugar !</div>
