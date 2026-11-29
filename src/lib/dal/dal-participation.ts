@@ -24,7 +24,16 @@ export type ParticipationForEdition = Prisma.ParticipationGetPayload<{
     guestName: true;
     guestToken: true;
     id: true;
-    tea: { select: { id: true; name: true } };
+    tea: {
+      select: {
+        _count: { select: { ingredients: true } };
+        id: true;
+        infusionTime: true;
+        name: true;
+        teaType: true;
+        temperature: true;
+      };
+    };
     user: { select: { username: true } };
     userId: true;
   };
@@ -99,7 +108,16 @@ export async function getParticipationsForEdition(year: number): Promise<Array<P
       guestName: true,
       guestToken: true,
       id: true,
-      tea: { select: { id: true, name: true } },
+      tea: {
+        select: {
+          _count: { select: { ingredients: true } },
+          id: true,
+          infusionTime: true,
+          name: true,
+          teaType: true,
+          temperature: true,
+        },
+      },
       user: { select: { username: true } },
       userId: true,
     },
@@ -437,20 +455,58 @@ export async function regenerateGuestToken(
   }
 }
 
+/**
+ * Deletes the Day rows of an edition that nobody holds and that have no guesses, among the one given and those
+ * above its last day. Returns their numbers, ascending.
+ */
+async function deleteLeftoverDays(
+  tx: Prisma.TransactionClient,
+  year: number,
+  lastDayNumber: number,
+  freedDayId: null | string,
+): Promise<Array<number>> {
+  // Locked before they are checked, as deleteDay does: placing someone on a day or guessing it takes a key-share
+  // lock on the row, which FOR UPDATE excludes, so neither can slip in between the check and ON DELETE SET NULL
+  // or CASCADE undoing it in silence.
+  await tx.$queryRaw`
+    SELECT "id" FROM "Day"
+    WHERE "year" = ${year} AND ("dayNumber" > ${lastDayNumber} OR "id" = ${freedDayId})
+    ORDER BY "dayNumber"
+    FOR UPDATE
+  `;
+  const leftovers = await tx.day.findMany({
+    orderBy: { dayNumber: "asc" },
+    select: { dayNumber: true, id: true },
+    where: {
+      guesses: { none: {} },
+      OR: [{ dayNumber: { gt: lastDayNumber } }, ...(freedDayId ? [{ id: freedDayId }] : [])],
+      participation: { is: null },
+      year,
+    },
+  });
+  if (leftovers.length > 0) {
+    await tx.day.deleteMany({ where: { id: { in: leftovers.map((leftover) => leftover.id) } } });
+  }
+  return leftovers.map((leftover) => leftover.dayNumber);
+}
+
 export type Unenrolment = {
   /** Participants of the edition who now hold a day above its last day, lowest day first. */
   holdersOutsideCalendar: Array<{ dayNumber: number; name: null | string }>;
   /** The edition's last day once the participation is gone: its number of participants. */
   lastDayNumber: number;
   participation: ParticipationWithDayAndTeaAndUser;
+  /** Day rows deleted with the participation: the one it held, and those left free above the new last day. Ascending. */
+  removedDayNumbers: Array<number>;
   /** Cloudinary assets of the deleted tea's story, for the caller to delete once this has committed. */
   storyImagePublicIds: Array<string>;
 };
 
 /**
- * Takes a participation out of its edition, with its tea when the caller has confirmed that. The Day row it
- * held stays, held by nobody, and the edition has one day less: whoever holds a day above the new last one
- * stays on it, outside the calendar, and is reported. Returns the participation as it was.
+ * Takes a participation out of its edition, with its tea when the caller has confirmed that. The edition has one
+ * day less, and no Day row is left behind: the one it held is deleted, and so is every row above the new last
+ * day that nobody holds and that has no guesses. Whoever holds a day above the new last one stays on it,
+ * outside the calendar, and is reported. Returns the participation as it was.
  */
 export async function unenrolParticipant(
   participationId: string,
@@ -514,6 +570,7 @@ export async function unenrolParticipant(
       await tx.participation.delete({ where: { id: participation.id } });
 
       const lastDayNumber = await tx.participation.count({ where: { year } });
+      const removedDayNumbers = await deleteLeftoverDays(tx, year, lastDayNumber, day?.id ?? null);
       const daysOutsideCalendar = await tx.day.findMany({
         orderBy: { dayNumber: "asc" },
         select: {
@@ -527,7 +584,13 @@ export async function unenrolParticipant(
           ? [{ dayNumber: dayOutside.dayNumber, name: toParticipantName(dayOutside.participation) }]
           : [],
       );
-      return { holdersOutsideCalendar, lastDayNumber, participation: { ...participation, tea }, storyImagePublicIds };
+      return {
+        holdersOutsideCalendar,
+        lastDayNumber,
+        participation: { ...participation, tea },
+        removedDayNumbers,
+        storyImagePublicIds,
+      };
     });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
