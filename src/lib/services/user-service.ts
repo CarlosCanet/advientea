@@ -29,14 +29,6 @@ export async function createUser(data: CreateUserDTO) {
   return result.user;
 }
 
-function canAssignRole(requestedRole: Role, callerRole?: Role): boolean {
-  if (requestedRole !== Role.USER && !callerRole) return false;
-  if (requestedRole === Role.ADMIN || requestedRole === Role.EXECUTEAVE) {
-    return callerRole === Role.ADMIN;
-  }
-  return true;
-}
-
 export async function deleteUserService(id: string, callerRole?: Role) {
   if (callerRole !== Role.ADMIN) throw new Error("Only admins can delete users");
   const result = await deleteUser(id);
