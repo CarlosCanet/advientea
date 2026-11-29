@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
 import TeaInfoForm from "@/components/TeaInfoForm";
+import TeaLockedBanner from "@/components/ui/TeaLockedBanner";
 import { canEditTea } from "@/lib/advientea-rules";
 import { getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
 
@@ -39,34 +39,24 @@ export default async function MyTeaPage() {
     isDayPlayed: participation.tea !== null && (await isParticipationDayPlayed(participation.id)),
     isOwn: true,
   });
+  const heading = `Tu té · ${participation.edition.name}`;
+  const subheading = participation.day
+    ? `Día ${participation.day.dayNumber}`
+    : "Aún no tienes día: el té se queda contigo cuando te lo den.";
   if (!mayEdit) {
     return (
-      <MyTeaNotice>
-        <p className="font-[Griffy] text-2xl">
-          Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
-          <span className="italic">Té</span>.
-        </p>
-        {participation.day && (
-          <Link className="btn btn-ghost text-neutral-content mt-2" href={`/teaDay/${participation.day.id}`}>
-            Ver tu día
-          </Link>
-        )}
-      </MyTeaNotice>
+      <div className="flex flex-col">
+        <TeaLockedBanner dayId={participation.day?.id} />
+        <div className="flex justify-center">
+          <TeaInfoForm heading={heading} readOnly subheading={subheading} tea={participation.tea} />
+        </div>
+      </div>
     );
   }
 
   return (
     <div className="flex justify-center">
-      <TeaInfoForm
-        action={saveMyTeaAction}
-        heading={`Tu té · ${participation.edition.name}`}
-        subheading={
-          participation.day
-            ? `Día ${participation.day.dayNumber}`
-            : "Aún no tienes día: el té se queda contigo cuando te lo den."
-        }
-        tea={participation.tea}
-      />
+      <TeaInfoForm action={saveMyTeaAction} heading={heading} subheading={subheading} tea={participation.tea} />
     </div>
   );
 }

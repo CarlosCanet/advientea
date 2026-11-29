@@ -9,10 +9,12 @@ import TeaImageForm from "./TeaImageForm";
 
 interface TeaListImageFormProps {
   images: Array<ImageStoryForm>;
+  /** Shows the images as they are, with no picker and no controls to reorder or remove them. */
+  readOnly?: boolean;
   setImages: Dispatch<SetStateAction<Array<ImageStoryForm>>>;
 }
 
-function TeaListImageForm({ images, setImages }: TeaListImageFormProps) {
+function TeaListImageForm({ images, readOnly = false, setImages }: TeaListImageFormProps) {
   const [imageErrorMsg, setImageErrorMsg] = useState<string>("");
 
   const onAddFile = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,15 +86,20 @@ function TeaListImageForm({ images, setImages }: TeaListImageFormProps) {
               key={img.id}
               onChangeOrder={handleReorderImage}
               onDelete={handleDeleteImage}
+              readOnly={readOnly}
               totalImages={images.length}
             />
           ))}
-        <input
-          aria-label="Seleccionar imagen"
-          className="file-input file-input-primary place-self-center file-input-sm"
-          onChange={onAddFile}
-          type="file"
-        />
+        {readOnly ? (
+          images.length === 0 && <p className="text-sm">Sin imágenes.</p>
+        ) : (
+          <input
+            aria-label="Seleccionar imagen"
+            className="file-input file-input-primary place-self-center file-input-sm"
+            onChange={onAddFile}
+            type="file"
+          />
+        )}
 
         {imageErrorMsg && <p className="text-xs text-error font-bold mt-1">{imageErrorMsg}</p>}
       </fieldset>

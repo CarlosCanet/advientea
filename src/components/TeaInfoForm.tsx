@@ -19,17 +19,28 @@ import TeaListImageForm from "./ui/TeaListImageForm";
 
 type TeaWithStoryImages = Prisma.TeaGetPayload<{ include: { story: { include: { images: true } } } }>;
 
-interface TeaInfoFormProps {
-  action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
+interface TeaInfoContentProps {
   /** A line above the day, such as the guest's greeting. */
   greeting?: string;
   heading: string;
   subheading?: string;
   /** The tea as saved, to prefill the form; none when the participant has not uploaded it yet. */
   tea?: null | TeaWithStoryImages;
+}
+
+interface EditableTeaInfoFormProps extends TeaInfoContentProps {
+  action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
+  readOnly?: false;
   /** Only for editTeaInfoAction, which saves the tea named by it. */
   teaId?: string;
 }
+
+/** The saved tea shown with every field locked and no way to submit, for a participant whose day is played. */
+interface ReadOnlyTeaInfoFormProps extends TeaInfoContentProps {
+  readOnly: true;
+}
+
+type TeaInfoFormProps = EditableTeaInfoFormProps | ReadOnlyTeaInfoFormProps;
 
 function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStoryForm> {
   if (!tea?.story) {
@@ -38,10 +49,29 @@ function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStor
   return tea.story.images.map((img, i) => ({ id: img.id, isNew: false, order: i, publicId: img.publicId }));
 }
 
-interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action"> {
-  action: (formData: FormData) => void;
-  isPending: boolean;
-  state: TeaInfoActionResponse;
+interface TeaInfoFormFieldsProps extends TeaInfoContentProps {
+  /** How the fields are saved; none when the tea is read-only, so nothing is bound to an action. */
+  save?: {
+    action: (formData: FormData) => void;
+    isPending: boolean;
+    state: TeaInfoActionResponse;
+    teaId?: string;
+  };
+}
+
+/** A participation's tea, editable or, once it can no longer change, read-only and bound to no action. */
+function TeaInfoForm(props: TeaInfoFormProps) {
+  if (props.readOnly) {
+    return (
+      <TeaInfoFormFields
+        greeting={props.greeting}
+        heading={props.heading}
+        subheading={props.subheading}
+        tea={props.tea}
+      />
+    );
+  }
+  return <EditableTeaInfoForm {...props} />;
 }
 
 /**
@@ -50,7 +80,14 @@ interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action"> {
  * starts over from the rows the save left behind), and the response that brings the new tea also brings the
  * result to toast.
  */
-function TeaInfoForm({ action: saveAction, ...props }: TeaInfoFormProps) {
+function EditableTeaInfoForm({
+  action: saveAction,
+  greeting,
+  heading,
+  subheading,
+  tea,
+  teaId,
+}: EditableTeaInfoFormProps) {
   const [state, action, isPending] = useActionState(saveAction, initialTeaInfoActionResponse);
   useEffect(() => {
     if (state.message) {
@@ -59,25 +96,38 @@ function TeaInfoForm({ action: saveAction, ...props }: TeaInfoFormProps) {
   }, [state]);
   return (
     <TeaInfoFormFields
-      action={action}
-      isPending={isPending}
-      key={props.tea?.updatedAt.toISOString() ?? "new"}
-      state={state}
-      {...props}
+      greeting={greeting}
+      heading={heading}
+      key={tea?.updatedAt.toISOString() ?? "new"}
+      save={{ action, isPending, state, teaId }}
+      subheading={subheading}
+      tea={tea}
     />
   );
 }
 
-function TeaInfoFormFields({
-  action,
-  greeting,
-  heading,
-  isPending,
-  state,
-  subheading,
-  tea,
-  teaId,
-}: TeaInfoFormFieldsProps) {
+interface TeaCardBodyProps {
+  action?: (formData: FormData) => void;
+  children: React.ReactNode;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}
+
+/** The card's body: a form bound to the save, or a plain block when there is no save to bind it to. */
+function TeaCardBody({ action, children, onSubmit }: TeaCardBodyProps) {
+  if (!action) {
+    return <div className="card-body">{children}</div>;
+  }
+  return (
+    <Form action={action} className="card-body" onSubmit={onSubmit}>
+      {children}
+    </Form>
+  );
+}
+
+function TeaInfoFormFields({ greeting, heading, save, subheading, tea }: TeaInfoFormFieldsProps) {
+  const readOnly = !save;
+  // Read-only, an empty field must not invite filling it in, but the hint still names it for screen readers.
+  const toFieldHint = (text: string) => (readOnly ? { "aria-label": text } : { placeholder: text });
   const [images, setImages] = useState<Array<ImageStoryForm>>(() => initImages(tea));
   const [imageSizeError, setImageSizeError] = useState<string>("");
   const router = useRouter();
@@ -91,9 +141,9 @@ function TeaInfoFormFields({
       });
     };
   }, [images]);
-  const errors = state.errors?.properties ?? undefined;
-  const imagesError = imageSizeError || state.errors?.properties?.images?.errors.join(" ");
-  const defaults = toTeaFormDefaults(state.inputs, tea);
+  const errors = save?.state.errors?.properties ?? undefined;
+  const imagesError = imageSizeError || save?.state.errors?.properties?.images?.errors.join(" ");
+  const defaults = toTeaFormDefaults(save?.state.inputs, tea);
 
   // The size check runs on the submit event, not in the action: React resets a form once its function action
   // starts, so an action that refused the images would wipe everything typed. Cancelling the event keeps the action
@@ -117,15 +167,15 @@ function TeaInfoFormFields({
         formData.append("kept_images_order", img.order.toString());
       }
     });
-    if (teaId) {
-      formData.append("tea_id", teaId);
+    if (save?.teaId) {
+      formData.append("tea_id", save.teaId);
     }
-    action(formData);
+    save?.action(formData);
   };
 
   return (
     <div className="card w-full mx-10 bg-base-100 shadow-xl mt-10 mb-10 before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:bg-no-repeat before:opacity-10 before:pointer-events-none">
-      <Form action={onSubmit} className="card-body" onSubmit={onSubmitEvent}>
+      <TeaCardBody action={save ? onSubmit : undefined} onSubmit={onSubmitEvent}>
         <h2 className="card-title">{heading}</h2>
         {greeting && <p>{greeting}</p>}
         {subheading && <p className="text-sm">{subheading}</p>}
@@ -138,7 +188,8 @@ function TeaInfoFormFields({
               className="grow"
               defaultValue={defaults.teaName}
               name="teaName"
-              placeholder="Nombre del té"
+              readOnly={readOnly}
+              {...toFieldHint("Nombre del té")}
               required
               type="text"
             />
@@ -155,7 +206,8 @@ function TeaInfoFormFields({
                 max={150}
                 min={30}
                 name="temperature"
-                placeholder="Temperatura"
+                readOnly={readOnly}
+                {...toFieldHint("Temperatura")}
                 required
                 type="number"
               />
@@ -171,7 +223,8 @@ function TeaInfoFormFields({
                 max={30}
                 min={1}
                 name="infusionTime"
-                placeholder="Tiempo de infusión"
+                readOnly={readOnly}
+                {...toFieldHint("Tiempo de infusión")}
                 required
                 type="number"
               />
@@ -183,14 +236,26 @@ function TeaInfoFormFields({
           <div className="flex gap-2 my-2 py-2">
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Tiene teína?
-              <input className="checkbox" defaultChecked={defaults.hasTheine} name="hasTheine" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.hasTheine}
+                disabled={readOnly}
+                name="hasTheine"
+                type="checkbox"
+              />
             </label>
             {errors?.hasTheine && (
               <p className="text-xs text-error font-bold -mt-2 mb-2">{errors.hasTheine.errors.join(", ")}</p>
             )}
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Con leche?
-              <input className="checkbox" defaultChecked={defaults.addMilk} name="addMilk" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.addMilk}
+                disabled={readOnly}
+                name="addMilk"
+                type="checkbox"
+              />
             </label>
             {errors?.addMilk && (
               <p className="text-xs text-error font-bold -mt-2 mb-2">{errors.addMilk.errors.join(", ")}</p>
@@ -199,7 +264,13 @@ function TeaInfoFormFields({
           <div className="flex gap-2 my-2">
             <label className="label flex justify-center items-center mx-2 w-full">
               ¿Reinfusiona?
-              <input className="checkbox" defaultChecked={defaults.canReinfuse} name="canReinfuse" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.canReinfuse}
+                disabled={readOnly}
+                name="canReinfuse"
+                type="checkbox"
+              />
             </label>
             <label className="input input-bordered flex items-center gap-2 w-full">
               <FaRepeat />
@@ -208,7 +279,8 @@ function TeaInfoFormFields({
                 defaultValue={defaults.reinfuseNumber}
                 min={0}
                 name="reinfuseNumber"
-                placeholder="¿Cuántas veces?"
+                readOnly={readOnly}
+                {...toFieldHint("¿Cuántas veces?")}
                 type="number"
               />
             </label>
@@ -228,7 +300,8 @@ function TeaInfoFormFields({
               className="grow"
               defaultValue={defaults.moreIndications}
               name="moreIndications"
-              placeholder="Más indicaciones"
+              readOnly={readOnly}
+              {...toFieldHint("Más indicaciones")}
               type="text"
             />
           </label>
@@ -241,7 +314,8 @@ function TeaInfoFormFields({
               className="grow"
               defaultValue={defaults.storeName}
               name="storeName"
-              placeholder="Nombre de la tienda"
+              readOnly={readOnly}
+              {...toFieldHint("Nombre de la tienda")}
               type="text"
             />
           </label>
@@ -254,7 +328,8 @@ function TeaInfoFormFields({
               className="grow"
               defaultValue={defaults.urlStore}
               name="urlStore"
-              placeholder="Web de la tienda"
+              readOnly={readOnly}
+              {...toFieldHint("Web de la tienda")}
               type="text"
             />
           </label>
@@ -265,10 +340,12 @@ function TeaInfoFormFields({
 
         <div className="divider divider-neutral">Ambientación</div>
 
-        <label className="label justify-center text-center">
-          No tienes que rellenar toda la ambientación, <br />
-          sólo lo que te interese o hayas podido
-        </label>
+        {!readOnly && (
+          <label className="label justify-center text-center">
+            No tienes que rellenar toda la ambientación, <br />
+            sólo lo que te interese o hayas podido
+          </label>
+        )}
         <fieldset className="fieldset">
           <legend className="fieldset-legend">
             <SiUndertale /> Historia
@@ -278,21 +355,24 @@ function TeaInfoFormFields({
             className="textarea w-full"
             defaultValue={defaults.storyPart1}
             name="storyPart1"
-            placeholder="Historia: parte 1"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 1")}
           />
           <label className="label">Parte 2 (13:00 h)</label>
           <textarea
             className="textarea w-full"
             defaultValue={defaults.storyPart2}
             name="storyPart2"
-            placeholder="Historia: parte 2"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 2")}
           />
           <label className="label">Parte 3 (18:00 h)</label>
           <textarea
             className="textarea w-full"
             defaultValue={defaults.storyPart3}
             name="storyPart3"
-            placeholder="Historia: parte 3"
+            readOnly={readOnly}
+            {...toFieldHint("Historia: parte 3")}
           />
         </fieldset>
         <fieldset className="fieldset">
@@ -305,13 +385,20 @@ function TeaInfoFormFields({
                 className="grow"
                 defaultValue={defaults.youtubeURL}
                 name="youtubeURL"
-                placeholder="Enlace de youtube a video o música"
+                readOnly={readOnly}
+                {...toFieldHint("Enlace de youtube a video o música")}
                 type="text"
               />
             </label>
             <label className="label flex justify-center items-center">
               ¿Sólo música?
-              <input className="checkbox" defaultChecked={defaults.onlyMusic} name="onlyMusic" type="checkbox" />
+              <input
+                className="checkbox"
+                defaultChecked={defaults.onlyMusic}
+                disabled={readOnly}
+                name="onlyMusic"
+                type="checkbox"
+              />
             </label>
           </div>
           {errors?.youtubeURL && (
@@ -321,22 +408,24 @@ function TeaInfoFormFields({
             <p className="text-xs text-error font-bold mt-2 mb-2">{errors.onlyMusic.errors.join(", ")}</p>
           )}
         </fieldset>
-        <TeaListImageForm images={images} setImages={setImages} />
+        <TeaListImageForm images={images} readOnly={readOnly} setImages={setImages} />
         {imagesError && (
           <p className="text-xs text-error font-bold self-center -mt-2 mb-2" role="alert">
             {imagesError}
           </p>
         )}
 
-        <div className="card-actions justify-center mt-4 gap-2">
-          <button className="btn btn-error" onClick={() => router.back()} type="button">
-            Cancelar
-          </button>
-          <button className="btn btn-primary" disabled={isPending} type="submit">
-            {isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
-          </button>
-        </div>
-      </Form>
+        {save && (
+          <div className="card-actions justify-center mt-4 gap-2">
+            <button className="btn btn-error" onClick={() => router.back()} type="button">
+              Cancelar
+            </button>
+            <button className="btn btn-primary" disabled={save.isPending} type="submit">
+              {save.isPending ? <span className="loading loading-spinner"></span> : tea ? "EdiTélo" : "Añadirlo"}
+            </button>
+          </div>
+        )}
+      </TeaCardBody>
     </div>
   );
 }
