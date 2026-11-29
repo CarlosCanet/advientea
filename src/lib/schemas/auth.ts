@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { toNormalizedPassword } from "@/lib/password";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_MEGABYTES } from "@/lib/tea-image-limits";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
 // Any password field: the value is normalised before the checks, so they judge what will be hashed.
@@ -20,13 +21,6 @@ const passwordSchema = passwordInputSchema
   });
 
 const commonSchema = z.object({
-  image: z
-    .file()
-    .max(2 * 1024 * 1024, {
-      error: "Tamaño de imagen demasiado grande (max 2 MB).",
-    })
-    .mime(ALLOWED_IMAGE_TYPES, { error: "Formato de archivo no permitido." })
-    .optional(),
   username: z.string().trim().min(2, { error: "Introduce un nombre de al menos 2 caracteres." }),
 });
 
@@ -57,6 +51,13 @@ export const signupFormSchema = commonSchema
 export const updateProfileFormSchema = commonSchema
   .extend({
     currentPassword: passwordInputSchema.optional(),
+    image: z
+      .file()
+      .max(MAX_IMAGE_BYTES, {
+        error: `Tamaño de imagen demasiado grande (max ${MAX_IMAGE_MEGABYTES} MB).`,
+      })
+      .mime(ALLOWED_IMAGE_TYPES, { error: "Formato de archivo no permitido." })
+      .optional(),
     newPassword: profileNewPasswordSchema,
     newPasswordConfirmation: profileNewPasswordConfirmationSchema,
   })

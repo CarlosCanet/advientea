@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Role } from "@/generated/prisma/enums";
-import { getAllUsers } from "@/lib/dal";
+import { getAllUsers, isUsernameTaken, markEmailVerified } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 
 // The seed creates five users, in this order: CarlosC (admin), Deinos (manager), mikoalilla, Ñita and Sony.
@@ -75,6 +75,64 @@ describe("dal User", () => {
       expect(usernames.slice(0, 4)).toEqual(["Alba", "CarlosC", "Deinos", "Elena"]);
       // The accented and lower-case names sort differently from one collation to another: the database decides.
       expect(usernames).toEqual(ordered.map((user) => user.username));
+    });
+  });
+
+  describe("markEmailVerified", () => {
+    it("marks that user's email as verified and leaves every other user as they were", async () => {
+      const target = await prisma.user.create({ data: { email: "alba@example.com", username: "Alba" } });
+      const other = await prisma.user.create({ data: { email: "elena@example.com", username: "Elena" } });
+      const before = await prisma.user.findMany({ orderBy: { id: "asc" }, where: { id: { not: target.id } } });
+      expect(target.emailVerified).toBe(false);
+
+      await expect(markEmailVerified(target.id)).resolves.toBeUndefined();
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(after).toMatchObject({ email: target.email, emailVerified: true, role: target.role, username: "Alba" });
+      expect(await prisma.user.findMany({ orderBy: { id: "asc" }, where: { id: { not: target.id } } })).toEqual(before);
+      expect(before.find((user) => user.id === other.id)?.emailVerified).toBe(false);
+    });
+
+    it("keeps a verified user verified", async () => {
+      const target = await prisma.user.create({
+        data: { email: "alba@example.com", emailVerified: true, username: "Alba" },
+      });
+
+      await markEmailVerified(target.id);
+
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).emailVerified).toBe(true);
+    });
+  });
+
+  describe("isUsernameTaken", () => {
+    it("answers true for a seeded username and for one created now", async () => {
+      await prisma.user.create({ data: { email: "alba@example.com", username: "Alba" } });
+
+      await expect(isUsernameTaken("Deinos")).resolves.toBe(true);
+      await expect(isUsernameTaken("Alba")).resolves.toBe(true);
+    });
+
+    it("answers false for a username nobody has", async () => {
+      await expect(isUsernameTaken("NadieSeLlamaAsi")).resolves.toBe(false);
+    });
+
+    it("compares like the unique index: exactly and case-sensitively", async () => {
+      await prisma.user.create({ data: { email: "alba@example.com", username: "Alba" } });
+
+      await expect(isUsernameTaken("alba")).resolves.toBe(false);
+      await expect(isUsernameTaken("ALBA")).resolves.toBe(false);
+      await expect(isUsernameTaken("Alb")).resolves.toBe(false);
+      await expect(isUsernameTaken("Alba ")).resolves.toBe(false);
+      // The index accepts what isUsernameTaken calls free.
+      await expect(
+        prisma.user.create({ data: { email: "otra@example.com", username: "alba" } }),
+      ).resolves.toMatchObject({
+        username: "alba",
+      });
+    });
+
+    it("does not take an email for a username", async () => {
+      await expect(isUsernameTaken("gerente@example.com")).resolves.toBe(false);
     });
   });
 });

@@ -9,15 +9,17 @@ import { IoKeySharp } from "react-icons/io5";
 import { MdEmail } from "react-icons/md";
 
 import { signin } from "@/app/actions/authActions";
+import { SignInNotice } from "@/lib/sign-in-notice";
 import { initialSignInActionResponse } from "@/lib/types";
 
 interface SignInFormProps {
-  /** Shown above the form, such as the confirmation after a password reset. */
-  notice?: string;
+  /** Shown above the form, such as the confirmation after a password reset or an expired verification link. */
+  notice?: SignInNotice;
 }
 
 export default function SignInForm({ notice }: SignInFormProps) {
   const [state, action, isPending] = useActionState(signin, initialSignInActionResponse);
+  // Kept in state: React resets the form after the action, and a failed sign-in should not make the user retype it.
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
@@ -26,14 +28,25 @@ export default function SignInForm({ notice }: SignInFormProps) {
       <Form action={action} className="card-body">
         <h2 className="card-title">Login</h2>
         {notice && (
-          <p className="alert alert-success" role="status">
-            {notice}
+          <p
+            className={notice.tone === "error" ? "alert alert-error" : "alert alert-success"}
+            role={notice.tone === "error" ? "alert" : "status"}
+          >
+            {notice.text}
           </p>
         )}
         <div className="items-center mt-2">
           <label className="input input-bordered flex items-center gap-2 mb-2 w-full">
             <MdEmail />
-            <input autoComplete="username" className="grow" name="email" placeholder="Email" required type="email" />
+            <input
+              autoComplete="username"
+              className="grow"
+              defaultValue={state?.inputs?.email ?? ""}
+              name="email"
+              placeholder="Email"
+              required
+              type="email"
+            />
           </label>
           {state?.errors?.email && (
             <p className="text-xs text-error font-bold -mt-2 mb-2">{state.errors.email.join(", ")}</p>

@@ -35,6 +35,8 @@ describe("isPublicPath", () => {
     "/timer",
     "/invitado",
     "/invitado/some-token",
+    "/check-email",
+    "/check-email/anything",
     "/api/health",
     "/api/health/db",
   ])("lets anyone see %s", (pathname) => {
@@ -51,6 +53,8 @@ describe("isPublicPath", () => {
     "/add-tea-info",
     "/invitadoX",
     "/teaDayfoo",
+    "/check-emails",
+    "/check-emailx",
     "/api/healthx",
   ])("asks for a session on %s", (pathname) => {
     expect(isPublicPath(pathname)).toBe(false);
@@ -67,6 +71,13 @@ describe("proxy", () => {
     vi.mocked(getSessionCookie).mockReturnValue(null);
 
     expectPassedThrough(await proxy(request("/invitado", "POST")));
+  });
+
+  it("lets a visitor without a session cookie reach /check-email and post its resend action", async () => {
+    vi.mocked(getSessionCookie).mockReturnValue(null);
+
+    expectPassedThrough(await proxy(request("/check-email")));
+    expectPassedThrough(await proxy(request("/check-email", "POST")));
   });
 
   it("sends a visitor without a session cookie on a protected path to sign in", async () => {
@@ -94,7 +105,7 @@ describe("the proxy matcher", () => {
   const runsOn = (url: string) => unstable_doesMiddlewareMatch({ config, url });
 
   it("runs on pages and on server action posts to them", () => {
-    for (const url of ["/", "/my-tea", "/invitado", "/editions/2026", "/api/healthx"]) {
+    for (const url of ["/", "/my-tea", "/invitado", "/check-email", "/editions/2026", "/api/healthx"]) {
       expect(runsOn(url), url).toBe(true);
     }
   });

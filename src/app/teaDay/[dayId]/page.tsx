@@ -4,13 +4,16 @@ import { BsCupHotFill } from "react-icons/bs";
 import { FaStore } from "react-icons/fa";
 import { MdComputer } from "react-icons/md";
 
+import RevealRefresh from "@/components/RevealRefresh";
 import StoryTeaComponent from "@/components/StoryTeaComponent";
 import TeaGuessCard from "@/components/TeaGuessCard";
 import Timer from "@/components/Timer";
 import AuthorName from "@/components/ui/AuthorName";
 import TeaInfusionInfo from "@/components/ui/TeaInfusionInfo";
 import WaitForDayToCome from "@/components/ui/WaitForDayToCome";
-import { getAdvienteaDayState } from "@/lib/advientea-rules";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
 import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
@@ -20,6 +23,7 @@ interface TeaDayPageProps {
 }
 
 export default async function TeaDayPage({ params, searchParams }: TeaDayPageProps) {
+  const now = getNow();
   const { dayId } = await params;
   const day = await getDayById(dayId);
   if (!day) {
@@ -30,19 +34,30 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   const session = await getSession();
   const viewer = toViewer(session);
   const isInsider = await isEditionInsider(viewer, day.year);
+  const editionInfo = await getEditionInfo(day.year);
   const advienteaDayState = getAdvienteaDayState(
     day.dayNumber,
-    await getEditionInfo(day.year),
+    editionInfo,
     toViewerRole(viewer, isInsider),
     simulated,
+    now,
+  );
+  const revealRefresh = editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
+    <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
   );
   if (!advienteaDayState.isReleased) {
-    return <WaitForDayToCome dayNumber={day.dayNumber} />;
+    return (
+      <>
+        {revealRefresh}
+        <WaitForDayToCome dayNumber={day.dayNumber} />
+      </>
+    );
   }
   const userName = tea && advienteaDayState.isPersonNameReleased ? await getUsernameAssignedToTea(tea.id) : "";
 
   return (
     <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
+      {revealRefresh}
       {/* Day + Tea name */}
       <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
         <div className="card-body items-center">
