@@ -32,10 +32,15 @@ export default function ProfileForm({ email, imageId, username }: ProfileFormPro
   const router = useRouter();
 
   // The form reset empties the file input and it cannot be refilled, so a failed answer drops the preview of an
-  // image that would not be sent again.
+  // image that would not be sent again. A saved profile drops the passwords: the next save would send the old one.
   if (state !== answeredState) {
     setAnsweredState(state);
-    if (!state.success) {
+    if (state.success) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setNewPasswordConfirmation("");
+      setIsChangingPassword(false);
+    } else {
       setImagePreviewURL("");
       setImageErrorMsg("");
     }

@@ -236,8 +236,10 @@ export async function resendVerificationEmailAction(
     };
   }
 
+  let limitConsumed = false;
   try {
     await assertWithinRateLimit("verificationResend", { email: pending.email, ip: await getClientIP() });
+    limitConsumed = true;
     // Without the cookie header better-auth always takes its signed-out branch: the same answer and the same
     // 500 ms floor whether the account exists or is already verified, and it emails only an unverified account.
     const requestHeaders = new Headers(await headers());
@@ -253,10 +255,15 @@ export async function resendVerificationEmailAction(
       return { cooldownSeconds: 0, message: error.message, resendsLeft: 0, success: false };
     }
     console.error("[resendVerificationEmailAction] unexpected error", error);
+    // Once the limit has let the attempt through it has counted it, even though no email went out.
+    const resendsLeftAfterFailure =
+      limitConsumed && serverLeft !== undefined
+        ? Math.max(0, Math.min(toResendsLeft(pending), serverLeft - 1))
+        : resendsLeft;
     return {
       cooldownSeconds: toResendCooldownSeconds(pending, now),
       message: RESEND_FAILED_MESSAGE,
-      resendsLeft,
+      resendsLeft: resendsLeftAfterFailure,
       success: false,
     };
   }

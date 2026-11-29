@@ -1785,16 +1785,82 @@ describe("resendVerificationEmailAction", () => {
       });
     });
 
-    describe("6. when better-auth fails", () => {
+    // Once the rate limit has passed, this attempt is already counted on the server, so one fewer is left there.
+    const AFTER_THE_LIMIT_PASSED = [
+      [0, 1, 0],
+      [0, 2, 1],
+      [0, 3, 2],
+      [0, 5, 3],
+      [1, 5, 2],
+      [2, 3, 1],
+      [2, 2, 1],
+      [1, 2, 1],
+      [0, Number.POSITIVE_INFINITY, 3],
+    ] satisfies Array<[number, number, number]>;
+
+    describe("6. when better-auth fails, after the rate limit counted the attempt", () => {
       beforeEach(() => {
         vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("Resend is down"));
+      });
+
+      it.each<[number, number, number]>(AFTER_THE_LIMIT_PASSED)(
+        "with %s resends used and %s allowed by the server before it, answers %s left",
+        async (resends, left, resendsLeft) => {
+          usePending(pendingOf({ resends }));
+          serverAllows(left);
+
+          expect(await resend()).toStrictEqual({
+            cooldownSeconds: 0,
+            message: RESEND_FAILED,
+            resendsLeft,
+            success: false,
+          });
+        },
+      );
+
+      it("still leaves the cookie as it was", async () => {
+        serverAllows(2);
+
+        await resend();
+
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("6. when the cookie cannot be rewritten, after the rate limit counted the attempt", () => {
+      beforeEach(() => {
+        vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable"));
+      });
+
+      it.each<[number, number, number]>(AFTER_THE_LIMIT_PASSED)(
+        "with %s resends used and %s allowed by the server before it, answers %s left",
+        async (resends, left, resendsLeft) => {
+          usePending(pendingOf({ resends }));
+          serverAllows(left);
+
+          expect(await resend()).toStrictEqual({
+            cooldownSeconds: 0,
+            message: RESEND_FAILED,
+            resendsLeft,
+            success: false,
+          });
+        },
+      );
+    });
+
+    describe("6. when the rate limiter fails unexpectedly, so nothing is known to be counted", () => {
+      beforeEach(() => {
+        vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server"));
       });
 
       it.each<[number, number, number]>([
         [0, 1, 1],
         [0, 2, 2],
+        [0, 5, 3],
         [1, 5, 2],
         [2, 3, 1],
+        [1, 1, 1],
+        [0, Number.POSITIVE_INFINITY, 3],
       ])("with %s resends used and %s allowed by the server, answers %s left", async (resends, left, resendsLeft) => {
         usePending(pendingOf({ resends }));
         serverAllows(left);
@@ -1805,30 +1871,6 @@ describe("resendVerificationEmailAction", () => {
           resendsLeft,
           success: false,
         });
-      });
-    });
-
-    it("6. caps the failure answer of an unexpected rate-limiter error too", async () => {
-      vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server"));
-      serverAllows(1);
-
-      expect(await resend()).toStrictEqual({
-        cooldownSeconds: 0,
-        message: RESEND_FAILED,
-        resendsLeft: 1,
-        success: false,
-      });
-    });
-
-    it("6. caps the failure answer when the cookie cannot be rewritten", async () => {
-      vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable"));
-      serverAllows(2);
-
-      expect(await resend()).toStrictEqual({
-        cooldownSeconds: 0,
-        message: RESEND_FAILED,
-        resendsLeft: 2,
-        success: false,
       });
     });
 
@@ -1922,8 +1964,21 @@ describe("resendVerificationEmailAction", () => {
         expect(error.mock.calls).toStrictEqual([[LOOKUP_FAILED, failure]]);
       });
 
-      it("6. answers the cookie's own count when better-auth fails", async () => {
-        vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("Resend is down"));
+      it.each<[string, () => void]>([
+        [
+          "better-auth fails",
+          () => vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("Resend is down")),
+        ],
+        [
+          "the cookie cannot be rewritten",
+          () => vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable")),
+        ],
+        [
+          "the rate limiter fails unexpectedly",
+          () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server")),
+        ],
+      ])("6. answers the cookie's own count, with nothing taken off, when %s", async (_label, arrange) => {
+        arrange();
         usePending(pendingOf({ resends: 1 }));
 
         expect(await resend()).toStrictEqual({
