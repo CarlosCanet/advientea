@@ -1,0 +1,160 @@
+// @vitest-environment node
+import { cookies, headers } from "next/headers";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { auth } from "@/lib/auth";
+import { getSession } from "@/lib/dal/dal-auth";
+
+const { cachedFunctions } = vi.hoisted(() => ({
+  // Every function handed to React's cache(), as the wrapper the module exports.
+  cachedFunctions: new Set<unknown>(),
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const original = await importOriginal<typeof import("react")>();
+  const cache = <T extends (...args: never[]) => unknown>(fn: T): T => {
+    const wrapped = ((...args: Parameters<T>) => fn(...args)) as T;
+    cachedFunctions.add(wrapped);
+    return wrapped;
+  };
+  return { ...original, cache, default: { ...original, cache } };
+});
+vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
+
+const OLD_COOKIE = "better-auth.session_token=old-token.old-signature";
+const NEW_TOKEN = "new-token.new-signature";
+const REQUEST_HEADERS: Record<string, string> = {
+  accept: "text/html",
+  cookie: OLD_COOKIE,
+  host: "adviente.example",
+  "user-agent": "Vitest",
+  "x-forwarded-for": "203.0.113.7",
+};
+
+type CookieJar = Awaited<ReturnType<typeof cookies>>;
+
+function toCookieJar(entries: [name: string, value: string][]): CookieJar {
+  return {
+    get: (name: string) => {
+      const entry = entries.find(([key]) => key === name);
+      return entry ? { name: entry[0], value: entry[1] } : undefined;
+    },
+    getAll: () => entries.map(([name, value]) => ({ name, value })),
+    has: (name: string) => entries.some(([key]) => key === name),
+    size: entries.length,
+    toString: () => entries.map(([name, value]) => `${name}=${value}`).join("; "),
+  } as unknown as CookieJar;
+}
+
+function toSentHeaders(): Headers {
+  expect(auth.api.getSession).toHaveBeenCalledOnce();
+  const argument = vi.mocked(auth.api.getSession).mock.calls[0][0] as unknown as { headers: HeadersInit };
+  return new Headers(argument.headers);
+}
+
+function toEntries(source: Headers): [string, string][] {
+  return [...source.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+describe("getSession", () => {
+  let requestHeaders: Headers;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requestHeaders = new Headers(REQUEST_HEADERS);
+    vi.mocked(headers).mockResolvedValue(requestHeaders as Awaited<ReturnType<typeof headers>>);
+    vi.mocked(cookies).mockResolvedValue(
+      toCookieJar([
+        ["better-auth.session_token", NEW_TOKEN],
+        ["theme", "dark"],
+      ]),
+    );
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+  });
+
+  it("is wrapped in React's cache", () => {
+    expect(cachedFunctions.has(getSession)).toBe(true);
+  });
+
+  it("sends the cookie header from the current cookie jar, not the request's", async () => {
+    await getSession();
+
+    const sent = toSentHeaders();
+    expect(sent.get("cookie")).toBe(`better-auth.session_token=${NEW_TOKEN}; theme=dark`);
+    expect(sent.get("cookie")).not.toContain("old-token");
+  });
+
+  it("sends the jar's cookies when the request carried no cookie header", async () => {
+    requestHeaders.delete("cookie");
+
+    await getSession();
+
+    expect(toSentHeaders().get("cookie")).toBe(`better-auth.session_token=${NEW_TOKEN}; theme=dark`);
+  });
+
+  it("keeps every other request header as it was", async () => {
+    await getSession();
+
+    const sent = toSentHeaders();
+    for (const [name, value] of Object.entries(REQUEST_HEADERS)) {
+      if (name !== "cookie") {
+        expect(sent.get(name)).toBe(value);
+      }
+    }
+    const sentNames = [...sent.keys()].sort();
+    expect(sentNames).toEqual(Object.keys(REQUEST_HEADERS).sort());
+  });
+
+  it("sends no cookie header when the jar is empty, even if the request had one", async () => {
+    vi.mocked(cookies).mockResolvedValue(toCookieJar([]));
+
+    await getSession();
+
+    const sent = toSentHeaders();
+    expect(sent.has("cookie")).toBe(false);
+    expect(sent.get("user-agent")).toBe("Vitest");
+  });
+
+  it("does not modify the request headers", async () => {
+    const before = toEntries(requestHeaders);
+    const mutate = () => {
+      throw new Error("the request headers are read-only");
+    };
+    requestHeaders.set = mutate;
+    requestHeaders.append = mutate;
+    requestHeaders.delete = mutate;
+
+    await getSession();
+
+    expect(toEntries(requestHeaders)).toEqual(before);
+    expect(requestHeaders.get("cookie")).toBe(OLD_COOKIE);
+  });
+
+  it("does not modify the request headers when the jar is empty", async () => {
+    vi.mocked(cookies).mockResolvedValue(toCookieJar([]));
+    const before = toEntries(requestHeaders);
+
+    await getSession();
+
+    expect(toEntries(requestHeaders)).toEqual(before);
+  });
+
+  it("returns what better-auth returns", async () => {
+    const session = {
+      session: { id: "session-1", token: NEW_TOKEN, userId: "user-1" },
+      user: { email: "ana@example.com", id: "user-1", role: "USER" },
+    };
+    vi.mocked(auth.api.getSession).mockResolvedValue(session as never);
+
+    await expect(getSession()).resolves.toBe(session);
+  });
+
+  it("returns null when better-auth finds no session", async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+    await expect(getSession()).resolves.toBeNull();
+  });
+});
