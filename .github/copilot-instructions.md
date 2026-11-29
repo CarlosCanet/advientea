@@ -257,7 +257,7 @@ Instead of maintaining a rigid file tree, follow these architectural patterns:
 - **Routing**: `src/app/[feature-domain]/` pattern (e.g., `teaDay/`, `ranking/`, `editions/`).
 - **Auth Pages**: Flat structure `src/app/sign-in`, `src/app/sign-up`, `src/app/reset-password`, `src/app/check-email`.
 - **Server Actions**: `src/app/actions/`.
-- **API**: `src/app/api/[resource]/route.ts` for endpoints (only better-auth and the health checks).
+- **API**: `src/app/api/[resource]/route.ts` for endpoints (only better-auth and the health checks). The other route handlers are `/monitoring` (Sentry's tunnel) and `/invitado/[token]` (trades a guest's secret token for its cookie): both carry rules in AGENTS.md (proxy exclusion, token scrubbing, `Referrer-Policy`).
 - **Generated Code**: `src/generated/` (do not edit manually).
 - **Public Assets**: `/public` for static images/icons.
 
@@ -296,7 +296,7 @@ Instead of maintaining a rigid file tree, follow these architectural patterns:
 - **Tea Day Detail (`/teaDay/[dayId]`)**:
   - Progressive story reveal (storyPart1, storyPart2, storyPart3)
   - Brewing instructions and timer from 07:00, tea name and where to buy it from 20:00 (Madrid time)
-  - Guess form (tea name, type, ingredients, contributor)
+  - Guess form (tea name, type, contributor; the ingredients field is disabled for now)
   - YouTube embed (if available)
   - Multiple images from Cloudinary
 
@@ -340,7 +340,7 @@ Instead of maintaining a rigid file tree, follow these architectural patterns:
 - Levenshtein distance comparison using `fastest-levenshtein` library on cleaned strings
 - Tea name and contributor: `Math.floor((1 - Math.min(1, distance / originalLength)) * 200)`
 - Tea type: 200 if it matches, 0 otherwise
-- Ingredients: share of the tea's ingredients guessed, times 200
+- Ingredients: share of the tea's ingredients guessed, times 200 (the form does not offer ingredients for now)
 - Time bonus: 200 before 10:00 (Madrid time), falling to 0 at 20:00
 - The daily score is the sum of the guessed fields plus the time bonus
 

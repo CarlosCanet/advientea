@@ -60,14 +60,13 @@ Participants can also play **Adivina*Té*** (Guess the Tea). Registered users ea
 
 1. **What you can guess** (any combination):
    - Tea name
-   - Ingredients
    - Tea type
    - Contributor (who proposed this tea)
 
 2. **Scoring**:
    - Submit guesses anytime between midnight and the reveal time of the day (the contributor until the final reveal)
    - Points calculated immediately using string similarity algorithm, plus a bonus for guessing early
-   - Only your **last guess** for each field counts
+   - Only your **last guess** of the day counts
 
 ## 🛠️ Tech Stack & Decisions
 
