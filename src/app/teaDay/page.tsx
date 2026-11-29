@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { BsCupHot, BsCupHotFill } from "react-icons/bs";
 
+import RevealRefresh from "@/components/RevealRefresh";
 import NoActiveEdition from "@/components/ui/NoActiveEdition";
 import TeaInfusionInfo from "@/components/ui/TeaInfusionInfo";
-import { Role } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, getDaySchedule } from "@/lib/advientea-rules";
-import { getNow } from "@/lib/advientea-time";
+import { EditionStatus, Role } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, getDaySchedule, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getAllDays, getEditionInfo, getSession } from "@/lib/dal";
 import { toParticipantName } from "@/lib/utils";
 
 export default async function DaysList() {
+  const now = getNow();
   const session = await getSession();
 
   const edition = await getActiveEdition();
@@ -20,11 +22,14 @@ export default async function DaysList() {
   let days = await getAllDays(edition.year);
   const editionInfo = await getEditionInfo(edition.year);
   if (session?.user.role !== Role.ADMIN && session?.user.role !== Role.EXECUTEAVE) {
-    days = days.filter((day) => getDaySchedule(day.dayNumber, editionInfo, getNow()).isReleased);
+    days = days.filter((day) => getDaySchedule(day.dayNumber, editionInfo, now).isReleased);
   }
 
   return (
     <div className="place-self-center flex flex-col justify-center items-center mt-5 p-5 w-full max-w-xl">
+      {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
+        <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
+      )}
       <ul className="list bg-base-200 rounded-box shadow-md">
         <li className="p-4 pb-2 text-xl font-bold opacity-60 tracking-wide text-center rounded-none border-b border-b-secondary/70">
           Calendario de Advienté{" "}
@@ -32,7 +37,7 @@ export default async function DaysList() {
         {days
           .toSorted((day1, day2) => day2.dayNumber - day1.dayNumber)
           .map((day) => {
-            const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false);
+            const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false, now);
             const assigneeName = day.participation ? toParticipantName(day.participation) : null;
             const tea = day.participation?.tea ?? null;
             const teaTitle = tea?.name ?? "Falta el té";
