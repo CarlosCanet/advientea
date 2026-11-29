@@ -1,5 +1,6 @@
 "use client";
 import { cn } from "cn";
+import { ImagePlus } from "lucide-react";
 import {
   Dispatch,
   SetStateAction,
@@ -11,9 +12,10 @@ import {
   useState,
 } from "react";
 
+import HourPill from "@/components/tea-form/HourPill";
 import TeaImageForm from "@/components/tea/TeaImageForm";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import { Field, FieldError } from "@/components/ui/field";
 import {
   getNewImagesBytes,
   isImageTooLarge,
@@ -33,7 +35,7 @@ export function toImagesBudgetError(images: ReadonlyArray<ImageStoryForm>): stri
 
 /** What the form may ask of the image list. */
 export interface TeaListImageFormHandle {
-  /** Focuses the "Quitar" of the last new image, the one to drop when a save is over budget, else "Añadir imagen". */
+  /** Focuses the "Quitar" of the last new image, the one to drop when a save is over budget, else "Añadir foto". */
   focusLastNewImage: () => void;
 }
 
@@ -43,11 +45,13 @@ interface TeaListImageFormProps {
   /** The hour the images are shown, already formatted. */
   hourLabel: string;
   images: Array<ImageStoryForm>;
+  /** The id of the file input, for a link that brings it into view. */
+  inputId?: string;
   ref?: React.Ref<TeaListImageFormHandle>;
   setImages: Dispatch<SetStateAction<Array<ImageStoryForm>>>;
 }
 
-function TeaListImageForm({ error, hourLabel, images, ref, setImages }: TeaListImageFormProps) {
+function TeaListImageForm({ error, hourLabel, images, inputId: inputIdProp, ref, setImages }: TeaListImageFormProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [imageErrorMsg, setImageErrorMsg] = useState<string>("");
   const removeButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -56,7 +60,8 @@ function TeaListImageForm({ error, hourLabel, images, ref, setImages }: TeaListI
   const latestImages = useRef(images);
   const id = useId();
   const titleId = `${id}-title`;
-  const inputId = `${id}-input`;
+  const inputId = inputIdProp ?? `${id}-input`;
+  const hourId = `${id}-hour`;
   const budgetId = `${id}-budget`;
   const errorId = `${id}-error`;
 
@@ -157,12 +162,10 @@ function TeaListImageForm({ error, hourLabel, images, ref, setImages }: TeaListI
 
   return (
     <div aria-labelledby={titleId} className="flex flex-col gap-3" role="group">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-base font-semibold" id={titleId}>
-          Imágenes
-        </h3>
-        <FieldDescription>Se ven a partir de las {hourLabel}, en este orden.</FieldDescription>
-      </div>
+      <h3 className="text-base font-semibold" id={titleId}>
+        Fotos
+      </h3>
+      <HourPill id={hourId}>Se ven a partir de las {hourLabel}, en este orden</HourPill>
 
       {images.length > 0 && (
         <ol aria-label="Imágenes de la historia" className="flex flex-col gap-2">
@@ -187,24 +190,41 @@ function TeaListImageForm({ error, hourLabel, images, ref, setImages }: TeaListI
       )}
 
       <Field data-invalid={!!errorText || undefined}>
-        <FieldLabel htmlFor={inputId}>Añadir imagen</FieldLabel>
-        <Input
-          accept={ALLOWED_IMAGE_TYPES.join(",")}
-          aria-describedby={`${budgetId}${errorText ? ` ${errorId}` : ""}`}
-          aria-invalid={!!errorText || undefined}
-          className="text-sm"
-          id={inputId}
-          onChange={onAddFile}
-          ref={inputRef}
-          type="file"
-        />
+        {/* The file input stays the control, hidden inside a label drawn as a button: its focus shows on the label. */}
+        <div
+          className={cn(
+            "flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-foreground/60 bg-popover/60 px-4 py-4 text-center",
+            errorText && "border-destructive",
+          )}
+        >
+          <label
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "cursor-pointer bg-popover has-focus-visible:focus-ring",
+            )}
+          >
+            <ImagePlus data-icon="inline-start" />
+            Añadir foto
+            <input
+              accept={ALLOWED_IMAGE_TYPES.join(",")}
+              aria-describedby={`${hourId} ${budgetId}${errorText ? ` ${errorId}` : ""}`}
+              aria-invalid={!!errorText || undefined}
+              className="sr-only"
+              id={inputId}
+              onChange={onAddFile}
+              ref={inputRef}
+              type="file"
+            />
+          </label>
+          <p className="text-sm text-muted-foreground">
+            JPG, PNG, GIF o WebP; {toMegabytesLabel(MAX_IMAGE_BYTES)} MB por foto.
+          </p>
+        </div>
         <div className="flex flex-col gap-1.5" id={budgetId}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="text-muted-foreground">
-              JPG, PNG, GIF o WebP; {toMegabytesLabel(MAX_IMAGE_BYTES)} MB por imagen.
-            </span>
+            <span className="text-muted-foreground">Fotos nuevas en este guardado</span>
             <span className={cn("shrink-0 tabular-nums", isOverBudget && "font-semibold text-destructive")}>
-              <span className="sr-only">Imágenes nuevas: </span>
+              <span className="sr-only">Fotos nuevas: </span>
               {toMegabytesLabel(newBytes)} / {toMegabytesLabel(MAX_NEW_IMAGES_BYTES)} MB
             </span>
           </div>

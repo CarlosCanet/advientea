@@ -4,7 +4,6 @@ import { CldImage } from "next-cloudinary";
 import Form from "next/form";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 
 import { updateUserProfile } from "@/app/actions/authActions";
@@ -15,8 +14,9 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { showActionToast } from "@/lib/action-toast";
-import { MAX_AVATAR_BYTES, toMegabytesLabel } from "@/lib/image-budget";
+import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES, initialUpdateProfileActionResponse, UpdateProfileActionResponse } from "@/lib/types";
+import { useGoBack } from "@/lib/use-go-back";
 
 interface ProfileFormProps {
   email: string;
@@ -25,9 +25,7 @@ interface ProfileFormProps {
 }
 
 const BACK_FALLBACK_HREF = "/";
-const MAX_AVATAR_LABEL = `${toMegabytesLabel(MAX_AVATAR_BYTES)}\u00a0MB`;
-/** TypeScript's DOM library does not declare the Navigation API yet. */
-type WindowWithNavigation = Window & { navigation?: { canGoBack: boolean } };
+const MAX_AVATAR_LABEL = `${toMegabytesLabel(MAX_IMAGE_BYTES)}\u00a0MB`;
 
 const PASSWORD_FIELDS = ["currentPassword", "newPassword", "newPasswordConfirmation"] as const;
 
@@ -39,7 +37,7 @@ function toAvatarError(file: File): string {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
     return "Formato no permitido: elige una imagen JPG, PNG, GIF o WebP.";
   }
-  if (file.size > MAX_AVATAR_BYTES) {
+  if (file.size > MAX_IMAGE_BYTES) {
     return `La imagen pesa ${toMegabytesLabel(file.size)}\u00a0MB y el máximo es ${MAX_AVATAR_LABEL}.`;
   }
   return "";
@@ -130,7 +128,7 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
   const [handledState, setHandledState] = useState(state);
   const [syncedUsername, setSyncedUsername] = useState(savedUsername);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const router = useRouter();
+  const goBack = useGoBack();
   const id = useId();
   const usernameId = `${id}-username`;
   const imageInputId = `${id}-image`;
@@ -253,17 +251,6 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
     } else if (isChangingPassword && passwordMismatch) {
       event.preventDefault();
       document.getElementById(confirmationId)?.focus();
-    }
-  };
-
-  const goBack = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
-    // canGoBack counts only this app's entries, so a tab opened here from another site falls back to the href;
-    // history.length, for browsers without the Navigation API, also counts other sites.
-    const canGoBack = (window as WindowWithNavigation).navigation?.canGoBack ?? window.history.length > 1;
-    if (!opensElsewhere && canGoBack) {
-      event.preventDefault();
-      router.back();
     }
   };
 

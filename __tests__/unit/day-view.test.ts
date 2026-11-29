@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditionStatus } from "@/generated/prisma/enums";
-import { type EditionInfo } from "@/lib/advientea-rules";
+import { type EditionInfo, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import {
   getGuessCardState,
   getTodayDayNumber,
   type GuessCardInput,
   type GuessCardState,
+  type PlayedGuessSchedule,
   toDayDateLabel,
   toDayOpeningLabel,
   toNameRevealLabel,
+  toPlayedGuessText,
 } from "@/lib/day-view";
 
 function edition(status: EditionStatus, year: number, lastDayNumber: number): EditionInfo {
@@ -438,5 +440,84 @@ describe("getTodayDayNumber", () => {
     expect(
       getTodayDayNumber(edition(EditionStatus.ARCHIVED, 2026, 25), new Date("2026-12-05T12:00:00+01:00")),
     ).toBeNull();
+  });
+});
+
+describe("toPlayedGuessText", () => {
+  const BEFORE_PART1 = "A partir de las 07:00 los demás adivinarán tu té y quién lo trae.";
+  const GUESSING_TODAY = "Hoy los demás adivinan tu té y quién lo trae.";
+  const TEA_REVEALED = "Tu té ya se ha desvelado; los demás aún pueden adivinar quién lo trae.";
+  const ALL_REVEALED = "Los demás ya adivinaron tu té y quién lo trae.";
+
+  function schedule(overrides: Partial<PlayedGuessSchedule> = {}): PlayedGuessSchedule {
+    return { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true, ...overrides };
+  }
+
+  it("says guessing opens at 07:00 before part 1 is released", () => {
+    expect(toPlayedGuessText({ isPart1Released: false, isPersonNameReleased: false, isTeaReleased: false })).toBe(
+      BEFORE_PART1,
+    );
+  });
+
+  it("takes the hour from the part 1 schedule", () => {
+    expect(toHourLabel(HOURS.PART1)).toBe("07:00");
+    expect(toPlayedGuessText(schedule({ isPart1Released: false }))).toContain(`las ${toHourLabel(HOURS.PART1)} `);
+  });
+
+  it("says the others guess today once part 1 is out and the tea is not", () => {
+    expect(toPlayedGuessText({ isPart1Released: true, isPersonNameReleased: false, isTeaReleased: false })).toBe(
+      GUESSING_TODAY,
+    );
+  });
+
+  it("says the tea is revealed and the author can still be guessed once the tea is out and the name is not", () => {
+    expect(toPlayedGuessText({ isPart1Released: true, isPersonNameReleased: false, isTeaReleased: true })).toBe(
+      TEA_REVEALED,
+    );
+  });
+
+  it("says everything was guessed once everything is out", () => {
+    expect(toPlayedGuessText({ isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true })).toBe(
+      ALL_REVEALED,
+    );
+  });
+
+  it("gives the last text to a tea with no day, whose callers pass every flag true", () => {
+    expect(toPlayedGuessText(schedule())).toBe(ALL_REVEALED);
+  });
+
+  it("keeps part 1 first even when the tea or the name are already out", () => {
+    expect(toPlayedGuessText(schedule({ isPart1Released: false }))).toBe(BEFORE_PART1);
+    expect(toPlayedGuessText(schedule({ isPart1Released: false, isPersonNameReleased: false }))).toBe(BEFORE_PART1);
+    expect(toPlayedGuessText(schedule({ isPart1Released: false, isTeaReleased: false }))).toBe(BEFORE_PART1);
+  });
+
+  it("keeps the tea before the name even when the name is out and the tea is not", () => {
+    expect(toPlayedGuessText(schedule({ isTeaReleased: false }))).toBe(GUESSING_TODAY);
+  });
+
+  it("follows the order of the rules for every combination of flags", () => {
+    const expected = (input: PlayedGuessSchedule): string => {
+      if (!input.isPart1Released) {
+        return BEFORE_PART1;
+      }
+      if (!input.isTeaReleased) {
+        return GUESSING_TODAY;
+      }
+      if (!input.isPersonNameReleased) {
+        return TEA_REVEALED;
+      }
+      return ALL_REVEALED;
+    };
+
+    for (let mask = 0; mask < 8; mask++) {
+      const input: PlayedGuessSchedule = {
+        isPart1Released: (mask & 1) !== 0,
+        isPersonNameReleased: (mask & 2) !== 0,
+        isTeaReleased: (mask & 4) !== 0,
+      };
+
+      expect(toPlayedGuessText(input), JSON.stringify(input)).toBe(expected(input));
+    }
   });
 });

@@ -1,20 +1,28 @@
 "use client";
 
-import { Eye, EyeOff, KeyRound, Mail } from "lucide-react";
+import { CircleAlert, CircleCheck, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 
 import { signin } from "@/app/actions/authActions";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { SignInNotice } from "@/lib/sign-in-notice";
 import { initialSignInActionResponse } from "@/lib/types";
 
-export default function SignInForm() {
+interface SignInFormProps {
+  /** Shown above the form, such as the confirmation after a password reset or an expired verification link. */
+  notice?: SignInNotice;
+}
+
+export default function SignInForm({ notice }: SignInFormProps) {
   const [state, action, isPending] = useActionState(signin, initialSignInActionResponse);
+  // Kept in state: React resets the form after the action, and a failed sign-in should not make the user retype it.
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const id = useId();
@@ -24,7 +32,7 @@ export default function SignInForm() {
   const passwordError = state?.errors?.password?.join(", ");
 
   return (
-    <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
+    <Card className="w-full shadow-sm">
       <CardHeader>
         <CardTitle>
           <h1 className="font-display text-3xl">Entrar</h1>
@@ -33,7 +41,16 @@ export default function SignInForm() {
           Entra con tu email para descubrir el té de cada día.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-6">
+        {notice && (
+          <Alert
+            role={notice.tone === "error" ? "alert" : "status"}
+            variant={notice.tone === "error" ? "destructive" : "default"}
+          >
+            {notice.tone === "error" ? <CircleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+            <AlertTitle>{notice.text}</AlertTitle>
+          </Alert>
+        )}
         <Form action={action} className="flex flex-col gap-6">
           <FieldGroup className="gap-5">
             <Field data-invalid={!!emailError || undefined}>
@@ -43,6 +60,7 @@ export default function SignInForm() {
                   aria-describedby={emailError ? `${emailId}-error` : undefined}
                   aria-invalid={!!emailError || undefined}
                   autoComplete="username"
+                  defaultValue={state?.inputs?.email ?? ""}
                   id={emailId}
                   name="email"
                   required

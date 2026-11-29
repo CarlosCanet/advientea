@@ -1,30 +1,26 @@
-import Link from "next/link";
+import PageContainer from "@/components/PageContainer";
+import RequestPasswordResetForm from "@/components/RequestPasswordResetForm";
+import ResetPasswordForm from "@/components/ResetPasswordForm";
 
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+interface ResetPasswordPageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}
 
-function ResetPasswordPage() {
+/**
+ * Three states: without parameters, ask for the link; with ?token= (where better-auth's link redirects when the
+ * token is valid), choose the new password; with ?error=INVALID_TOKEN (an expired or used link), ask for another.
+ */
+export default async function ResetPasswordPage({ searchParams }: ResetPasswordPageProps) {
+  const { error, token } = await searchParams;
   return (
-    <div className="mx-5 flex justify-center">
-      <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
-        <CardHeader>
-          <CardTitle>
-            <h1 className="font-display text-3xl">Recuperar la contraseña</h1>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="text-base">
-          <p>
-            Todavía no se puede recuperar la contraseña desde aquí. Si no consigues entrar, avisa al Geren
-            <span className="italic">Té</span> y te ayudará.
-          </p>
-        </CardContent>
-        <CardFooter>
-          <Link className={buttonVariants({ className: "w-full", variant: "outline" })} href="/sign-in">
-            Volver a entrar
-          </Link>
-        </CardFooter>
-      </Card>
-    </div>
+    <PageContainer outerClassName="sm:pt-16" width="narrow">
+      {typeof token === "string" && token ? (
+        <ResetPasswordForm token={token} />
+      ) : (
+        <RequestPasswordResetForm
+          notice={error ? "El enlace no es válido o ha caducado. Pide uno nuevo." : undefined}
+        />
+      )}
+    </PageContainer>
   );
 }
-export default ResetPasswordPage;

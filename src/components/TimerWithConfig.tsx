@@ -42,7 +42,7 @@ export default function TimerWithConfig() {
   };
 
   return (
-    <Card className="w-full max-w-xl text-center">
+    <Card className="w-full text-center">
       <CardHeader>
         <CardTitle className="text-xl font-bold">
           <h2>

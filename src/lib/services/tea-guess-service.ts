@@ -56,7 +56,9 @@ export async function canUserGuessTea(dayId: string, currentUserId: string): Pro
   if (!dayRecord?.participation?.tea) return false;
   if (dayRecord.participation.user?.id === currentUserId) return false;
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) return false;
+  if (!dayState.isPart1Released) {
+    return false;
+  }
   return !dayState.isTeaReleased;
 }
 
@@ -65,7 +67,9 @@ export async function canUserGuessPerson(dayId: string, currentUserId: string): 
   if (!dayRecord?.participation?.tea) return false;
   if (dayRecord.participation.user?.id === currentUserId) return false;
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) return false;
+  if (!dayState.isPart1Released) {
+    return false;
+  }
   return !dayState.isPersonNameReleased;
 }
 

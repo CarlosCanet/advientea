@@ -1,3 +1,6 @@
+import { hashPassword } from "better-auth/crypto";
+import { randomUUID } from "node:crypto";
+
 import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import {
   addStoryTea,
@@ -10,7 +13,6 @@ import {
   upsertEdition,
 } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
-import { createUser } from "@/lib/services/user-service";
 
 // Development databases only. Every seeded account shares this password.
 export const SEED_PASSWORD = "Advientea2026!";
@@ -28,8 +30,8 @@ const USERS = {
 const INGREDIENTS = ["Manzana", "Limón", "Clavo", "Canela", "Cardamomo"] as const;
 
 type SeedOptions = {
-  // With accounts the users go through better-auth and can sign in, at one scrypt hash each
-  // (~0.3 s). The integration suite reseeds before every test and never signs in, so it skips them.
+  // With accounts the users get a credential and can sign in, at one scrypt hash each (~0.3 s). The
+  // integration suite reseeds before every test and never signs in, so it skips them.
   accounts?: boolean;
   year?: number;
 };
@@ -45,8 +47,7 @@ export async function seedDatabase({ accounts = true, year = 2025 }: SeedOptions
   }
   const [apple, lemon, clove, cinnamon, cardamom] = INGREDIENTS.map((name) => byName.get(name)!);
 
-  const createSeedUser = (user: SeedUser) =>
-    accounts ? createUser({ ...user, password: SEED_PASSWORD }) : createPrismaUser(user);
+  const createSeedUser = (user: SeedUser) => (accounts ? createSeedAccount(user) : createPrismaUser(user));
   await createSeedUser(USERS.admin);
   const manager = await createSeedUser(USERS.manager);
   const miko = await createSeedUser(USERS.miko);
@@ -133,4 +134,19 @@ export async function seedDatabase({ accounts = true, year = 2025 }: SeedOptions
     tea2.id,
   );
   await replaceStoryImages(story2.id, [{ kind: "new", publicId: "samples/breakfast" }]);
+}
+
+// Written straight to the database, not through auth.api.signUpEmail: its verification email needs a Next request
+// (after(), headers()), and these accounts must sign in at once, already verified. The credential row is the one
+// better-auth's sign-up writes, with the hash its sign-in verifies.
+async function createSeedAccount(user: SeedUser) {
+  const id = randomUUID();
+  const password = await hashPassword(SEED_PASSWORD);
+  return createPrismaUser({
+    ...user,
+    accounts: { create: { accountId: id, id: randomUUID(), password, providerId: "credential" } },
+    emailVerified: true,
+    id,
+    name: user.username,
+  });
 }

@@ -16,8 +16,6 @@ interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
-  ingredients: Array<SelectOption>;
-  teaHasIngredients: boolean;
   teaTypeOptions: Array<SelectOption>;
   users: Array<SelectOption>;
 }
@@ -26,13 +24,10 @@ export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
-  ingredients,
-  teaHasIngredients,
   teaTypeOptions,
   users,
 }: TeaGuessFormProps) {
   const [state, action, isPending] = useActionState(submitTeaGuess.bind(null, dayId), initialTeaGuessActionResponse);
-  const [ingredientsFormdata, setIngredientsFormdata] = useState<Array<SelectOption>>([]);
   const fieldId = useId();
   // Controlled, because React resets the form after the action and a failed guess must keep what was typed.
   const [personName, setPersonName] = useState<null | string>(state.inputs?.personName || null);
@@ -140,23 +135,6 @@ export default function TeaGuessForm({
             />
             <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
           </Field>
-          {/* ingredients */}
-          {/* {!teaHasIngredients && (
-            <>
-              <label className="floating-label flex items-center gap-2 mb-2 w-full">
-                <span className="floating-label">IngredienTés</span>
-                <select defaultValue="" className="select w-full" name={`ingredient-${ingredientsFormdata.length + 1}`}>
-                  <option value="" disabled={true}>Elige un ingrediente</option>
-                  {ingredients.map((ingredient) => (
-                    <option key={ingredient.id} value={ingredient.id}>{ingredient.name}</option>
-                  ))}
-                </select>
-              </label>
-              {state?.errors?.properties?.ingredients && (
-                <p className="text-xs text-error font-bold -mt-2 mb-2">{state.errors.properties.ingredients.errors.join(" ")}</p>
-              )}
-            </>
-          )} */}
         </>
       )}
       {formErrors && formErrors.length > 0 && (

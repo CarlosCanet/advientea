@@ -32,8 +32,9 @@ function requestWith(method: string, path: string) {
 
 type EndpointShape = { options?: { method?: string | string[] }; path?: unknown };
 
-// The routes that stay reachable over HTTP; every other endpoint must answer 404.
-const OPEN_PATHS = new Set(["/error", "/ok"]);
+// The routes that stay reachable over HTTP; every other endpoint must answer 404. /verify-email is the emailed
+// verification link; /send-verification-email stays closed, so signing in is the only way to get a new one.
+const OPEN_PATHS = new Set(["/error", "/ok", "/verify-email"]);
 
 /**
  * Every endpoint better-auth registers, read from auth.api so a new endpoint (a plugin, an upgrade) is checked
@@ -76,6 +77,13 @@ async function createAccount() {
   return auth.api.signUpEmail({ body: ACCOUNT });
 }
 
+/** An account that has confirmed its email, the only kind better-auth lets sign in. */
+async function createVerifiedAccount() {
+  const created = await createAccount();
+  await prisma.user.update({ data: { emailVerified: true }, where: { id: created.user.id } });
+  return created;
+}
+
 describe("better-auth HTTP endpoints", () => {
   it("answers the base path, so a 404 below comes from the closed paths and not from a wrong URL", async () => {
     const response = await auth.handler(new Request(authUrl("/ok")));
@@ -92,6 +100,7 @@ describe("better-auth HTTP endpoints", () => {
           "/get-session",
           "/request-password-reset",
           "/reset-password",
+          "/send-verification-email",
           "/sign-in/email",
           "/sign-up/email",
           "/update-user",
@@ -106,7 +115,7 @@ describe("better-auth HTTP endpoints", () => {
     });
 
     it("does not sign in over HTTP even with the right credentials", async () => {
-      await createAccount();
+      await createVerifiedAccount();
       const sessionsBefore = await prisma.session.count();
 
       const response = await postJson("/sign-in/email", { email: ACCOUNT.email, password: ACCOUNT.password });
@@ -142,7 +151,7 @@ describe("better-auth HTTP endpoints", () => {
     });
 
     it("does not let a signed-in user change their image over HTTP", async () => {
-      const created = await createAccount();
+      const created = await createVerifiedAccount();
       const { image: imageBefore } = await prisma.user.findUniqueOrThrow({ where: { id: created.user.id } });
       const { headers } = await auth.api.signInEmail({
         body: { email: ACCOUNT.email, password: ACCOUNT.password },
@@ -163,13 +172,43 @@ describe("better-auth HTTP endpoints", () => {
   });
 
   describe("server-side API", () => {
-    it("still creates an account and signs in when called directly", async () => {
-      const created = await createAccount();
+    it("still creates an account and signs in when called directly, once the email is confirmed", async () => {
+      const created = await createVerifiedAccount();
 
       const signedIn = await auth.api.signInEmail({ body: { email: ACCOUNT.email, password: ACCOUNT.password } });
 
       expect(created.user.email).toBe(ACCOUNT.email);
       expect(signedIn.user).toMatchObject({ email: ACCOUNT.email, id: created.user.id });
+    });
+  });
+
+  describe("email verification", () => {
+    it.each(["GET", "POST"])("%s /send-verification-email answers 404", async (method) => {
+      const response = await requestWith(method, "/send-verification-email");
+
+      expect(response.status).toBe(404);
+    });
+
+    it("does not send a verification link over HTTP to an unverified account", async () => {
+      await createAccount();
+
+      const response = await postJson("/send-verification-email", {
+        callbackURL: "/sign-in?email-verified=ok",
+        email: ACCOUNT.email,
+      });
+
+      expect(response.status).toBe(404);
+    });
+
+    it("keeps GET /verify-email open: a bad token redirects to the callback instead of answering 404", async () => {
+      const response = await auth.handler(
+        new Request(authUrl("/verify-email?token=not-a-jwt&callbackURL=%2Fsign-in%3Femail-verified%3Dok")),
+      );
+
+      expect(response.status).not.toBe(404);
+      expect(response.status).toBeGreaterThanOrEqual(300);
+      expect(response.status).toBeLessThan(400);
+      expect(response.headers.get("location")).toContain("/sign-in?email-verified=ok");
     });
   });
 

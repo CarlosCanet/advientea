@@ -4,15 +4,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
+import SideCard from "@/components/day/SideCard";
 import { buttonVariants } from "@/components/ui/button";
-import { TeaType } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
-import { getAllIngredients, getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
+import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { SelectOption } from "@/lib/types";
-import { TEA_TYPE_LABELS, toParticipantName } from "@/lib/utils";
+import { toParticipantName, toTeaTypeOptions } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
 
@@ -22,17 +22,16 @@ interface TeaGuessCardProps {
 
 function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <section
-      aria-labelledby={DAY_SECTION_IDS.guess}
-      className="w-full overflow-hidden rounded-3xl bg-card text-card-foreground shadow-sm"
-    >
-      <div className="bg-brand px-5 py-3 text-brand-foreground sm:px-6">
-        <h2 className="font-display text-3xl leading-tight" id={DAY_SECTION_IDS.guess}>
+    <SideCard
+      headingId={DAY_SECTION_IDS.guess}
+      title={
+        <>
           Adivina<span className="pr-[0.2em] italic">Té</span>
-        </h2>
-      </div>
-      <div className="flex flex-col gap-4 p-5 sm:p-6">{children}</div>
-    </section>
+        </>
+      }
+    >
+      {children}
+    </SideCard>
   );
 }
 
@@ -69,22 +68,10 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     );
   }
 
-  const teaTypeOptions: SelectOption[] = Object.values(TeaType)
-    .map((val) => ({
-      id: val,
-      name: TEA_TYPE_LABELS[val] ?? val,
-    }))
-    .toSorted((type1, type2) => type1.name.localeCompare(type2.name));
+  const teaTypeOptions = toTeaTypeOptions();
 
-  const [ingredients, dayForGuessing, users] = await Promise.all([
-    getAllIngredients(),
-    getDayForGuessing(dayId),
-    getAssignees(day.year),
-  ]);
+  const [dayForGuessing, users] = await Promise.all([getDayForGuessing(dayId), getAssignees(day.year)]);
 
-  const ingredientList: Array<SelectOption> =
-    ingredients?.map((ingredient) => ({ id: ingredient.id, name: ingredient.name })) ?? [];
-  const teaHasIngredients: boolean = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
   const userList: Array<SelectOption> = users
     .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
     .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
@@ -122,8 +109,6 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             canUserGuessPerson={canGuessPerson}
             canUserGuessTea={canGuessTea}
             dayId={dayId}
-            ingredients={ingredientList}
-            teaHasIngredients={teaHasIngredients}
             teaTypeOptions={teaTypeOptions}
             users={userList}
           />

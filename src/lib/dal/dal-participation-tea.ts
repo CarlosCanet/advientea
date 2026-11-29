@@ -1,4 +1,4 @@
-import { EditionStatus, Prisma } from "@/generated/prisma/client";
+import { EditionStatus, Prisma, TeaType } from "@/generated/prisma/client";
 import { getNow } from "@/lib/advientea-time";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -80,12 +80,14 @@ export type ParticipationTeaInput = {
   content: {
     addMilk: boolean;
     canReinfuse: boolean;
+    description?: string;
     hasTheine: boolean;
     infusionTime: number;
     moreIndications?: string;
     name: string;
     reinfuseNumber?: number;
     storeName?: string;
+    teaType: TeaType;
     temperature: number;
     url?: string;
   };
@@ -110,12 +112,14 @@ function toTeaContentData(content: ParticipationTeaInput["content"]) {
   return {
     addMilk: content.addMilk,
     canReinfuse: content.canReinfuse,
+    description: toNullableText(content.description),
     hasTheine: content.hasTheine,
     infusionTime: content.infusionTime,
     moreIndications: toNullableText(content.moreIndications),
     name: content.name,
     reinfuseNumber: content.reinfuseNumber ?? null,
     storeName: toNullableText(content.storeName),
+    teaType: content.teaType,
     temperature: content.temperature,
     url: toNullableText(content.url),
   };
@@ -133,7 +137,7 @@ function toStoryData(story: ParticipationTeaInput["story"]) {
 
 /**
  * Creates or updates the tea of a participation, with its story and images, in one transaction. Ingredients
- * and the tea type are never touched, and neither is the participation's day. With `refuseArchivedEdition`, an
+ * are never touched, and neither is the participation's day. With `refuseArchivedEdition`, an
  * archived edition refuses the save. With `refusePlayedDay`, a tea whose day has opened or has guesses cannot
  * be changed: those guesses were scored against it. A missing tea can always be created, since without a tea
  * nobody could guess, so nothing has been scored.

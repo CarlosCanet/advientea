@@ -37,10 +37,10 @@ async function Navbar() {
     : null;
 
   return (
-    <NavbarHeader className="fixed inset-x-0 top-0 z-50 h-(--navbar-height) bg-brand text-brand-foreground shadow-sm">
+    <NavbarHeader className="fixed inset-x-0 top-0 z-50 h-(--navbar-height) bg-brand px-4 text-brand-foreground shadow-sm sm:px-6">
       <nav
         aria-label="Principal"
-        className="mx-auto flex h-full max-w-6xl items-center gap-2 px-4 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6"
+        className="mx-auto flex h-full max-w-shell items-center gap-2 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr]"
       >
         <Link
           className={cn(

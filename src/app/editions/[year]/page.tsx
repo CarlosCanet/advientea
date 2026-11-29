@@ -10,6 +10,7 @@ import GuestLinkButtons from "@/components/editions/GuestLinkButtons";
 import ParticipantActionsMenu from "@/components/editions/ParticipantActionsMenu";
 import ParticipantDaySelect, { CalendarDayOption } from "@/components/editions/ParticipantDaySelect";
 import UnenrolParticipantButton from "@/components/editions/UnenrolParticipantButton";
+import PageContainer from "@/components/PageContainer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -182,8 +183,8 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
   const usersNotEnrolled = users.filter((user) => !enrolledUserIds.has(user.id));
 
   return (
-    <div className="px-4 py-5">
-      <Card className="mx-auto w-full max-w-3xl max-sm:[--card-spacing:--spacing(4)] xl:max-w-6xl">
+    <PageContainer className="xl:max-w-shell" width="wide">
+      <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
         <CardHeader className="gap-3">
           <Link
             className={buttonVariants({ className: "justify-self-start", size: "sm", variant: "outline" })}
@@ -418,6 +419,6 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
           </section>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

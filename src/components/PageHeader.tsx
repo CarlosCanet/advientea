@@ -13,7 +13,7 @@ export default function PageHeader({ children, className, icon, subtitle, title 
   return (
     <header
       className={cn(
-        "flex w-full max-w-xl flex-col items-center gap-2 rounded-2xl bg-brand px-5 py-6 text-center text-brand-foreground shadow-sm sm:px-8",
+        "flex w-full flex-col items-center gap-2 rounded-2xl bg-brand px-5 py-6 text-center text-brand-foreground shadow-sm sm:px-8",
         className,
       )}
     >

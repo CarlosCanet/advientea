@@ -1,44 +1,32 @@
 import { Role } from "@/generated/prisma/enums";
+import { EMAIL_VERIFIED_CALLBACK_URL } from "@/lib/sign-in-notice";
 
 import { auth } from "../auth";
-import { changeUserRole, deleteUser } from "../dal/dal-user";
+import { deleteUser } from "../dal/dal-user";
 
 export interface CreateUserDTO {
   email: string;
-  image?: string;
+  /** The request's, so the verification link points to the deployment the user signed up on. */
+  headers?: Headers;
   password: string;
-  role?: Role;
   username: string;
 }
 
 export async function createUser(data: CreateUserDTO) {
   const body = {
-    callbackURL: "/profile",
+    callbackURL: EMAIL_VERIFIED_CALLBACK_URL,
     email: data.email,
     name: data.username,
     password: data.password,
     username: data.username,
-    ...(data.image && { image: data.image }),
   };
 
-  const result = await auth.api.signUpEmail({ body });
+  const result = await auth.api.signUpEmail({ body, headers: data.headers });
   if (!result?.user?.id) {
     throw new Error("User creation failed");
   }
 
-  if (data.role && data.role !== Role.USER) {
-    await changeUserRole(result.user.id, data.role);
-  }
-
   return result.user;
-}
-
-function canAssignRole(requestedRole: Role, callerRole?: Role): boolean {
-  if (requestedRole !== Role.USER && !callerRole) return false;
-  if (requestedRole === Role.ADMIN || requestedRole === Role.EXECUTEAVE) {
-    return callerRole === Role.ADMIN;
-  }
-  return true;
 }
 
 export async function deleteUserService(id: string, callerRole?: Role) {

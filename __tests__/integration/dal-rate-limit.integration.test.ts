@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { consumeRateLimit } from "@/lib/dal";
+import { consumeRateLimit, peekRateLimit } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 
 const KEY = "signin:ip:test-key";
@@ -224,6 +224,123 @@ describe("dal RateLimit", () => {
 
       expect(results.filter(Boolean)).toHaveLength(5);
       expect((await rowOf(KEY)).count).toBe(10);
+    });
+  });
+
+  describe("peekRateLimit", () => {
+    /** Every row, sorted by key, exactly as stored: what a read-only call must leave untouched. */
+    async function snapshot() {
+      const rows = await prisma.rateLimit.findMany();
+      return rows
+        .map(({ count, key, windowStart }) => ({ count, key, windowStart: windowStart.toISOString() }))
+        .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    }
+
+    it("answers 0 for a key that has no row, and creates none", async () => {
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(0);
+
+      expect(await prisma.rateLimit.count()).toBe(0);
+    });
+
+    it("answers the attempts counted in the current window", async () => {
+      await attempts(KEY, 3, 5);
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(3);
+    });
+
+    it("answers the count past max too: it reads, it does not cap", async () => {
+      await attempts(KEY, 7, 5);
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(7);
+    });
+
+    it("answers the count shortly before the window ends", async () => {
+      await attempts(KEY, 4, 5);
+      await setWindowAge(KEY, WINDOW - 60);
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(4);
+    });
+
+    it("answers the count one second before windowSeconds have passed", async () => {
+      await attempts(KEY, 4, 5);
+      await setWindowAge(KEY, WINDOW - 1);
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(4);
+    });
+
+    it("answers 0 one second after windowSeconds have passed, like consumeRateLimit's expiry", async () => {
+      await attempts(KEY, 4, 5);
+      await setWindowAge(KEY, WINDOW + 1);
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(0);
+    });
+
+    it("measures the window with the windowSeconds of the call", async () => {
+      await attempts(KEY, 3, 3, HOUR);
+      await setWindowAge(KEY, 1000);
+
+      // 1000 seconds is past a 900-second window but inside a 3600-second one.
+      expect(await peekRateLimit(KEY, HOUR)).toBe(3);
+      expect(await peekRateLimit(KEY, 900)).toBe(0);
+    });
+
+    it("reads only its own key", async () => {
+      await attempts("signin:ip:a", 4, 5);
+      await attempts("signin:email:a", 2, 5);
+
+      expect(await peekRateLimit("signin:ip:a", WINDOW)).toBe(4);
+      expect(await peekRateLimit("signin:email:a", WINDOW)).toBe(2);
+      expect(await peekRateLimit("signin:ip:b", WINDOW)).toBe(0);
+    });
+
+    it("matches the key exactly as stored", async () => {
+      const key = "passwordReset:email:AbC 123/ü";
+      await attempts(key, 2, 5);
+
+      expect(await peekRateLimit(key, WINDOW)).toBe(2);
+      expect(await peekRateLimit(key.toLowerCase(), WINDOW)).toBe(0);
+    });
+
+    it("never changes a row in an open window: same count, same start", async () => {
+      await attempts(KEY, 2, 5);
+      const before = await snapshot();
+
+      await peekRateLimit(KEY, WINDOW);
+      await peekRateLimit(KEY, WINDOW);
+
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("never restarts an expired window: the row keeps its count and its start", async () => {
+      await attempts(KEY, 6, 5);
+      await setWindowAge(KEY, WINDOW + 1);
+      const before = await snapshot();
+
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(0);
+
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("never prunes the rows older than 24 hours, nor inserts or deletes any row", async () => {
+      await seedRow("signin:ip:stale-25h", 25 * HOUR, 7);
+      await seedRow("passwordReset:email:recent-23h", 23 * HOUR, 3);
+      await attempts(KEY, 1, 5);
+      const before = await snapshot();
+
+      await peekRateLimit("signin:ip:stale-25h", WINDOW);
+      await peekRateLimit("signup:ip:no-row", WINDOW);
+      await peekRateLimit(KEY, WINDOW);
+
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("leaves the next consumeRateLimit counting as if it had never been called", async () => {
+      await attempts(KEY, 4, 5);
+      await peekRateLimit(KEY, WINDOW);
+      await peekRateLimit(KEY, WINDOW);
+
+      expect(await attempts(KEY, 2, 5)).toEqual([true, false]);
+      expect(await peekRateLimit(KEY, WINDOW)).toBe(6);
     });
   });
 

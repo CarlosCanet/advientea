@@ -1,13 +1,14 @@
 import { Coffee } from "lucide-react";
 import Link from "next/link";
 
+import PageContainer from "@/components/PageContainer";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 function notFound() {
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-16 gap-3">
-      <Empty className="max-w-xl rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
+    <PageContainer width="narrow">
+      <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <Coffee />
@@ -25,7 +26,7 @@ function notFound() {
           </Link>
         </EmptyContent>
       </Empty>
-    </div>
+    </PageContainer>
   );
 }
 export default notFound;

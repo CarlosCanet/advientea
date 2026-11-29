@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { BadgeQuestionMark, BookOpen, Timer as TimerIcon } from "lucide-react";
+import { BadgeQuestionMark, BookOpen, ListChecks, Timer as TimerIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import type { DayTab } from "@/components/day/day-sections";
@@ -36,6 +36,11 @@ function toTabId(tab: DayTab): string {
 
 function toPanelId(tab: DayTab): string {
   return `day-panel-${tab}`;
+}
+
+/** The phone's tabs, for a section that must bring another one into view, such as a link to a field. */
+export function useDayTabs(): DayTabsContextValue {
+  return useContext(DayTabsContext);
 }
 
 /** Which section a phone shows; from `lg` every section shows in its column and the tabs are gone. */
@@ -77,7 +82,11 @@ export function DayTabPanel({
 }: Readonly<{ children: React.ReactNode; className?: string; tab: DayTab }>) {
   const { activeTab, hasChangedTab, tabs } = useContext(DayTabsContext);
   if (!tabs.includes(tab)) {
-    return <div className={className}>{children}</div>;
+    return (
+      <div className={className} data-day-tab={tab}>
+        {children}
+      </div>
+    );
   }
   const isActive = activeTab === tab;
   return (
@@ -91,6 +100,7 @@ export function DayTabPanel({
           hasChangedTab &&
           "animate-in duration-200 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
       )}
+      data-day-tab={tab}
       id={toPanelId(tab)}
       role="tabpanel"
     >
@@ -106,12 +116,14 @@ const TAB =
 const TAB_LABELS: Record<DayTab, string> = {
   guess: "Adivinar",
   informate: "Preparar",
+  progress: "Tu día",
   story: "Historia",
 };
 
 const TAB_ICONS: Record<DayTab, React.ComponentType<{ "aria-hidden": true }>> = {
   guess: BadgeQuestionMark,
   informate: TimerIcon,
+  progress: ListChecks,
   story: BookOpen,
 };
 
@@ -177,7 +189,7 @@ export function DayTabBar() {
       {/* Full bleed and opaque once stuck, so the sections never show around or through it. */}
       <div
         className={cn(
-          "sticky top-(--navbar-height) z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-5 sm:px-5 lg:hidden",
+          "sticky top-(--navbar-height) z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-6 sm:px-6 lg:hidden",
           isStuck && "bg-background shadow-sm",
         )}
         ref={stickyBarRef}
