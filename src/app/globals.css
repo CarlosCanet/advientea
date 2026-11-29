@@ -19,6 +19,8 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-honey: var(--honey);
   --color-honey-foreground: var(--honey-foreground);
+  --color-label: var(--label);
+  --color-label-line: var(--label-line);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -53,6 +55,9 @@
   --brand-foreground: #112416; /* text on brand at any size: 5.4:1 (white was 3.0:1), 12.3:1 on card */
   --honey: #f3d673; /* amber 6 */
   --honey-foreground: #4f3422; /* amber 12 */
+  /* The day's tea as a tin's label: cream paper and a gold double rule, both from honey; its text is honey-foreground. */
+  --label: color-mix(in oklab, var(--honey) 30%, white);
+  --label-line: color-mix(in oklab, var(--honey) 55%, var(--honey-foreground));
   --primary: #55724e; /* "té verde": white on it is 5.4:1 */
   --primary-foreground: #ffffff;
   --secondary: #b2ddb5; /* grass 6 */
@@ -73,6 +78,8 @@
   --ring: #203c25; /* grass 12 */
   --focus: #203c25;
   --radius: 0.625rem;
+  /* The fixed navbar's height: the bar itself, main's top padding and whatever sticks right under it. */
+  --navbar-height: 4rem;
 }
 
 /* One 2px outline set 2px apart; green surfaces switch it to brand-foreground, 5.4:1 there (WCAG 1.4.11). */

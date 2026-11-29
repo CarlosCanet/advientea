@@ -1,12 +1,12 @@
 import { cn } from "cn";
-import { BadgeQuestionMark, LogIn, Trophy, UserPlus } from "lucide-react";
+import { LogIn, Trophy, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import { buttonVariants } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { TeaType } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, getDaySchedule } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
 import { getAllIngredients, getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
@@ -19,18 +19,26 @@ import TeaGuessForm from "./TeaGuessForm";
 interface TeaGuessCardProps {
   dayId: string;
 }
-function GuessCardHeading() {
+
+function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <h2 className="flex items-center gap-3">
-      <BadgeQuestionMark aria-hidden="true" className="size-7" />
-      <span className="font-display text-3xl">
-        Adivina<span className="italic">Té</span>
-      </span>
-      <BadgeQuestionMark aria-hidden="true" className="size-7" />
-    </h2>
+    <section
+      aria-labelledby={DAY_SECTION_IDS.guess}
+      className="w-full overflow-hidden rounded-3xl bg-card text-card-foreground shadow-sm"
+    >
+      <div className="bg-brand px-5 py-3 text-brand-foreground sm:px-6">
+        <h2 className="font-display text-3xl leading-tight" id={DAY_SECTION_IDS.guess}>
+          Adivina<span className="pr-[0.2em] italic">Té</span>
+        </h2>
+      </div>
+      <div className="flex flex-col gap-4 p-5 sm:p-6">{children}</div>
+    </section>
   );
 }
 
+function GuessCardNote({ children }: Readonly<{ children: React.ReactNode }>) {
+  return <p className="text-center text-sm text-foreground">{children}</p>;
+}
 export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   const session = await getSession();
   const day = await getDayById(dayId);
@@ -43,10 +51,9 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     const schedule = getDaySchedule(day.dayNumber, editionInfo, getNow());
     const isGuessingOver = schedule.isTeaReleased && schedule.isPersonNameReleased;
     return (
-      <Card className="w-full items-center gap-5 px-5 shadow-sm">
-        <GuessCardHeading />
+      <GuessCardFrame>
         <p className="text-center text-lg font-medium">
-          {isGuessingOver ? "Las apuestas de este día están cerradas." : "Entra para jugar"}
+          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Entra para jugar"}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link className={buttonVariants()} href="/sign-in">
@@ -58,7 +65,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             Crear cuenta
           </Link>
         </div>
-      </Card>
+      </GuessCardFrame>
     );
   }
 
@@ -96,37 +103,39 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return null;
   }
 
-  return (
-    <Card className="w-full items-center gap-5 px-5 shadow-sm">
-      <GuessCardHeading />
+  const deadlineNote =
+    cardState === "open"
+      ? `Hasta las ${toHourLabel(HOURS.TEA)} puedes adivinar el té.`
+      : "El té ya se ha desvelado. Aún puedes adivinar quién lo propone.";
 
+  return (
+    <GuessCardFrame>
       {cardState === "assignee" && (
         <div className="text-center">
           <p className="mb-2 text-lg font-semibold">¡Gracias por aportar tu granito de té!</p>
           <p className="text-base">Hoy el té lo propones tú, así que no juegas.</p>
         </div>
       )}
-      {cardState === "open" && <p className="text-lg font-medium">¡Vamos a jugar!</p>}
-      {cardState === "authorOnly" && (
-        <p className="text-center text-base">El té ya se ha desvelado. Aún puedes adivinar quién lo propone.</p>
-      )}
-      {cardState === "closed" && <p className="text-lg font-medium">Apuestas cerradas</p>}
       {(cardState === "open" || cardState === "authorOnly") && (
-        <TeaGuessForm
-          canUserGuessPerson={canGuessPerson}
-          canUserGuessTea={canGuessTea}
-          dayId={dayId}
-          ingredients={ingredientList}
-          teaHasIngredients={teaHasIngredients}
-          teaTypeOptions={teaTypeOptions}
-          users={userList}
-        />
+        <>
+          <TeaGuessForm
+            canUserGuessPerson={canGuessPerson}
+            canUserGuessTea={canGuessTea}
+            dayId={dayId}
+            ingredients={ingredientList}
+            teaHasIngredients={teaHasIngredients}
+            teaTypeOptions={teaTypeOptions}
+            users={userList}
+          />
+          <GuessCardNote>{deadlineNote}</GuessCardNote>
+        </>
       )}
+      {cardState === "closed" && <p className="text-center text-lg font-medium">Ya no se puede adivinar</p>}
       {advienteaDayState.isTeaReleased && (
         <Link
           className={cn(
-            buttonVariants({ variant: cardState === "closed" ? "default" : "outline" }),
-            cardState !== "closed" && "mt-2",
+            buttonVariants({ size: "lg", variant: cardState === "closed" ? "default" : "outline" }),
+            "w-full",
           )}
           href={`/ranking/${dayId}`}
         >
@@ -134,6 +143,6 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
           Ranking de hoy
         </Link>
       )}
-    </Card>
+    </GuessCardFrame>
   );
 }
