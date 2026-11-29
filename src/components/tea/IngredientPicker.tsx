@@ -1,8 +1,10 @@
 "use client";
 
 import { cn } from "cn";
+import { AnimatePresence } from "motion/react";
 import { useMemo } from "react";
 
+import MotionScope from "@/components/motion/MotionScope";
 import {
   Combobox,
   ComboboxChip,
@@ -83,7 +85,7 @@ export default function IngredientPicker({
   const isFull = max !== undefined && selected.length >= max;
 
   return (
-    <>
+    <MotionScope>
       <Combobox
         autoHighlight
         isItemEqualToValue={(item: IngredientOption, chosen: IngredientOption) => item.id === chosen.id}
@@ -100,12 +102,15 @@ export default function IngredientPicker({
         }}
         value={selected}
       >
-        <ComboboxChips className={chipsClassName} ref={anchor}>
-          {selected.map((ingredient) => (
-            <ComboboxChip key={ingredient.id} removeLabel={`Quitar ${ingredient.name}`}>
-              {ingredient.name}
-            </ComboboxChip>
-          ))}
+        {/* Relative, so a chip that leaves is taken out of the flow in place while the others close the gap. */}
+        <ComboboxChips className={cn("relative", chipsClassName)} ref={anchor}>
+          <AnimatePresence initial={false} mode="popLayout">
+            {selected.map((ingredient) => (
+              <ComboboxChip key={ingredient.id} removeLabel={`Quitar ${ingredient.name}`}>
+                {ingredient.name}
+              </ComboboxChip>
+            ))}
+          </AnimatePresence>
           <ComboboxChipsInput
             {...aria}
             className={inputClassName}
@@ -139,7 +144,7 @@ export default function IngredientPicker({
       {selected.map((ingredient) => (
         <input key={ingredient.id} name={name} type="hidden" value={ingredient.id} />
       ))}
-    </>
+    </MotionScope>
   );
 }
 

@@ -3,6 +3,7 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { cn } from "cn";
 import { CheckIcon, XIcon } from "lucide-react";
+import * as m from "motion/react-m";
 import * as React from "react";
 
 const Combobox = ComboboxPrimitive.Root;
@@ -144,6 +145,17 @@ function ComboboxChip({
         className,
       )}
       data-slot="combobox-chip"
+      // Enters and leaves with a small scale and fade, and slides when the chips around it change; inside an
+      // AnimatePresence and a LazyMotion, otherwise it just appears.
+      render={
+        <m.div
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.8 }}
+          initial={{ opacity: 0, scale: 0.8 }}
+          layout="position"
+          transition={{ bounce: 0.2, duration: 0.25, type: "spring" }}
+        />
+      }
       {...props}
     >
       <span className="min-w-0 truncate">{children}</span>
