@@ -58,6 +58,7 @@ export default function TeaLabelFields({
 }: TeaLabelFieldsProps) {
   const { errorIdOf, errorOf, fieldId, invalidProps } = fields;
   const nameHintId = `${fieldId("teaName")}-hint`;
+  const teaTypeHintId = `${fieldId("teaType")}-hint`;
   const counterId = `${fieldId("description")}-counter`;
   return (
     <TinLabel className="w-full">
@@ -96,7 +97,7 @@ export default function TeaLabelFields({
             value={teaType}
           >
             <SelectTrigger
-              {...invalidProps("teaType")}
+              {...invalidProps("teaType", teaTypeHintId)}
               aria-required={true}
               className="w-full border-honey-foreground text-base text-honey-foreground data-placeholder:text-honey-foreground/80 data-[size=default]:h-11 md:text-base"
               id={fieldId("teaType")}
@@ -112,6 +113,9 @@ export default function TeaLabelFields({
             </SelectContent>
           </Select>
           <input name="teaType" type="hidden" value={teaType ?? ""} />
+          <p className="text-sm" id={teaTypeHintId}>
+            Elige lo que domina en tu té. Si es una mezcla en la que no manda ninguno, elige Mezcla.
+          </p>
           <FieldError id={errorIdOf("teaType")}>{errorOf("teaType")}</FieldError>
         </div>
 

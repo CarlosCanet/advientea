@@ -5,11 +5,14 @@ import { Unlink } from "lucide-react";
 import { cookies } from "next/headers";
 
 import { saveGuestTeaAction } from "@/app/actions/teaInfoActions";
-import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import PageContainer from "@/components/PageContainer";
+import TeaDayPreview, { toPlayedGuessText } from "@/components/tea-form/TeaDayPreview";
 import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
+import { getNow } from "@/lib/advientea-time";
+import { getEditionInfo, getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
+import { getTodayDayNumber } from "@/lib/day-view";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
 
 export const metadata: Metadata = {
@@ -18,8 +21,8 @@ export const metadata: Metadata = {
 
 function GuestNotice({ children, icon, title }: { children: React.ReactNode; icon: React.ReactNode; title: string }) {
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
-      <Empty className="max-w-xl rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
+    <PageContainer width="narrow">
+      <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">{icon}</EmptyMedia>
           <EmptyTitle>
@@ -28,7 +31,7 @@ function GuestNotice({ children, icon, title }: { children: React.ReactNode; ico
           <EmptyDescription className="text-base text-foreground">{children}</EmptyDescription>
         </EmptyHeader>
       </Empty>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -48,11 +51,14 @@ export default async function GuestPage() {
 
   // A played day only protects a tea that exists: one still missing can be uploaded late.
   if (participation.tea !== null && (await isParticipationDayPlayed(participation.id))) {
+    const { day } = participation;
+    const isToday = day !== null && getTodayDayNumber(await getEditionInfo(day.year), getNow()) === day.dayNumber;
     return (
       <TeaDayPreview
         bringerName={participation.guestName}
-        day={participation.day}
-        notice={<TeaLockedBanner dayId={participation.day?.id} />}
+        day={day}
+        guessText={toPlayedGuessText(isToday)}
+        notice={<TeaLockedBanner dayId={participation.day?.id} greeting={`Hola, ${participation.guestName}.`} />}
         tea={participation.tea}
       />
     );
@@ -61,6 +67,7 @@ export default async function GuestPage() {
   return (
     <TeaInfoForm
       action={saveGuestTeaAction}
+      cancelHref="/"
       day={participation.day}
       greeting={`Hola, ${participation.guestName}.`}
       noDayText={NO_DAY_TEXT}

@@ -32,7 +32,7 @@ export default function SignInForm({ notice }: SignInFormProps) {
   const passwordError = state?.errors?.password?.join(", ");
 
   return (
-    <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
+    <Card className="w-full shadow-sm">
       <CardHeader>
         <CardTitle>
           <h1 className="font-display text-3xl">Entrar</h1>

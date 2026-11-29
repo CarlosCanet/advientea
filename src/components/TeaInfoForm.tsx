@@ -1,6 +1,5 @@
 "use client";
 import Form from "next/form";
-import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -32,6 +31,8 @@ type TeaWithStoryImages = Prisma.TeaGetPayload<{ include: { story: { include: { 
 
 interface TeaInfoFormProps {
   action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
+  /** Where "Cancelar" goes when there is no page of this app to go back to. */
+  cancelHref: string;
   /** The participation's day; null while it has none. */
   day: null | { dayNumber: number; year: number };
   /** A line above the heading, such as the guest's greeting. */
@@ -76,6 +77,11 @@ function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStor
   return tea.story.images.map((img, i) => ({ id: img.id, isNew: false, order: i, publicId: img.publicId }));
 }
 
+/** Whether the focus has fallen to the page, as it does when the focused element leaves the DOM. */
+function isFocusLost(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
 /** A control that takes the focus for its field: a radio group's checked option rather than the group itself. */
 function toFocusTarget(element: HTMLElement): HTMLElement {
   if (element.getAttribute("role") === "radiogroup") {
@@ -102,10 +108,37 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
   const previewHeadingRef = useRef<HTMLHeadingElement>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const focusAfterSwitch = useRef<null | React.RefObject<HTMLElement | null>>(null);
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+  /**
+   * From the start of a save until it is refused: the saved tea comes back with a new key, the fields mount again
+   * (during the save or right after it), and the new "Guardar" takes back the focus the old one dropped with it.
+   */
+  const keepsSaveFocus = useRef(false);
+
+  const attachSaveButton = useCallback((element: HTMLButtonElement | null) => {
+    saveButtonRef.current = element;
+    if (element && keepsSaveFocus.current && isFocusLost()) {
+      element.focus({ preventScroll: true });
+    }
+  }, []);
 
   useEffect(() => {
     if (state.message) {
       showActionToast(state);
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (!keepsSaveFocus.current) {
+      return;
+    }
+    // A refused save keeps the fields, and the focus is left to the first invalid field.
+    if (!state.success) {
+      keepsSaveFocus.current = false;
+      return;
+    }
+    if (isFocusLost()) {
+      saveButtonRef.current?.focus({ preventScroll: true });
     }
   }, [state]);
 
@@ -119,7 +152,13 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
     target.current?.focus({ preventScroll: true });
   }, [isPreviewing]);
 
+  const startSave = (formData: FormData) => {
+    keepsSaveFocus.current = true;
+    action(formData);
+  };
+
   const showPreview = () => {
+    keepsSaveFocus.current = false;
     focusAfterSwitch.current = previewHeadingRef;
     setResponseBeforePreview(state);
     setIsPreviewing(true);
@@ -138,12 +177,13 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
         </TeaPreviewContext.Provider>
       ) : (
         <TeaInfoFormFields
-          action={action}
+          action={startSave}
           canPreview={Boolean(preview)}
           isPending={isPending}
           key={props.tea?.updatedAt.toISOString() ?? "new"}
           onPreview={showPreview}
           previewButtonRef={previewButtonRef}
+          saveButtonRef={attachSaveButton}
           state={state === responseBeforePreview ? initialTeaInfoActionResponse : state}
           {...props}
         />
@@ -158,11 +198,13 @@ interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action" | "prev
   isPending: boolean;
   onPreview: () => void;
   previewButtonRef: React.Ref<HTMLButtonElement>;
+  saveButtonRef: React.Ref<HTMLButtonElement>;
   state: TeaInfoActionResponse;
 }
 
 function TeaInfoFormFields({
   action,
+  cancelHref,
   canPreview,
   day,
   greeting,
@@ -172,6 +214,7 @@ function TeaInfoFormFields({
   noDayTitle = "Tu té",
   onPreview,
   previewButtonRef,
+  saveButtonRef,
   state,
   submitLabel = "Guardar mi té",
   tea,
@@ -192,7 +235,6 @@ function TeaInfoFormFields({
   const [imagesEditedAfter, setImagesEditedAfter] = useState<null | TeaInfoActionResponse>(null);
   const imageListRef = useRef<TeaListImageFormHandle>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const router = useRouter();
   const { setActiveTab } = useDayTabs();
   const id = useId();
 
@@ -410,14 +452,15 @@ function TeaInfoFormFields({
                   : null
               }
               budgetMessageId={budgetMessageId}
+              cancelHref={cancelHref}
               formError={formError}
               isPending={isPending}
-              onCancel={() => router.back()}
               onGoTo={goToField}
               onPreview={onPreview}
               previewBlockedReason={previewBlockedReason}
               previewButtonRef={previewButtonRef}
               progress={progress}
+              saveButtonRef={saveButtonRef}
               submitLabel={submitLabel}
             />
           ),

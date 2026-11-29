@@ -3,6 +3,7 @@ import { cn } from "cn";
 import type { DayTab } from "@/components/day/day-sections";
 
 import { DayTabBar, DayTabPanel } from "@/components/day/DayTabs";
+import PageContainer from "@/components/PageContainer";
 import { Badge } from "@/components/ui/badge";
 
 /** The card beside the day's sections: the game on the day page, the progress on the tea form. */
@@ -84,12 +85,7 @@ export default function DayLayout({
   const isSideFirstAtLg = hasStory && hasSide && Boolean(sections?.isSideFirstAtLg);
   const isInformateSticky = sections?.isInformateSticky ?? true;
   return (
-    <div
-      className={cn(
-        "mx-auto w-full max-w-xl px-4 pt-5 pb-8 sm:px-5 lg:max-w-5xl lg:pb-10",
-        hasStory && hasSide && "xl:max-w-7xl",
-      )}
-    >
+    <PageContainer className={cn("lg:max-w-wide", hasStory && hasSide && "xl:max-w-shell")} width="reading">
       {notice}
       {/* Its own surface: the leaf background is too busy for the title and the date to sit on it. */}
       <header
@@ -157,6 +153,6 @@ export default function DayLayout({
           </div>
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

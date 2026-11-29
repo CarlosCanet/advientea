@@ -6,6 +6,7 @@ import DeleteEditionButton from "@/components/editions/DeleteEditionButton";
 import EditionActionsMenu from "@/components/editions/EditionActionsMenu";
 import EditionStatusBadge from "@/components/editions/EditionStatusBadge";
 import EditionStatusSelect from "@/components/editions/EditionStatusSelect";
+import PageContainer from "@/components/PageContainer";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Item, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -29,8 +30,8 @@ export default async function EditionsPage() {
   const canDelete = (status: EditionStatus) => isAdmin && status === EditionStatus.PREPARING;
 
   return (
-    <div className="px-4 py-5">
-      <Card className="mx-auto w-full max-w-3xl max-sm:[--card-spacing:--spacing(4)]">
+    <PageContainer width="wide">
+      <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
         <CardHeader className="flex flex-wrap items-center justify-center gap-4">
           <h1 className="font-display text-2xl sm:text-3xl">Ediciones</h1>
           {isAdmin && <CreateEditionDialog suggestedYear={suggestedYear} />}
@@ -112,6 +113,6 @@ export default async function EditionsPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

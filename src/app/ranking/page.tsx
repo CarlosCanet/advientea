@@ -1,6 +1,7 @@
 import { Trophy } from "lucide-react";
 import { notFound } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
@@ -30,16 +31,11 @@ export default async function OverallRankingPage() {
     notFound();
   }
   return (
-    <div className="mx-auto mt-5 flex w-full max-w-xl flex-col gap-4 px-4 pb-6 lg:max-w-2xl">
+    <PageContainer className="flex flex-col gap-4" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <PageHeader
-        className="max-w-none"
-        icon={<Trophy />}
-        subtitle={`Ranking ${edition.year}`}
-        title="Salón de la Taza"
-      />
+      <PageHeader icon={<Trophy />} subtitle={`Ranking ${edition.year}`} title="Salón de la Taza" />
       {advienteaDayState.isPersonNameReleased ? (
         <RankingList currentUserId={session.user.id} ranking={ranking} />
       ) : (
@@ -47,6 +43,6 @@ export default async function OverallRankingPage() {
           <RevealLock label={`El ranking general se desvela el último día a las ${toHourLabel(HOURS.NAME)}`} />
         </Card>
       )}
-    </div>
+    </PageContainer>
   );
 }

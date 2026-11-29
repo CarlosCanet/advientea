@@ -42,6 +42,14 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Page content widths for `max-w-*`; the gutter sits outside them. `cn` in src/lib/utils.ts knows these names. */
+@theme {
+  --container-narrow: 28rem;
+  --container-reading: 36rem;
+  --container-wide: 64rem;
+  --container-shell: 80rem;
+}
+
 /* Radix Colors 3.0.0, light: grass and amber as honey; background and brand keep the exact greens of the 2025 theme. */
 :root {
   --background: #9fd7a2; /* the 2025 page background, oklch(0.826 0.093 146) */

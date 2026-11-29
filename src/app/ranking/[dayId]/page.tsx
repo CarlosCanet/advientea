@@ -3,6 +3,7 @@ import { ArrowLeft, Award } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
@@ -34,11 +35,11 @@ export default async function RankingPage({ params }: RankingPageProps) {
     notFound();
   }
   return (
-    <div className="mx-auto mt-5 flex w-full max-w-xl flex-col gap-4 px-4 pb-6 lg:max-w-2xl">
+    <PageContainer className="flex flex-col gap-4" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <PageHeader className="max-w-none" icon={<Award />} subtitle="Ranking diario" title={`Día ${day.dayNumber}`} />
+      <PageHeader icon={<Award />} subtitle="Ranking diario" title={`Día ${day.dayNumber}`} />
       <Link className={cn(buttonVariants({ variant: "outline" }), "self-start bg-card")} href={`/teaDay/${day.id}`}>
         <ArrowLeft data-icon="inline-start" />
         Volver al día {day.dayNumber}
@@ -57,6 +58,6 @@ export default async function RankingPage({ params }: RankingPageProps) {
           />
         </Card>
       )}
-    </div>
+    </PageContainer>
   );
 }

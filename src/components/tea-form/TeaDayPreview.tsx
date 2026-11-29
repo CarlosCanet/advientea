@@ -15,6 +15,11 @@ import { toDayDateLabel } from "@/lib/day-view";
 // Never a bare day id (those are cuids), so folding a section here never touches a real day's memory.
 const PREVIEW_KEY_PREFIX = "preview";
 
+/** The game's line once the tea is played: its day is either today or already over. */
+export function toPlayedGuessText(isToday: boolean): string {
+  return isToday ? "Hoy los demás adivinan tu té y quién lo trae." : "Los demás ya adivinaron tu té y quién lo trae.";
+}
+
 interface TeaDayPreviewProps {
   /** What the banner says the preview is; in the second person unless someone else's tea is being edited. */
   bannerText?: string;

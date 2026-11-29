@@ -2,14 +2,16 @@
 
 import { cn } from "cn";
 import { Check, CircleAlert, CircleCheck, Eye, Info, Pencil, Plus } from "lucide-react";
+import Link from "next/link";
 import { useId } from "react";
 
 import type { TeaProgress, TeaProgressItem, TeaProgressKey, TeaProgressStatus } from "@/lib/tea-progress";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import SideCard from "@/components/day/SideCard";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useGoBack } from "@/lib/use-go-back";
 
 const ITEM_LABELS: Record<TeaProgressKey, string> = {
   informate: "InformaTé",
@@ -111,15 +113,17 @@ interface TeaProgressCardProps {
   /** Why the save cannot start: the new images weigh too much. */
   budgetMessage: null | string;
   budgetMessageId: string;
+  /** Where "Cancelar" goes when there is no page of this app to go back to, such as a tab opened from a link. */
+  cancelHref: string;
   formError: string | undefined;
   isPending: boolean;
-  onCancel: () => void;
   onGoTo: (key: TeaProgressKey) => void;
   onPreview: () => void;
   /** Why "Ver mi día" cannot open, or null when it can. */
   previewBlockedReason: null | string;
   previewButtonRef: React.Ref<HTMLButtonElement>;
   progress: TeaProgress;
+  saveButtonRef: React.Ref<HTMLButtonElement>;
   submitLabel: string;
 }
 
@@ -127,17 +131,19 @@ interface TeaProgressCardProps {
 export default function TeaProgressCard({
   budgetMessage,
   budgetMessageId,
+  cancelHref,
   formError,
   isPending,
-  onCancel,
   onGoTo,
   onPreview,
   previewBlockedReason,
   previewButtonRef,
   progress,
+  saveButtonRef,
   submitLabel,
 }: TeaProgressCardProps) {
   const reasonId = useId();
+  const goBack = useGoBack();
   return (
     // Sticky from xl, so it scrolls on its own when the screen is shorter than the card.
     <SideCard
@@ -161,10 +167,13 @@ export default function TeaProgressCard({
       )}
 
       <div className="flex flex-col gap-2 border-t border-foreground/15 pt-4">
+        {/* Focusable while pending, so the focus is not dropped to the page when the save starts. */}
         <Button
           aria-describedby={budgetMessage ? budgetMessageId : undefined}
-          className="w-full"
+          className="w-full data-disabled:opacity-50 data-disabled:active:not-aria-[haspopup]:translate-y-0"
           disabled={isPending}
+          focusableWhenDisabled
+          ref={saveButtonRef}
           size="lg"
           type="submit"
         >
@@ -172,9 +181,9 @@ export default function TeaProgressCard({
           {submitLabel}
         </Button>
         <div className="grid grid-cols-2 gap-2">
-          <Button onClick={onCancel} size="lg" type="button" variant="outline">
+          <Link className={buttonVariants({ size: "lg", variant: "outline" })} href={cancelHref} onClick={goBack}>
             Cancelar
-          </Button>
+          </Link>
           <Button
             aria-describedby={previewBlockedReason ? reasonId : undefined}
             className="data-disabled:cursor-not-allowed data-disabled:opacity-60 data-disabled:hover:bg-transparent data-disabled:active:not-aria-[haspopup]:translate-y-0"

@@ -1,6 +1,13 @@
 import { TeaType } from "@/generated/prisma/client";
 
 export const DEFAULT_IMAGE_PROFILE = "advientea/avatars/kmz6ttle9ihjuosyqyns";
+
+/** Whether a profile still shows no photo of its own: no image at all, or the shared default avatar. */
+export function needsProfilePhoto(image: null | string | undefined): boolean {
+  const trimmed = image?.trim();
+  return !trimmed || trimmed === DEFAULT_IMAGE_PROFILE;
+}
+
 export interface SignUpFormData {
   email: string;
   password: string;
@@ -8,7 +15,7 @@ export interface SignUpFormData {
   username: string;
 }
 
-/** What the sign-up form refills after a failure: never the password or the avatar file. */
+/** What the sign-up form refills after a failure: never the password. */
 export type SignUpFormInputs = Pick<SignUpFormData, "email" | "username">;
 
 export interface ActionResponse {

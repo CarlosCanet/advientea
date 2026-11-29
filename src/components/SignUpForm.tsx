@@ -34,11 +34,13 @@ export default function SignUpForm() {
   const passwordError = fieldErrors?.password?.errors.join(" ");
   const confirmationError = passwordMismatch || fieldErrors?.passwordConfirmation?.errors.join(" ");
   const formError = state.errors?.errors.join(" ");
+  // A message a field already shows is announced there (FieldError is an alert), so the live region skips it.
+  const isMessageOnAField = [confirmationError, emailError, passwordError, usernameError].includes(state.message);
 
   const describedBy = (fieldId: string, error?: string) => (error ? `${fieldId}-error` : undefined);
 
   return (
-    <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
+    <Card className="w-full shadow-sm">
       <CardHeader>
         <CardTitle>
           <h1 className="font-display text-3xl">Crear cuenta</h1>
@@ -51,7 +53,7 @@ export default function SignUpForm() {
         <Form action={action} className="flex flex-col gap-6">
           {/* Mounted from the start, so a screen reader announces each answer; the visible ones appear with it. */}
           <p aria-live="polite" className="sr-only">
-            {state.message}
+            {isMessageOnAField ? "" : state.message}
           </p>
           <FieldGroup className="gap-5">
             <Field data-invalid={!!usernameError || undefined}>

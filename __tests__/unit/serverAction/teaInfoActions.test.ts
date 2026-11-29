@@ -6,8 +6,8 @@ import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { getGuestParticipationByToken, getOpenParticipationByUserId, getTeaById, requireSession } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
+import { MAX_IMAGE_BYTES } from "@/lib/image-budget";
 import { saveTeaForParticipation } from "@/lib/services/participation-tea-service";
-import { MAX_IMAGE_BYTES } from "@/lib/tea-image-limits";
 
 const { cookieJar, DAL_EXPORTS } = vi.hoisted(() => ({
   // The cookies of the request, by name.

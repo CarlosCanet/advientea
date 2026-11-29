@@ -33,7 +33,7 @@ export default function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const formError = !state.success && !state.errors && state.message;
 
   return (
-    <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
+    <Card className="w-full shadow-sm">
       <CardHeader>
         <CardTitle>
           <h1 className="font-display text-3xl">Elige una contraseña nueva</h1>

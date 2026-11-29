@@ -1,3 +1,4 @@
+import PageContainer from "@/components/PageContainer";
 import RequestPasswordResetForm from "@/components/RequestPasswordResetForm";
 import ResetPasswordForm from "@/components/ResetPasswordForm";
 
@@ -12,7 +13,7 @@ interface ResetPasswordPageProps {
 export default async function ResetPasswordPage({ searchParams }: ResetPasswordPageProps) {
   const { error, token } = await searchParams;
   return (
-    <div className="mx-5 flex justify-center">
+    <PageContainer outerClassName="sm:pt-16" width="narrow">
       {typeof token === "string" && token ? (
         <ResetPasswordForm token={token} />
       ) : (
@@ -20,6 +21,6 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
           notice={error ? "El enlace no es válido o ha caducado. Pide uno nuevo." : undefined}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

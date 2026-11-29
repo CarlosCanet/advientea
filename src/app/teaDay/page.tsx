@@ -1,5 +1,6 @@
 import type { CalendarDoorContent } from "@/components/tea/CalendarDoor";
 
+import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
 import RevealRefresh from "@/components/RevealRefresh";
 import NoActiveEdition from "@/components/states/NoActiveEdition";
@@ -34,11 +35,11 @@ export default async function DaysList() {
   );
 
   return (
-    <div className="mx-auto mt-5 flex w-full max-w-xl flex-col items-center gap-3 px-4 pb-5 sm:px-5 lg:max-w-4xl">
+    <PageContainer className="flex flex-col items-center gap-3 lg:max-w-wide" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <PageHeader className="lg:max-w-none" title="Calendario de Advienté" />
+      <PageHeader title="Calendario de Advienté" />
       <ol className="grid w-full grid-cols-3 gap-2 rounded-2xl bg-card p-2 text-card-foreground shadow-sm ring-1 ring-foreground/10 sm:grid-cols-4 sm:gap-3 sm:p-3 lg:grid-cols-5">
         {Array.from({ length: lastDayNumber }, (_, index) => index + 1).map((dayNumber) => {
           const isToday = dayNumber === todayDayNumber;
@@ -65,7 +66,7 @@ export default async function DaysList() {
           );
         })}
       </ol>
-    </div>
+    </PageContainer>
   );
 }
 

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import UsersDirectory from "@/components/users/UsersDirectory";
 import { Role } from "@/generated/prisma/enums";
@@ -14,8 +15,8 @@ export default async function Users() {
   const users = await getAllUsers();
 
   return (
-    <div className="px-4 py-5">
-      <Card className="mx-auto w-full max-w-3xl max-sm:[--card-spacing:--spacing(4)]">
+    <PageContainer width="wide">
+      <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
         <CardHeader>
           <h1 className="text-center font-display text-2xl sm:text-3xl">Usuarios</h1>
         </CardHeader>
@@ -26,6 +27,6 @@ export default async function Users() {
           />
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

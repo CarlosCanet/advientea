@@ -2,12 +2,15 @@ import { Hourglass } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
-import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import PageContainer from "@/components/PageContainer";
+import TeaDayPreview, { toPlayedGuessText } from "@/components/tea-form/TeaDayPreview";
 import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { canEditTea } from "@/lib/advientea-rules";
-import { getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
+import { getNow } from "@/lib/advientea-time";
+import { getEditionInfo, getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
+import { getTodayDayNumber } from "@/lib/day-view";
 
 interface MyTeaNoticeProps {
   children: React.ReactNode;
@@ -17,8 +20,8 @@ interface MyTeaNoticeProps {
 
 function MyTeaNotice({ children, icon, title }: MyTeaNoticeProps) {
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
-      <Empty className="max-w-xl rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
+    <PageContainer width="narrow">
+      <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">{icon}</EmptyMedia>
           <EmptyTitle>
@@ -27,7 +30,7 @@ function MyTeaNotice({ children, icon, title }: MyTeaNoticeProps) {
           <EmptyDescription className="text-base text-foreground">{children}</EmptyDescription>
         </EmptyHeader>
       </Empty>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -54,21 +57,26 @@ export default async function MyTeaPage() {
   });
   if (!mayEdit) {
     const banner = <TeaLockedBanner dayId={participation.day?.id} />;
-    return participation.tea ? (
+    if (!participation.tea) {
+      return <PageContainer width="reading">{banner}</PageContainer>;
+    }
+    const { day } = participation;
+    const isToday = day !== null && getTodayDayNumber(await getEditionInfo(day.year), getNow()) === day.dayNumber;
+    return (
       <TeaDayPreview
         bringerName={session.user.username}
-        day={participation.day}
+        day={day}
+        guessText={toPlayedGuessText(isToday)}
         notice={banner}
         tea={participation.tea}
       />
-    ) : (
-      <div className="mx-auto w-full max-w-xl px-4 pt-5 sm:px-5">{banner}</div>
     );
   }
 
   return (
     <TeaInfoForm
       action={saveMyTeaAction}
+      cancelHref="/"
       day={participation.day}
       noDayText={NO_DAY_TEXT}
       preview={

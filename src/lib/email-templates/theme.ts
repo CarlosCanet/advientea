@@ -3,7 +3,9 @@
 export const EMAIL_THEME = {
   background: "#9fd7a2",
   border: "#9fd7a2",
+  // The page background is the border token's colour too, so the card's outline takes the next lighter green.
   card: "#c9e8ca",
+  cardBorder: "#b2ddb5",
   displayFont: "Griffy, Georgia, 'Times New Roman', serif",
   font: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
   foreground: "#203c25",

@@ -189,7 +189,7 @@ export function DayTabBar() {
       {/* Full bleed and opaque once stuck, so the sections never show around or through it. */}
       <div
         className={cn(
-          "sticky top-(--navbar-height) z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-5 sm:px-5 lg:hidden",
+          "sticky top-(--navbar-height) z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-6 sm:px-6 lg:hidden",
           isStuck && "bg-background shadow-sm",
         )}
         ref={stickyBarRef}

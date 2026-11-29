@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import ResendVerificationForm from "@/components/ResendVerificationForm";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSession } from "@/lib/dal";
@@ -39,8 +40,8 @@ export default async function CheckEmailPage() {
     redirect("/sign-in");
   }
   return (
-    <div className="mx-5 flex justify-center">
-      <Card className="my-10 w-full max-w-md shadow-sm sm:my-16">
+    <PageContainer outerClassName="sm:pt-16" width="narrow">
+      <Card className="w-full shadow-sm">
         <CardHeader>
           <CardTitle>
             <h1 className="font-display text-3xl">Revisa tu correo</h1>
@@ -61,6 +62,6 @@ export default async function CheckEmailPage() {
           </Link>
         </CardFooter>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

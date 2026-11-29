@@ -83,7 +83,7 @@ export function EmailLayout({ children, origin, preview, username }: EmailLayout
           <Section
             style={{
               backgroundColor: EMAIL_THEME.card,
-              border: `1px solid ${EMAIL_THEME.border}`,
+              border: `1px solid ${EMAIL_THEME.cardBorder}`,
               borderRadius: "16px",
               padding: "32px 28px",
             }}

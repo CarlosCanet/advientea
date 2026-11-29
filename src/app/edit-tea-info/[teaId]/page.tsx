@@ -26,6 +26,7 @@ async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string 
   return (
     <TeaInfoForm
       action={editTeaInfoAction}
+      cancelHref={`/editions/${tea.participation.year}`}
       day={tea.participation.day}
       heading={`Té de ${name ?? "Cuenta borrada"}`}
       noDayTitle="Sin día"

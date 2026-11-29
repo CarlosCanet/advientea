@@ -1,9 +1,10 @@
+import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
 import TimerWithConfig from "@/components/TimerWithConfig";
 
 export default function TimerPage() {
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
+    <PageContainer className="flex flex-col gap-3" width="reading">
       <PageHeader
         title={
           <>
@@ -12,6 +13,6 @@ export default function TimerPage() {
         }
       />
       <TimerWithConfig />
-    </div>
+    </PageContainer>
   );
 }

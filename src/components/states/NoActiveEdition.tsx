@@ -1,6 +1,7 @@
 import { Hourglass } from "lucide-react";
 import Link from "next/link";
 
+import PageContainer from "@/components/PageContainer";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getOpenParticipationByUserId, getSession } from "@/lib/dal";
@@ -11,8 +12,8 @@ export default async function NoActiveEdition() {
   // Only someone enrolled in the edition in preparation has a tea to prepare; anyone else would land on "no estás inscrito".
   const hasTeaToPrepare = session !== null && (await getOpenParticipationByUserId(session.user.id)) !== null;
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
-      <Empty className="max-w-xl rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
+    <PageContainer width="narrow">
+      <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <Hourglass />
@@ -38,6 +39,6 @@ export default async function NoActiveEdition() {
           </Link>
         </EmptyContent>
       </Empty>
-    </div>
+    </PageContainer>
   );
 }

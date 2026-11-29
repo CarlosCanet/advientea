@@ -7,7 +7,7 @@ import {
   isOverNewImagesBudget,
   MAX_IMAGE_BYTES,
   MAX_NEW_IMAGES_BYTES,
-} from "@/lib/tea-image-limits";
+} from "@/lib/image-budget";
 import { ImageStoryForm } from "@/lib/types";
 
 const MIB = 1024 * 1024;

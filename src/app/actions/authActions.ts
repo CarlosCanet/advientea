@@ -185,6 +185,8 @@ export async function signin(
 
 const RESEND_FAILED_MESSAGE = "No se pudo reenviar el enlace. Inténtalo de nuevo.";
 
+// useActionState hands every action the previous state and the form data; this one needs neither.
+/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Public on purpose: the account cannot sign in until its email is confirmed. Only the signed cookie written at
  * sign-up or sign-in authorises it, and the address comes from that cookie, never from the form.
@@ -193,6 +195,7 @@ export async function resendVerificationEmailAction(
   prevState: ResendVerificationActionResponse,
   formData: FormData,
 ): Promise<ResendVerificationActionResponse> {
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const now = Date.now();
   const pending = await readVerificationPending(now);
   if (!pending) {

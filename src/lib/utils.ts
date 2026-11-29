@@ -1,3 +1,5 @@
+import { createCn } from "cn/config";
+
 import type { SelectOption } from "@/lib/types";
 
 import { EditionStatus, TeaType } from "@/generated/prisma/enums";
@@ -23,24 +25,44 @@ export function cleanGuessName(teaName: string): string {
 }
 
 export const TEA_TYPE_LABELS: Record<string, string> = {
-  BLACK: "Té Negro",
+  BLACK: "Té negro",
   BLEND: "Mezcla",
   CHAI: "Chai",
-  GREEN: "Té Verde",
-  HERBAL: "Infusión",
+  GREEN: "Té verde",
+  HERBAL: "Infusión de hierbas",
   MATCHA: "Matcha",
   MATE: "Mate",
-  OOLONG: "Té Azul (Oolong)",
-  RED: "Té Rojo (Pu-Ehr)",
+  OOLONG: "Té azul (Oolong)",
+  RED: "Té rojo (Pu-erh)",
   ROOIBOS: "Rooibos",
-  WHITE: "Té Blanco",
+  WHITE: "Té blanco",
 };
 
-/** Every tea type as a select option, sorted by its label. */
+/** The order the selects list the types in: the teas first, then the other plants, «Mezcla» last. */
+const TEA_TYPE_ORDER: readonly string[] = [
+  "BLACK",
+  "GREEN",
+  "WHITE",
+  "OOLONG",
+  "RED",
+  "MATCHA",
+  "MATE",
+  "ROOIBOS",
+  "CHAI",
+  "HERBAL",
+  "FRUIT",
+  "BLEND",
+];
+
+/** Every tea type the database knows as a select option, in TEA_TYPE_ORDER; a type missing there goes last. */
 export function toTeaTypeOptions(): SelectOption[] {
+  const rank = (value: string) => {
+    const index = TEA_TYPE_ORDER.indexOf(value);
+    return index === -1 ? TEA_TYPE_ORDER.length : index;
+  };
   return Object.values(TeaType)
     .map((value) => ({ id: value, name: TEA_TYPE_LABELS[value] ?? value }))
-    .toSorted((first, second) => first.name.localeCompare(second.name));
+    .toSorted((first, second) => rank(first.id) - rank(second.id));
 }
 
 export const EDITION_STATUS_LABELS: Record<EditionStatus, string> = {
@@ -56,4 +78,5 @@ export function toParticipantName(participation: ParticipantNameSource): null | 
   return participation.user?.username ?? participation.guestName;
 }
 
-export { cn } from "cn";
+// The page widths of globals.css, so that a width and its override (`max-w-reading`, `max-w-none`) merge.
+export const cn = createCn({ extend: { theme: { container: ["narrow", "reading", "wide", "shell"] } } });
