@@ -4,10 +4,19 @@ import { TeaType } from "@/generated/prisma/enums";
 import { MAX_IMAGE_BYTES } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
+/** How long a tea's description may be, line breaks counted as one character each. */
+export const MAX_TEA_DESCRIPTION_LENGTH = 120;
+
 const teaFields = {
   addMilk: z.boolean(),
   canReinfuse: z.boolean(),
-  description: z.string().trim().max(120, "La descripción admite hasta 120 caracteres.").optional(),
+  description: z
+    .string()
+    // A multipart submit sends each line break as CRLF, while the field's maxLength and counter count one character.
+    .overwrite((value) => value.replace(/\r\n?/g, "\n"))
+    .trim()
+    .max(MAX_TEA_DESCRIPTION_LENGTH, `La descripción admite hasta ${MAX_TEA_DESCRIPTION_LENGTH} caracteres.`)
+    .optional(),
   hasTheine: z.boolean(),
   images: z
     .array(

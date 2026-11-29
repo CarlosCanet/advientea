@@ -12,13 +12,19 @@ import TeaBox from "@/components/day/TeaBox";
 import PreviewBanner from "@/components/tea-form/PreviewBanner";
 import { toDayDateLabel } from "@/lib/day-view";
 
-// Not a day id (those are cuids), so folding a section here never touches a real day's memory.
-const PREVIEW_WITHOUT_DAY_KEY = "preview-without-day";
+// Never a bare day id (those are cuids), so folding a section here never touches a real day's memory.
+const PREVIEW_KEY_PREFIX = "preview";
 
 interface TeaDayPreviewProps {
+  /** What the banner says the preview is; in the second person unless someone else's tea is being edited. */
+  bannerText?: string;
   /** Who brought it, for the label's signature; null when there is no name to show. */
   bringerName: null | string;
   day: null | { dayNumber: number; id: string; year: number };
+  /** The line in the game's place. */
+  guessText?: string;
+  /** The large title while there is no day. */
+  noDayTitle?: string;
   /** The tea as saved: the preview never shows what the form has not saved. */
   tea: Tea & { story: null | StoryTeaWithImages };
 }
@@ -27,9 +33,16 @@ interface TeaDayPreviewProps {
  * The participant's day as the others will see it once all of it is out, made of the day page's own parts. The
  * three tea pages build it on the server and hand it to the form, which shows it in place of itself.
  */
-export default function TeaDayPreview({ bringerName, day, tea }: TeaDayPreviewProps) {
+export default function TeaDayPreview({
+  bannerText = "Así verán los demás tu día, con todo desvelado. Solo se ve lo guardado.",
+  bringerName,
+  day,
+  guessText = "Aquí los demás adivinarán tu té y quién lo trae.",
+  noDayTitle = "Tu té",
+  tea,
+}: TeaDayPreviewProps) {
   const story = hasStoryContent(tea.story) ? tea.story : null;
-  const memoryKey = day?.id ?? PREVIEW_WITHOUT_DAY_KEY;
+  const memoryKey = `${PREVIEW_KEY_PREFIX}-${day?.id ?? "without-day"}`;
   return (
     <DayTimerProvider>
       <DayTabsProvider defaultTab="informate" tabs={toDayTabs(Boolean(story), "guess")}>
@@ -47,7 +60,7 @@ export default function TeaDayPreview({ bringerName, day, tea }: TeaDayPreviewPr
               }}
             />
           }
-          notice={<PreviewBanner />}
+          notice={<PreviewBanner text={bannerText} />}
           sections={{
             informate: (
               <InformaTe
@@ -73,7 +86,7 @@ export default function TeaDayPreview({ bringerName, day, tea }: TeaDayPreviewPr
                   </>
                 }
               >
-                <p className="text-center text-base">Aquí los demás adivinarán tu té y quién lo trae.</p>
+                <p className="text-center text-base">{guessText}</p>
               </SideCard>
             ),
             sideTab: "guess",
@@ -85,7 +98,7 @@ export default function TeaDayPreview({ bringerName, day, tea }: TeaDayPreviewPr
             day ? (
               <DayTitle date={toDayDateLabel(day.year, day.dayNumber)} title={`Día ${day.dayNumber}`} />
             ) : (
-              <DayTitle title="Tu té" />
+              <DayTitle title={noDayTitle} />
             )
           }
         />

@@ -29,7 +29,16 @@ async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string 
       day={tea.participation.day}
       heading={`Té de ${name ?? "Cuenta borrada"}`}
       noDayTitle="Sin día"
-      preview={<TeaDayPreview bringerName={name} day={tea.participation.day} tea={tea} />}
+      preview={
+        <TeaDayPreview
+          bannerText={`Así verán los demás ${name ? `el día de ${name}` : "este día"}, con todo desvelado. Solo se ve lo guardado.`}
+          bringerName={name}
+          day={tea.participation.day}
+          guessText="Aquí los demás adivinarán el té y quién lo trae."
+          noDayTitle="Sin día"
+          tea={tea}
+        />
+      }
       submitLabel="Guardar cambios"
       tea={tea}
       teaId={teaId}

@@ -11,9 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { MAX_TEA_DESCRIPTION_LENGTH } from "@/lib/schemas/tea";
 import { toTeaTypeOptions } from "@/lib/utils";
-
-const MAX_DESCRIPTION_LENGTH = 120;
 
 interface TeaLabelFieldsProps {
   /** How long the description is now, for its counter. */
@@ -125,14 +124,14 @@ export default function TeaLabelFields({
             className={CREAM_FIELD}
             defaultValue={values.description}
             id={fieldId("description")}
-            maxLength={MAX_DESCRIPTION_LENGTH}
+            maxLength={MAX_TEA_DESCRIPTION_LENGTH}
             name="description"
             placeholder="Por ejemplo: Té Pu-Erh con chocolate blanco y violetas"
             rows={2}
           />
           <p className="self-end text-sm text-honey-foreground/80 tabular-nums" id={counterId}>
             <span className="sr-only">Caracteres: </span>
-            {descriptionLength} / {MAX_DESCRIPTION_LENGTH}
+            {descriptionLength} / {MAX_TEA_DESCRIPTION_LENGTH}
           </p>
           <FieldError id={errorIdOf("description")}>{errorOf("description")}</FieldError>
         </div>

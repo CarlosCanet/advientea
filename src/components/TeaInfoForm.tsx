@@ -93,6 +93,11 @@ function toFocusTarget(element: HTMLElement): HTMLElement {
 function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps) {
   const [state, action, isPending] = useActionState(saveAction, initialTeaInfoActionResponse);
   const [isPreviewing, setIsPreviewing] = useState(false);
+  /**
+   * The response that was current when the preview opened. The preview opens only with nothing unsaved, so the fields
+   * that come back from it start from the saved tea, not from that response's inputs and errors.
+   */
+  const [responseBeforePreview, setResponseBeforePreview] = useState<null | TeaInfoActionResponse>(null);
   const previewHeadingRef = useRef<HTMLHeadingElement>(null);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const focusAfterSwitch = useRef<null | React.RefObject<HTMLElement | null>>(null);
@@ -115,6 +120,7 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
 
   const showPreview = () => {
     focusAfterSwitch.current = previewHeadingRef;
+    setResponseBeforePreview(state);
     setIsPreviewing(true);
   };
   const exitPreview = () => {
@@ -137,7 +143,7 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
           key={props.tea?.updatedAt.toISOString() ?? "new"}
           onPreview={showPreview}
           previewButtonRef={previewButtonRef}
-          state={state}
+          state={state === responseBeforePreview ? initialTeaInfoActionResponse : state}
           {...props}
         />
       )}

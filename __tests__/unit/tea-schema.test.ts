@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TeaType } from "@/generated/prisma/enums";
-import { teaFormSchema } from "@/lib/schemas/tea";
+import { MAX_TEA_DESCRIPTION_LENGTH, teaFormSchema } from "@/lib/schemas/tea";
 
 const TEA_TYPE_MESSAGE = "Elige el tipo de té.";
 const DESCRIPTION_MESSAGE = "La descripción admite hasta 120 caracteres.";
@@ -167,5 +167,68 @@ describe("teaFormSchema: description", () => {
     expect(messagesAt("description", teaForm({ description: "e".repeat(121), teaType: "" }))).toEqual([
       DESCRIPTION_MESSAGE,
     ]);
+  });
+});
+
+describe("teaFormSchema: line breaks in the description", () => {
+  function parsedDescription(description: string): unknown {
+    const result = teaFormSchema.safeParse(teaForm({ description }));
+    expect(result.success).toBe(true);
+    return result.success ? result.data.description : undefined;
+  }
+
+  it("exports the limit of 120 characters", () => {
+    expect(MAX_TEA_DESCRIPTION_LENGTH).toBe(120);
+  });
+
+  it("turns a CRLF into LF", () => {
+    expect(parsedDescription("Rooibos\r\ncanela")).toBe("Rooibos\ncanela");
+  });
+
+  it("turns a lone CR into LF", () => {
+    expect(parsedDescription("Rooibos\rcanela")).toBe("Rooibos\ncanela");
+  });
+
+  it("turns every break into LF, mixed ones included, and leaves LF as it is", () => {
+    expect(parsedDescription("a\r\nb\rc\nd\r\re")).toBe("a\nb\nc\nd\n\ne");
+  });
+
+  it("reads a CR before a CRLF as two breaks", () => {
+    expect(parsedDescription("a\r\r\nb")).toBe("a\n\nb");
+  });
+
+  it("trims after normalising, so outer CRLFs go", () => {
+    expect(parsedDescription("\r\n  Rooibos\r\ncanela \r\n")).toBe("Rooibos\ncanela");
+  });
+
+  it("accepts 119 characters and one CRLF, 120 after normalising, and saves LF", () => {
+    const description = `${"a".repeat(60)}\r\n${"b".repeat(59)}`;
+    expect(description).toHaveLength(121);
+
+    const parsed = parsedDescription(description);
+
+    expect(parsed).toBe(`${"a".repeat(60)}\n${"b".repeat(59)}`);
+    expect(parsed).toHaveLength(120);
+    expect(parsed).not.toContain("\r");
+  });
+
+  it("accepts several CRLFs that add up to 120 after normalising", () => {
+    const description = ["a".repeat(29), "b".repeat(29), "c".repeat(29), "d".repeat(30)].join("\r\n");
+    expect(description).toHaveLength(123);
+
+    expect(parsedDescription(description)).toHaveLength(120);
+  });
+
+  it("refuses 121 characters after normalising, with the same message", () => {
+    const input = teaForm({ description: `${"a".repeat(61)}\r\n${"b".repeat(59)}` });
+
+    expect(teaFormSchema.safeParse(input).success).toBe(false);
+    expect(messagesAt("description", input)).toEqual([DESCRIPTION_MESSAGE]);
+  });
+
+  it("refuses 121 characters after normalising lone CRs", () => {
+    const input = teaForm({ description: `${"a".repeat(60)}\r${"b".repeat(60)}` });
+
+    expect(messagesAt("description", input)).toEqual([DESCRIPTION_MESSAGE]);
   });
 });

@@ -16,7 +16,7 @@ interface TeaPreviewContextValue {
 export const TeaPreviewContext = createContext<null | TeaPreviewContextValue>(null);
 
 /** The honey banner over the preview: what it is, and the way back to the form. */
-export default function PreviewBanner() {
+export default function PreviewBanner({ text }: Readonly<{ text: string }>) {
   const preview = useContext(TeaPreviewContext);
   const headingId = useId();
   return (
@@ -28,7 +28,7 @@ export default function PreviewBanner() {
         <h2 className="text-xl font-semibold outline-none" id={headingId} ref={preview?.headingRef} tabIndex={-1}>
           Vista previa
         </h2>
-        <p className="text-base">Así verán los demás tu día, con todo desvelado. Solo se ve lo guardado.</p>
+        <p className="text-base">{text}</p>
       </div>
       {preview && (
         <Button
