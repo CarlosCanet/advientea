@@ -35,7 +35,9 @@ export default async function RootLayout({
   const { user } = await verifySession();
   return (
     <html className={`${figtree.variable} ${griffy.variable}`} lang="es">
-      <body className="leaf-background min-h-screen antialiased">
+      <body className="min-h-screen bg-background antialiased">
+        {/* Sized to the screen, not the page: on the body, `cover` rescaled the leaves whenever the page grew, as a textarea does while typing. */}
+        <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh leaf-background" />
         <Navbar />
         <main className="pt-(--navbar-height)">{children}</main>
         <Toaster position="top-center" richColors />
