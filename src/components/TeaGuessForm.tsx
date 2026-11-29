@@ -3,20 +3,39 @@ import Form from "next/form";
 import { useActionState, useState } from "react";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
-import { initialTeaGuessActionResponse, SelectOption } from "@/lib/types";
+import { initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
 
 interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
+  previousGuess: null | PreviousGuessValues;
   teaTypeOptions: Array<SelectOption>;
   users: Array<SelectOption>;
+}
+
+type GuessFieldValues = { personName: string; teaName: string; teaType: string };
+
+// An empty field keeps the previous value, so it changes nothing, as on the server.
+function isKept(value: string, previousValue: string | undefined): boolean {
+  const trimmed = value.trim();
+  return trimmed === "" || trimmed === (previousValue ?? "");
+}
+
+function toGuessFieldValues(form: HTMLFormElement): GuessFieldValues {
+  const formData = new FormData(form);
+  const toValue = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  return { personName: toValue("personName"), teaName: toValue("teaName"), teaType: toValue("teaType") };
 }
 
 export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
+  previousGuess,
   teaTypeOptions,
   users,
 }: TeaGuessFormProps) {
@@ -25,14 +44,33 @@ export default function TeaGuessForm({
   // gets from defaultValue only when it mounts: a new key per answer remounts the selects with the typed value first.
   const [answerCount, setAnswerCount] = useState(0);
   const [answeredState, setAnsweredState] = useState(state);
+  const [typedValues, setTypedValues] = useState<GuessFieldValues | null>(null);
 
   if (state !== answeredState) {
     setAnsweredState(state);
     setAnswerCount(answerCount + 1);
+    setTypedValues(null);
   }
 
+  const defaultValues: GuessFieldValues = {
+    personName: state.inputs?.personName ?? previousGuess?.personName ?? "",
+    teaName: state.inputs?.teaName ?? previousGuess?.teaName ?? "",
+    teaType: state.inputs?.teaType ?? previousGuess?.teaType ?? "",
+  };
+  const currentValues = typedValues ?? defaultValues;
+  const isUnchanged =
+    previousGuess !== null &&
+    (!canUserGuessPerson || isKept(currentValues.personName, previousGuess.personName)) &&
+    (!canUserGuessTea ||
+      (isKept(currentValues.teaName, previousGuess.teaName) && isKept(currentValues.teaType, previousGuess.teaType)));
+  const previousTeaTypeName = teaTypeOptions.find((type) => type.id === previousGuess?.teaType)?.name;
+
   return (
-    <Form action={action} className="w-full flex flex-col gap-2">
+    <Form
+      action={action}
+      className="w-full flex flex-col gap-2"
+      onChange={(event) => setTypedValues(toGuessFieldValues(event.currentTarget))}
+    >
       {/* personName */}
       {canUserGuessPerson && (
         <>
@@ -41,7 +79,7 @@ export default function TeaGuessForm({
             {/* <FaUser /> */}
             <select
               className="select select-bordered bg-base-200 w-full"
-              defaultValue={state.inputs?.personName ?? ""}
+              defaultValue={defaultValues.personName}
               key={answerCount}
               name="personName"
             >
@@ -62,6 +100,12 @@ export default function TeaGuessForm({
           )}
         </>
       )}
+      {!canUserGuessPerson && previousGuess?.personName && (
+        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
+          <span className="floating-label bg-base-200">Persona proponenTé</span>
+          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousGuess.personName} />
+        </label>
+      )}
       {/* teaName */}
       {canUserGuessTea && (
         <>
@@ -71,7 +115,7 @@ export default function TeaGuessForm({
             <input
               autoComplete="additional-name"
               className="w-full"
-              defaultValue={state.inputs?.teaName ?? ""}
+              defaultValue={defaultValues.teaName}
               name="teaName"
               placeholder="Nombre del té"
               type="text"
@@ -88,7 +132,7 @@ export default function TeaGuessForm({
             {/* <FaUser /> */}
             <select
               className="select select-bordered bg-base-200 w-full"
-              defaultValue={state.inputs?.teaType ?? ""}
+              defaultValue={defaultValues.teaType}
               key={answerCount}
               name="teaType"
             >
@@ -109,11 +153,23 @@ export default function TeaGuessForm({
           )}
         </>
       )}
+      {!canUserGuessTea && previousGuess?.teaName && (
+        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
+          <span className="floating-label bg-base-200">Nombre del té</span>
+          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousGuess.teaName} />
+        </label>
+      )}
+      {!canUserGuessTea && previousTeaTypeName && (
+        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
+          <span className="floating-label bg-base-200">Tipo de Té</span>
+          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousTeaTypeName} />
+        </label>
+      )}
       {!state.success && state.message && (
         <p className="text-xs text-error font-bold text-center mb-2">{state.message}</p>
       )}
       <div className="card-actions justify-center mt-4 gap-2">
-        <button className="btn btn-primary" disabled={isPending} type="submit">
+        <button className="btn btn-primary" disabled={isPending || isUnchanged} type="submit">
           {isPending ? <span className="loading loading-spinner"></span> : "AdivinaTé"}
         </button>
       </div>

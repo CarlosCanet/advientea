@@ -1,17 +1,11 @@
 import { Role } from "@/generated/prisma/enums";
 import { DEFAULT_IMAGE_PROFILE, RankingEntry } from "@/lib/types";
 
-import { getAdvienteaDayState } from "../advientea-rules";
-import {
-  getDayById,
-  getEditionInfo,
-  getGuessesByDayId,
-  getGuessesByYear,
-  getParticipantUserIds,
-  TeaGuessWithGuessedIngredientsAndUser,
-} from "../dal";
+import { getDaySchedule } from "../advientea-rules";
+import { getNow } from "../advientea-time";
+import { getDayById, getEditionInfo, getGuessesByDayId, getGuessesByYear, getParticipantUserIds } from "../dal";
 
-type RankedGuess = TeaGuessWithGuessedIngredientsAndUser;
+type RankedUser = { user: { image: null | string; role: Role; username: string }; userId: string };
 
 // Ties are broken by name, then by id, so the order never depends on the order the database returned.
 function compareByUsername(entry1: { userId: string; username: string }, entry2: { userId: string; username: string }) {
@@ -36,13 +30,13 @@ function compareByPointsThenUsername(
  * Splits the counted guesses by who made them: managers always appear, unranked and after everyone else; anyone
  * else only while they hold a participation in the edition, so someone unenrolled after guessing drops out.
  */
-async function toGuessGroups(
-  guesses: Array<RankedGuess>,
+async function toGuessGroups<Guess extends RankedUser>(
+  guesses: Array<Guess>,
   year: number,
-): Promise<{ managers: Array<RankedGuess>; participants: Array<RankedGuess> }> {
+): Promise<{ managers: Array<Guess>; participants: Array<Guess> }> {
   const participantUserIds = new Set(await getParticipantUserIds(year));
-  const managers: Array<RankedGuess> = [];
-  const participants: Array<RankedGuess> = [];
+  const managers: Array<Guess> = [];
+  const participants: Array<Guess> = [];
   for (const guess of guesses) {
     if (guess.user.role === Role.ADMIN || guess.user.role === Role.EXECUTEAVE) {
       managers.push(guess);
@@ -53,7 +47,12 @@ async function toGuessGroups(
   return { managers, participants };
 }
 
-function toEntry(guess: RankedGuess, points: number) {
+/** Until the names are revealed the ranking is provisional: the points for guessing the author are left out. */
+function toShownPoints(guess: { personPoints: null | number; points: number }, isPersonNameReleased: boolean): number {
+  return isPersonNameReleased ? guess.points : guess.points - (guess.personPoints ?? 0);
+}
+
+function toEntry(guess: RankedUser, points: number) {
   return {
     avatar: guess.user.image ?? DEFAULT_IMAGE_PROFILE,
     points,
@@ -65,8 +64,14 @@ function toEntry(guess: RankedGuess, points: number) {
 export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry> | null> {
   const day = await getDayById(dayId);
   if (!day) return null;
-  const advienteaDayState = getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER, false);
-  const isPersonNameReleased = advienteaDayState.isPersonNameReleased;
+  const { isPersonNameReleased, isTeaReleased } = getDaySchedule(
+    day.dayNumber,
+    await getEditionInfo(day.year),
+    getNow(),
+  );
+  if (!isTeaReleased) {
+    return [];
+  }
   const allGuesses = await getGuessesByDayId(dayId);
   const uniqueGuesses = new Map<string, (typeof allGuesses)[0]>();
   for (const guess of allGuesses) {
@@ -75,33 +80,31 @@ export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry
     }
   }
   const { managers, participants } = await toGuessGroups(Array.from(uniqueGuesses.values()), day.year);
-  const isHidden = (guess: RankedGuess) =>
-    !isPersonNameReleased && !!guess.guessedPersonName && !guess.guessedTeaName && !guess.guessedTeaType;
-  const toShownEntry = (guess: RankedGuess) => toEntry(guess, isHidden(guess) ? -1 : guess.points);
-
-  const scored: Array<RankingEntry> = [];
-  const hidden: Array<RankingEntry> = [];
-  const sortedParticipants = participants.toSorted((pos1, pos2) => {
-    if (pos2.points !== pos1.points) {
-      return pos2.points - pos1.points;
-    }
-    return pos1.createdAt.getTime() - pos2.createdAt.getTime();
+  const toShownGuess = (guess: (typeof allGuesses)[0]) => ({
+    guess,
+    points: toShownPoints(guess, isPersonNameReleased),
   });
-  for (const guess of sortedParticipants) {
-    if (isHidden(guess)) {
-      hidden.push({ ...toShownEntry(guess), rank: null });
-    } else {
-      scored.push({ ...toShownEntry(guess), rank: scored.length + 1 });
-    }
-  }
-  // A hidden manager entry is -1, so sorting by points already puts it after the scored ones, by username.
+
+  const ranked: Array<RankingEntry> = participants
+    .map(toShownGuess)
+    .toSorted((pos1, pos2) => {
+      if (pos2.points !== pos1.points) {
+        return pos2.points - pos1.points;
+      }
+      return pos1.guess.createdAt.getTime() - pos2.guess.createdAt.getTime();
+    })
+    .map(({ guess, points }, index) => ({ ...toEntry(guess, points), rank: index + 1 }));
   const managerEntries: Array<RankingEntry> = managers
-    .map((guess) => ({ ...toShownEntry(guess), rank: null }))
+    .map(toShownGuess)
+    .map(({ guess, points }) => ({ ...toEntry(guess, points), rank: null }))
     .toSorted(compareByPointsThenUsername);
-  return [...scored, ...hidden.toSorted(compareByUsername), ...managerEntries];
+  return [...ranked, ...managerEntries];
 }
 
 export async function getOverallRanking(year: number): Promise<Array<RankingEntry>> {
+  const editionInfo = await getEditionInfo(year);
+  const now = getNow();
+  const isPersonNameReleased = getDaySchedule(editionInfo.lastDayNumber, editionInfo, now).isPersonNameReleased;
   const allGuesses = await getGuessesByYear(year);
   const uniqueGuesses = new Map<string, (typeof allGuesses)[0]>();
   for (const guess of allGuesses) {
@@ -110,12 +113,17 @@ export async function getOverallRanking(year: number): Promise<Array<RankingEntr
       uniqueGuesses.set(compositeKey, guess);
     }
   }
-  const uniqueUserGuesses = new Map<string, (typeof allGuesses)[0]>();
+  // A day's guesses count once its tea is revealed, so the edition ranking never hints at the answer earlier.
+  const userTotals = new Map<string, RankedUser & { points: number }>();
   uniqueGuesses.forEach((guess) => {
-    const currentPoints = uniqueUserGuesses.get(guess.userId)?.points ?? 0;
-    uniqueUserGuesses.set(guess.userId, { ...guess, points: currentPoints + guess.points });
+    if (!getDaySchedule(guess.day.dayNumber, editionInfo, now).isTeaReleased) {
+      return;
+    }
+    const currentPoints = userTotals.get(guess.userId)?.points ?? 0;
+    const points = currentPoints + toShownPoints(guess, isPersonNameReleased);
+    userTotals.set(guess.userId, { points, user: guess.user, userId: guess.userId });
   });
-  const { managers, participants } = await toGuessGroups(Array.from(uniqueUserGuesses.values()), year);
+  const { managers, participants } = await toGuessGroups(Array.from(userTotals.values()), year);
 
   const sortedEntries = participants.map((guess) => toEntry(guess, guess.points)).toSorted(compareByPointsThenUsername);
   // Competition ranking: a tie shares the rank and the next rank skips the tied places (1, 2, 2, 4).

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Day, User } from "@/generated/prisma/client";
 import { createTeaGuess, getAllGuesses, getLastGuess } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
+import { GuessScore } from "@/lib/tea-guess-scoring";
 import { TeaGuessFormData } from "@/lib/types";
 
 describe("Dal tea guess", async () => {
@@ -15,7 +16,8 @@ describe("Dal tea guess", async () => {
   let guessOnlyTeaType: TeaGuessFormData;
   let guessOnlyUsername: TeaGuessFormData;
   let guessOnlyIngredients: TeaGuessFormData;
-  const TEST_POINTS = 300;
+  // Odd values per section, so each column is told apart from the others.
+  const TEST_SCORE: GuessScore = { ingredients: 3, person: 5, teaName: 7, teaType: 11, time: 13, total: 39 };
 
   beforeEach(async () => {
     const participationRecord1 = await prisma.participation.findFirstOrThrow({
@@ -63,12 +65,12 @@ describe("Dal tea guess", async () => {
   });
 
   it("should create a guess correctly", async () => {
-    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_POINTS);
-    const result2 = await createTeaGuess(testUser.id, testDay2.id, guessComplete2, TEST_POINTS);
-    const result3 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaName, TEST_POINTS);
-    const result4 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaType, TEST_POINTS);
-    const result5 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyUsername, TEST_POINTS);
-    const result6 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyIngredients, TEST_POINTS);
+    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
+    const result2 = await createTeaGuess(testUser.id, testDay2.id, guessComplete2, TEST_SCORE);
+    const result3 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaName, TEST_SCORE);
+    const result4 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaType, TEST_SCORE);
+    const result5 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyUsername, TEST_SCORE);
+    const result6 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyIngredients, TEST_SCORE);
     expect(result1).toBeDefined();
     expect(result1?.userId).toBe(testUser.id);
     expect(result1?.dayId).toBe(testDay1.id);
@@ -124,16 +126,16 @@ describe("Dal tea guess", async () => {
   it("should return null when creating a guess for a day that doesn't exist", async () => {
     const day0Id = "random-cuid";
     const dayRecord1 = await prisma.day.findFirst({ where: { id: day0Id } });
-    const result1 = await createTeaGuess(testUser.id, day0Id, guessComplete1, TEST_POINTS);
+    const result1 = await createTeaGuess(testUser.id, day0Id, guessComplete1, TEST_SCORE);
 
     expect(dayRecord1).toBeNull();
     expect(result1).toBeNull();
   });
 
   it("should retrieve the last guess correctly", async () => {
-    await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_POINTS);
+    await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_POINTS);
+    await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_SCORE);
 
     const result = await getLastGuess(testUser.id, testDay1.id);
     expect(result).toBeDefined();
@@ -149,12 +151,77 @@ describe("Dal tea guess", async () => {
     expect(result?.guessedIngredients).toHaveLength(guessComplete2.ingredients!.length);
   });
 
+  it("stores each section and the total", async () => {
+    const created = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
+
+    const row = await prisma.teaGuess.findUniqueOrThrow({ where: { id: created!.id } });
+    expect(row).toMatchObject({
+      ingredientsPoints: 3,
+      personPoints: 5,
+      points: 39,
+      teaNamePoints: 7,
+      teaTypePoints: 11,
+      timePoints: 13,
+    });
+  });
+
+  it("returns the section columns with the last guess", async () => {
+    const older = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
+    const newer = await createTeaGuess(testUser.id, testDay1.id, guessOnlyUsername, {
+      ingredients: 0,
+      person: 200,
+      teaName: 0,
+      teaType: 0,
+      time: 0,
+      total: 200,
+    });
+    await prisma.teaGuess.update({
+      data: { createdAt: new Date("2025-12-01T09:00:00+01:00") },
+      where: { id: older!.id },
+    });
+    await prisma.teaGuess.update({
+      data: { createdAt: new Date("2025-12-01T10:00:00+01:00") },
+      where: { id: newer!.id },
+    });
+
+    const result = await getLastGuess(testUser.id, testDay1.id);
+
+    expect(result).toMatchObject({
+      guessedPersonName: guessOnlyUsername.personName,
+      id: newer!.id,
+      ingredientsPoints: 0,
+      personPoints: 200,
+      points: 200,
+      teaNamePoints: 0,
+      teaTypePoints: 0,
+      timePoints: 0,
+    });
+  });
+
+  it("returns null sections with the last guess of a row from before them", async () => {
+    const legacy = await prisma.teaGuess.create({
+      data: { dayId: testDay1.id, guessedTeaName: "Té de 2025", points: 640, userId: testUser.id },
+    });
+
+    const result = await getLastGuess(testUser.id, testDay1.id);
+
+    expect(result).toMatchObject({
+      id: legacy.id,
+      ingredientsPoints: null,
+      personPoints: null,
+      points: 640,
+      teaNamePoints: null,
+      teaTypePoints: null,
+      timePoints: null,
+    });
+  });
+
   it("should retrieve all guesses correctly", async () => {
-    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_POINTS);
+    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    const result2 = await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_POINTS);
+    const result2 = await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_SCORE);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    const result3 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyIngredients, TEST_POINTS);
+    const result3 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyIngredients, TEST_SCORE);
 
     const resultGuesses = await getAllGuesses(testUser.id, testDay1.id);
     expect(resultGuesses).toHaveLength(3);

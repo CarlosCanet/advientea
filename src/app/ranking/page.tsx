@@ -4,6 +4,7 @@ import { FaAward, FaTrophy } from "react-icons/fa6";
 
 import RankingList from "@/components/RankingList";
 import NoActiveEdition from "@/components/ui/NoActiveEdition";
+import ProvisionalRankingNotice from "@/components/ui/ProvisionalRankingNotice";
 import RankingForParticipantsOnly from "@/components/ui/RankingForParticipantsOnly";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getActiveEdition, getEditionInfo, getSession } from "@/lib/dal";
@@ -41,13 +42,11 @@ export default async function OverallRankingPage() {
       </div>
       {!isInsider ? (
         <RankingForParticipantsOnly />
-      ) : advienteaDayState.isPersonNameReleased ? (
-        <RankingList currentUserId={session.user.id} ranking={ranking} />
       ) : (
-        <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center text-xl font-[Griffy]">
-          <div className="skeleton skeleton-text text-base-200">El ranking aún no está disponible.</div>
-          <div className="skeleton skeleton-text text-base-200">Ten paciencia y vuelve pronto.</div>
-        </div>
+        <>
+          {!advienteaDayState.isPersonNameReleased && <ProvisionalRankingNotice />}
+          <RankingList currentUserId={session.user.id} ranking={ranking} />
+        </>
       )}
     </div>
   );

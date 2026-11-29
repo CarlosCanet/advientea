@@ -1,14 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 
-import { createTeaGuess, getAllGuesses, requireSession } from "@/lib/dal";
+import { createTeaGuess, getLastGuess, requireSession } from "@/lib/dal";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import {
-  calculateCarriedGuessPoints,
-  calculatePointsFromGuess,
+  calculateGuessScoreForDay,
   canUserGuessPerson,
   canUserGuessTea,
-  toMergedGuess,
+  toNextGuess,
+  toNextGuessScore,
   validateTeaGuess,
 } from "@/lib/services/tea-guess-service";
 import { TeaGuessActionResponse } from "@/lib/types";
@@ -32,28 +32,24 @@ export async function submitTeaGuess(
         success: false,
       };
     }
-    const userGuessTea =
-      validatedFields.data.ingredients || validatedFields.data.teaName || validatedFields.data.teaType;
-    const userGuessPerson = validatedFields.data.personName;
-    const canGuessPerson = await canUserGuessPerson(dayId, { role, userId });
-    const canGuessTea = await canUserGuessTea(dayId, { role, userId });
-
-    if (userGuessPerson && !canGuessPerson) {
+    const previous = await getLastGuess(userId, dayId);
+    const next = toNextGuess(previous, validatedFields.data);
+    if (!next.hasChange) {
+      console.warn("[submitTeaGuess] rejected: nothing changed");
+      return { inputs, message: "No has cambiado nada.", success: false };
+    }
+    if (next.changes.personName && !(await canUserGuessPerson(dayId, { role, userId }))) {
       return { inputs, message: "No puedes adivinar la persona de este día", success: false };
     }
-    if (userGuessTea && !canGuessTea) {
+    if (next.hasTeaChange && !(await canUserGuessTea(dayId, { role, userId }))) {
       return { inputs, message: "No puedes adivinar el té de este día", success: false };
     }
 
-    const [previous] = await getAllGuesses(userId, dayId);
-    const merged = toMergedGuess(previous, validatedFields.data);
-    const points = merged.isTeaCarried
-      ? await calculateCarriedGuessPoints(dayId, merged)
-      : await calculatePointsFromGuess(dayId, merged.guess);
-    if (points === null) {
+    const rescored = await calculateGuessScoreForDay(dayId, next.guess);
+    if (!rescored) {
       return { inputs, message: "Ese día no existe", success: false };
     }
-    await createTeaGuess(userId, dayId, merged.guess, points);
+    await createTeaGuess(userId, dayId, next.guess, toNextGuessScore(previous, next, rescored));
     revalidatePath("/teaDay");
 
     return { message: "Respuesta guardada", success: true };

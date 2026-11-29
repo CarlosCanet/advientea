@@ -4,10 +4,10 @@ import { BsFillPatchQuestionFill } from "react-icons/bs";
 
 import { TeaType } from "@/generated/prisma/enums";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
+import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getLastGuess, getSession } from "@/lib/dal";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
-import { SelectOption } from "@/lib/types";
+import { PreviousGuessValues, SelectOption } from "@/lib/types";
 import { TEA_TYPE_LABELS, toParticipantName } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
@@ -36,7 +36,16 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return null;
   }
 
-  const [dayForGuessing, users] = await Promise.all([getDayForGuessing(dayId), getAssignees(day.year)]);
+  const [dayForGuessing, users, lastGuess] = await Promise.all([
+    getDayForGuessing(dayId),
+    getAssignees(day.year),
+    getLastGuess(viewer.userId, dayId),
+  ]);
+  const previousGuess: null | PreviousGuessValues = lastGuess && {
+    personName: lastGuess.guessedPersonName ?? undefined,
+    teaName: lastGuess.guessedTeaName ?? undefined,
+    teaType: lastGuess.guessedTeaType ?? undefined,
+  };
 
   const userList: Array<SelectOption> = users
     .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
@@ -71,6 +80,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
               canUserGuessPerson={canGuessPerson}
               canUserGuessTea={canGuessTea}
               dayId={dayId}
+              previousGuess={previousGuess}
               teaTypeOptions={teaTypeOptions}
               users={userList}
             />

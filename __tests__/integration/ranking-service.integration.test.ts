@@ -1,402 +1,381 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Day, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
-import { createTeaGuess } from "@/lib/dal";
+import { Day, TeaType, User } from "@/generated/prisma/client";
+import { EditionStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { getDailyRanking, getOverallRanking } from "@/lib/services/ranking-service";
 
+// The seed's 2025 edition is active with five days (as many as participants): day 1 is Deinos's, day 2 the guest's,
+// days 3 to 5 Ñita's, Sony's and mikoalilla's. A day's tea comes out at 20:00 Madrid (UTC+1 in December) of that
+// day, the names on day 5 at 20:00. The seed enrols Deinos (EXECUTEAVE), Ñita, Sony and mikoalilla (USER) and a
+// guest; CarlosC (ADMIN) has no participation. Only Date is faked: the database driver keeps its real timers. Outside
+// a faked clock, the real one is long past every 2025 reveal.
+
+const NAMES_HIDDEN = "2025-12-03T12:00:00+01:00";
+const DAY_3_TEA_OUT = "2025-12-03T20:30:00+01:00";
+const NAMES_OUT = "2025-12-06T12:00:00+01:00";
+
+type StoredGuess = {
+  at?: string;
+  // A row from before the sections: every section null, only the total.
+  legacy?: boolean;
+  personName?: null | string;
+  personPoints?: number;
+  points: number;
+  teaName?: null | string;
+  teaType?: null | TeaType;
+};
+
+function summary(ranking: Awaited<ReturnType<typeof getDailyRanking>>) {
+  return (ranking ?? []).map(({ points, rank, userId }) => ({ points, rank, userId }));
+}
+
 describe("Ranking service", () => {
-  let user1: User;
-  let user2: User;
-  let user3: User;
-  let day1: Day;
-  let day2: Day;
-  let apple: TeaIngredient;
-  let lemon: TeaIngredient;
-  let cinnamon: TeaIngredient;
+  let sony: User;
+  let miko: User;
+  let nita: User;
+  let manager: User;
+  let admin: User;
+  let days: Day[];
+  let sequence: number;
+
   beforeEach(async () => {
-    // The seed's manager (Deinos) and admin (CarlosC) always go last, so the ranked players are three of its USERs.
-    user1 = await prisma.user.findFirstOrThrow({ where: { username: "Sony" } });
-    user2 = await prisma.user.findFirstOrThrow({ where: { username: "mikoalilla" } });
-    user3 = await prisma.user.findFirstOrThrow({ where: { username: "Ñita" } });
-    day1 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 1, year: 2025 } });
-    day2 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 2, year: 2025 } });
-    apple = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Manzana" } });
-    lemon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Limón" } });
-    cinnamon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Canela" } });
+    sony = await prisma.user.findFirstOrThrow({ where: { username: "Sony" } });
+    miko = await prisma.user.findFirstOrThrow({ where: { username: "mikoalilla" } });
+    nita = await prisma.user.findFirstOrThrow({ where: { username: "Ñita" } });
+    manager = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
+    admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
+    days = await prisma.day.findMany({ orderBy: { dayNumber: "asc" }, where: { year: 2025 } });
+    sequence = 0;
   });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  function day(dayNumber: number): Day {
+    return days.find((candidate) => candidate.dayNumber === dayNumber)!;
+  }
+
+  /**
+   * Writes a guess row straight to the database, sections included: the person's share is `personPoints`, the rest
+   * of the total sits in the tea name. createdAt is pinned: `at`, or one second after the previous row.
+   */
+  async function storeGuess(
+    user: User,
+    dayNumber: number,
+    { at, legacy = false, personName = null, personPoints = 0, points, teaName = "Un té", teaType = null }: StoredGuess,
+  ) {
+    sequence += 1;
+    const createdAt = at ? new Date(at) : new Date(Date.UTC(2025, 10, 30, 12, 0, sequence));
+    const sections = legacy
+      ? { ingredientsPoints: null, personPoints: null, teaNamePoints: null, teaTypePoints: null, timePoints: null }
+      : { ingredientsPoints: 0, personPoints, teaNamePoints: points - personPoints, teaTypePoints: 0, timePoints: 0 };
+    return prisma.teaGuess.create({
+      data: {
+        createdAt,
+        dayId: day(dayNumber).id,
+        guessedPersonName: personName,
+        guessedTeaName: teaName,
+        guessedTeaType: teaType,
+        points,
+        userId: user.id,
+        ...sections,
+      },
+    });
+  }
+
+  /** Only the person guessed: all its points are the person's. */
+  function personOnly(points: number): StoredGuess {
+    return { personName: "Alguien", personPoints: points, points, teaName: null };
+  }
+
+  function freezeAt(now: string) {
+    vi.stubEnv("ADVIENTEA_FAKE_NOW", "");
+    vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
+  }
+
   describe("getDailyRanking", () => {
-    it("should order users by points", async () => {
-      // User2: good guess on name, wrong type (740 points) => 180 name + 180 person + 0 type + 180 ingredients + 200 time
-      await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Deino", teaName: "Ruta desierto", teaType: TeaType.HERBAL },
-        740,
-      );
-
-      // User1: perfect guess (1000 points) => 200 name + 200 person + 200 type + 200 ingredients + 200 time
-      await createTeaGuess(
-        user1.id,
-        day1.id,
-        {
-          ingredients: [apple.id, lemon.id],
-          personName: "Deinos",
-          teaName: "Ruta del desierto",
-          teaType: TeaType.ROOIBOS,
-        },
-        1000,
-      );
-
-      // User3: partial guess (580 points) => 100 name + 160 person + 200 type + 0 ingredients + 120 time
-      await createTeaGuess(
-        user3.id,
-        day1.id,
-        { ingredients: [], personName: "David", teaName: "Desierto", teaType: TeaType.ROOIBOS },
-        580,
-      );
-
-      const ranking = await getDailyRanking(day1.id);
-
-      expect(ranking).not.toBeNull();
-      expect(ranking![0].points).toBe(1000);
-      expect(ranking![1].points).toBe(740);
-      expect(ranking![2].points).toBe(580);
+    it("returns null for a day that does not exist", async () => {
+      expect(await getDailyRanking("no-such-day")).toBeNull();
     });
 
-    it("should break ties base on who guessed EARLIER", async () => {
-      // User3: 780 points => 160 name + 200 person + 200 type + 20 ingredients + 200 time
-      const guess1 = await createTeaGuess(
-        user3.id,
-        day2.id,
-        { ingredients: [], personName: "Sony", teaName: "Té especial", teaType: TeaType.OOLONG },
-        780,
-      );
+    it("orders the participants by points, ranked 1..n", async () => {
+      await storeGuess(miko, 1, { points: 740 });
+      await storeGuess(sony, 1, { points: 1000 });
+      await storeGuess(nita, 1, { points: 580 });
 
-      // User2: 780 points => 140 name + 40 person + 200 type + 200 ingredients + 200 time
-      const guess2 = await createTeaGuess(
-        user2.id,
-        day2.id,
-        { ingredients: [], personName: "miko", teaName: "Especial", teaType: TeaType.OOLONG },
-        780,
-      );
-
-      // User1: lower score (390 points) => 90 name + 0 person + 100 type + 0 ingredients + 200 time
-      const guess3 = await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [], teaName: "Oolong", teaType: TeaType.BLACK },
-        390,
-      );
-
-      const date = new Date();
-      await Promise.all([
-        prisma.teaGuess.update({ data: { createdAt: date }, where: { id: guess1!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 5000) }, where: { id: guess2!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 10000) }, where: { id: guess3!.id } }),
+      expect(summary(await getDailyRanking(day(1).id))).toEqual([
+        { points: 1000, rank: 1, userId: sony.id },
+        { points: 740, rank: 2, userId: miko.id },
+        { points: 580, rank: 3, userId: nita.id },
       ]);
-
-      const ranking = await getDailyRanking(day2.id);
-
-      expect(ranking).not.toBeNull();
-      expect(ranking![0].points).toBe(780);
-      expect(ranking![0].userId).toBe(user3.id);
-      expect(ranking![1].points).toBe(780);
-      expect(ranking![1].userId).toBe(user2.id);
-      expect(ranking![2].points).toBe(390);
-      expect(ranking![2].userId).toBe(user1.id);
     });
 
-    it("should only count the LAST guess of a user for that day", async () => {
-      // User1: good guess (410 points) => 160 name + 0 person + 0 type + 200 ingredients + 50 time
-      const guess1 = await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.GREEN },
-        410,
-      );
+    it("breaks a tie by who guessed earlier", async () => {
+      await storeGuess(sony, 2, { at: "2025-12-02T12:00:10+01:00", points: 390 });
+      await storeGuess(miko, 2, { at: "2025-12-02T12:00:05+01:00", points: 780 });
+      await storeGuess(nita, 2, { at: "2025-12-02T12:00:00+01:00", points: 780 });
 
-      // User2: moderate guess (446 points) => 80 name + 0 person + 200 type + 66 ingredients + 100 time
-      await createTeaGuess(
-        user2.id,
-        day2.id,
-        { ingredients: [cinnamon.id], teaName: "Chai", teaType: TeaType.BLACK },
-        446,
-      );
-
-      // User1: better guess (656 points) => 160 name + 180 person + 200 type + 66 ingredients + 50 time
-      const guess2 = await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [cinnamon.id], personName: "Ñita", teaName: "Pakistani", teaType: TeaType.BLACK },
-        656,
-      );
-
-      // User1: Best guess (716 points) => 200 name + 200 person + 200 type + 66 ingredients + 50 time
-      const guess3 = await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [cinnamon.id], personName: "Anónimo", teaName: "Té pakistaní", teaType: TeaType.BLACK },
-        716,
-      );
-
-      const date = new Date();
-      await Promise.all([
-        prisma.teaGuess.update({ data: { createdAt: date }, where: { id: guess1!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 5000) }, where: { id: guess2!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 10000) }, where: { id: guess3!.id } }),
+      expect(summary(await getDailyRanking(day(2).id))).toEqual([
+        { points: 780, rank: 1, userId: nita.id },
+        { points: 780, rank: 2, userId: miko.id },
+        { points: 390, rank: 3, userId: sony.id },
       ]);
-
-      const ranking = await getDailyRanking(day2.id);
-
-      expect(ranking).not.toBeNull();
-      expect(ranking![0].points).toBe(716);
-      expect(ranking![0].userId).toBe(user1.id);
-      expect(ranking![1].points).toBe(446);
-      expect(ranking![1].userId).toBe(user2.id);
-    });
-  });
-  describe("getOverallRanking", () => {
-    it("should order users by points", async () => {
-      // User1 940 points: day1 -> 740 points, day2 -> 200 points
-      await createTeaGuess(
-        user1.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Dein", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        740,
-      );
-      await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [apple.id, lemon.id], personName: "Deinos", teaName: "Té Pakistaní", teaType: TeaType.ROOIBOS },
-        200,
-      );
-
-      // User2 1500 points: day1 -> 900 points, day2 -> 600 points
-      await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Deino", teaName: "Ruta desierto", teaType: TeaType.HERBAL },
-        900,
-      );
-      await createTeaGuess(
-        user2.id,
-        day2.id,
-        { ingredients: [apple.id], personName: "miko", teaName: "Té Pakistaní", teaType: TeaType.BLACK },
-        600,
-      );
-
-      // User3 1000 points: day1-> 1000 points
-      await createTeaGuess(
-        user3.id,
-        day1.id,
-        { ingredients: [], personName: "David", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        1000,
-      );
-
-      const ranking = await getOverallRanking(2025);
-
-      expect(ranking).not.toBeNull();
-      expect(ranking![0].points).toBe(1500);
-      expect(ranking![0].userId).toBe(user2.id);
-      expect(ranking![1].points).toBe(1000);
-      expect(ranking![1].userId).toBe(user3.id);
-      expect(ranking![2].points).toBe(940);
-      expect(ranking![2].userId).toBe(user1.id);
     });
 
-    it("should only count the LAST guess of a user for every day", async () => {
-      // User1 940 points: day1 -> 740 points, day2 -> 200 points
-      const guess111 = await createTeaGuess(
-        user1.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Adcc", teaName: "Té especial", teaType: TeaType.ROOIBOS },
-        150,
-      );
-      const guess112 = await createTeaGuess(
-        user1.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Dein", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        740,
-      );
-      await createTeaGuess(
-        user1.id,
-        day2.id,
-        { ingredients: [apple.id, lemon.id], personName: "Deinos", teaName: "Té Pakistaní", teaType: TeaType.ROOIBOS },
-        200,
-      );
+    it("counts only the latest guess of each user", async () => {
+      await storeGuess(sony, 2, { at: "2025-12-02T09:00:00+01:00", points: 900 });
+      await storeGuess(miko, 2, { at: "2025-12-02T09:30:00+01:00", points: 446 });
+      await storeGuess(sony, 2, { at: "2025-12-02T10:00:00+01:00", points: 100 });
 
-      // User2 1500 points: day1 -> 900 points, day2 -> 600 points
-      const guess211 = await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [cinnamon.id], personName: "Deino", teaName: "Ascae té", teaType: TeaType.BLACK },
-        300,
-      );
-      const guess212 = await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Deino", teaName: "Ruta desierto", teaType: TeaType.HERBAL },
-        900,
-      );
-      await createTeaGuess(
-        user2.id,
-        day2.id,
-        { ingredients: [apple.id], personName: "miko", teaName: "Té Pakistaní", teaType: TeaType.BLACK },
-        600,
-      );
-
-      const date = new Date();
-      await Promise.all([
-        prisma.teaGuess.update({ data: { createdAt: date }, where: { id: guess111!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 5000) }, where: { id: guess211!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 10000) }, where: { id: guess112!.id } }),
-        prisma.teaGuess.update({ data: { createdAt: new Date(date.getTime() + 20000) }, where: { id: guess212!.id } }),
+      expect(summary(await getDailyRanking(day(2).id))).toEqual([
+        { points: 446, rank: 1, userId: miko.id },
+        { points: 100, rank: 2, userId: sony.id },
       ]);
-
-      const ranking = await getOverallRanking(2025);
-
-      expect(ranking).not.toBeNull();
-      expect(ranking![0].points).toBe(1500);
-      expect(ranking![0].userId).toBe(user2.id);
-      expect(ranking![1].points).toBe(940);
-      expect(ranking![1].userId).toBe(user1.id);
-    });
-  });
-  // The seed enrols Deinos (EXECUTEAVE), Ñita, Sony and mikoalilla (USER) and a guest in 2025; CarlosC (ADMIN) has no
-  // participation. Outside the "names hidden" block the real clock is long past the 2025 reveal.
-  describe("who appears, and in which group", () => {
-    let admin: User;
-    let manager: User;
-    let outsider: User;
-    beforeEach(async () => {
-      admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
-      manager = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
-      outsider = await prisma.user.create({ data: { email: "fuera@example.com", username: "Fuera" } });
     });
 
-    it("ranks the participants, puts the managers last with no rank and leaves anyone else out of the daily ranking", async () => {
-      await createTeaGuess(user3.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 500);
-      await createTeaGuess(user2.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 300);
-      await createTeaGuess(
-        manager.id,
-        day2.id,
-        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
-        1000,
-      );
-      await createTeaGuess(admin.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 900);
-      await createTeaGuess(
-        outsider.id,
-        day2.id,
-        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
-        800,
-      );
+    it("ranks the participants, puts the managers last with no rank and leaves anyone else out", async () => {
+      const outsider = await prisma.user.create({ data: { email: "fuera@example.com", username: "Fuera" } });
+      await storeGuess(nita, 2, { points: 500 });
+      await storeGuess(miko, 2, { points: 300 });
+      await storeGuess(manager, 2, { points: 1000 });
+      await storeGuess(admin, 2, { points: 900 });
+      await storeGuess(outsider, 2, { points: 800 });
 
-      const ranking = await getDailyRanking(day2.id);
-
-      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 500, rank: 1, userId: user3.id },
-        { points: 300, rank: 2, userId: user2.id },
+      expect(summary(await getDailyRanking(day(2).id))).toEqual([
+        { points: 500, rank: 1, userId: nita.id },
+        { points: 300, rank: 2, userId: miko.id },
         { points: 1000, rank: null, userId: manager.id },
         { points: 900, rank: null, userId: admin.id },
       ]);
     });
 
-    it("does the same in the overall ranking, with competition ranks among the participants", async () => {
-      await createTeaGuess(user3.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 400);
-      await createTeaGuess(user3.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 200);
-      await createTeaGuess(user1.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 600);
-      await createTeaGuess(user2.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 200);
-      await createTeaGuess(
-        manager.id,
-        day2.id,
-        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
-        2000,
-      );
-      await createTeaGuess(admin.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 100);
-      await createTeaGuess(outsider.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 5000);
+    it("carries the username of each entry", async () => {
+      await storeGuess(admin, 2, { points: 100 });
+      await storeGuess(nita, 2, { points: 400 });
 
-      const ranking = await getOverallRanking(2025);
+      const ranking = await getDailyRanking(day(2).id);
+
+      expect(ranking!.map(({ userId, username }) => ({ userId, username }))).toEqual([
+        { userId: nita.id, username: "Ñita" },
+        { userId: admin.id, username: "CarlosC" },
+      ]);
+    });
+
+    describe("while the names are hidden", () => {
+      beforeEach(() => freezeAt(NAMES_HIDDEN));
+
+      it("shows the points without the person's share and orders and ranks by them", async () => {
+        await storeGuess(nita, 2, { personName: "Anónimo", personPoints: 200, points: 1000 });
+        await storeGuess(miko, 2, { points: 900 });
+        await storeGuess(sony, 2, { legacy: true, points: 450 });
+
+        expect(summary(await getDailyRanking(day(2).id))).toEqual([
+          { points: 900, rank: 1, userId: miko.id },
+          { points: 800, rank: 2, userId: nita.id },
+          { points: 450, rank: 3, userId: sony.id },
+        ]);
+      });
+
+      it("shows a person-only guess at 0 with a rank, never «Próximamente»", async () => {
+        await storeGuess(sony, 2, personOnly(200));
+        await storeGuess(miko, 2, { points: 300 });
+
+        expect(summary(await getDailyRanking(day(2).id))).toEqual([
+          { points: 300, rank: 1, userId: miko.id },
+          { points: 0, rank: 2, userId: sony.id },
+        ]);
+      });
+
+      it("breaks a tie in the shown points by who guessed earlier, whatever the stored totals", async () => {
+        await storeGuess(nita, 2, { at: "2025-12-02T11:00:00+01:00", personPoints: 200, points: 700 });
+        await storeGuess(miko, 2, { at: "2025-12-02T10:00:00+01:00", points: 500 });
+
+        expect(summary(await getDailyRanking(day(2).id))).toEqual([
+          { points: 500, rank: 1, userId: miko.id },
+          { points: 500, rank: 2, userId: nita.id },
+        ]);
+      });
+
+      it("puts the managers last with no rank, ordered by their shown points", async () => {
+        await storeGuess(admin, 2, { personPoints: 500, points: 700 });
+        await storeGuess(manager, 2, { points: 300 });
+        await storeGuess(nita, 2, { points: 100 });
+
+        expect(summary(await getDailyRanking(day(2).id))).toEqual([
+          { points: 100, rank: 1, userId: nita.id },
+          { points: 300, rank: null, userId: manager.id },
+          { points: 200, rank: null, userId: admin.id },
+        ]);
+      });
+    });
+
+    it("shows the full points once the names are out", async () => {
+      freezeAt(NAMES_OUT);
+      await storeGuess(nita, 2, { personPoints: 200, points: 1000 });
+      await storeGuess(miko, 2, { points: 900 });
+      await storeGuess(sony, 2, personOnly(200));
+
+      expect(summary(await getDailyRanking(day(2).id))).toEqual([
+        { points: 1000, rank: 1, userId: nita.id },
+        { points: 900, rank: 2, userId: miko.id },
+        { points: 200, rank: 3, userId: sony.id },
+      ]);
+    });
+
+    it("counts no guess of a day whose tea is not out yet, and counts them after 20:00", async () => {
+      await storeGuess(sony, 3, { points: 400 });
+      await storeGuess(manager, 3, { points: 300 });
+
+      freezeAt(NAMES_HIDDEN);
+      expect(summary(await getDailyRanking(day(3).id))).toEqual([]);
+
+      vi.setSystemTime(new Date(DAY_3_TEA_OUT));
+      expect(summary(await getDailyRanking(day(3).id))).toEqual([
+        { points: 400, rank: 1, userId: sony.id },
+        { points: 300, rank: null, userId: manager.id },
+      ]);
+    });
+  });
+
+  describe("getOverallRanking", () => {
+    it("adds up the latest guess of each user per day and orders by the total", async () => {
+      await storeGuess(sony, 1, { at: "2025-12-01T09:00:00+01:00", points: 150 });
+      await storeGuess(sony, 1, { at: "2025-12-01T10:00:00+01:00", points: 740 });
+      await storeGuess(sony, 2, { points: 200 });
+      await storeGuess(miko, 1, { at: "2025-12-01T09:30:00+01:00", points: 300 });
+      await storeGuess(miko, 1, { at: "2025-12-01T11:00:00+01:00", points: 900 });
+      await storeGuess(miko, 2, { points: 600 });
+      await storeGuess(nita, 1, { points: 1000 });
+
+      expect(summary(await getOverallRanking(2025))).toEqual([
+        { points: 1500, rank: 1, userId: miko.id },
+        { points: 1000, rank: 2, userId: nita.id },
+        { points: 940, rank: 3, userId: sony.id },
+      ]);
+    });
+
+    it("ranks the participants, puts the managers last with no rank and leaves anyone else out", async () => {
+      const outsider = await prisma.user.create({ data: { email: "fuera@example.com", username: "Fuera" } });
+      await storeGuess(nita, 1, { points: 400 });
+      await storeGuess(nita, 2, { points: 200 });
+      await storeGuess(sony, 2, { points: 600 });
+      await storeGuess(miko, 1, { points: 200 });
+      await storeGuess(manager, 2, { points: 2000 });
+      await storeGuess(admin, 1, { points: 100 });
+      await storeGuess(outsider, 1, { points: 5000 });
 
       // Ñita and Sony tie at 600: Ñ sorts after N and before S in Spanish.
-      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 600, rank: 1, userId: user3.id },
-        { points: 600, rank: 1, userId: user1.id },
-        { points: 200, rank: 3, userId: user2.id },
+      expect(summary(await getOverallRanking(2025))).toEqual([
+        { points: 600, rank: 1, userId: nita.id },
+        { points: 600, rank: 1, userId: sony.id },
+        { points: 200, rank: 3, userId: miko.id },
         { points: 2000, rank: null, userId: manager.id },
         { points: 100, rank: null, userId: admin.id },
       ]);
     });
-  });
-  // The seed's 2025 edition is active with five days, so its names come out on 5 December at 20:00. Only Date is
-  // faked: the database driver keeps its real timers.
-  describe("while the names are hidden", () => {
-    let admin: User;
-    let manager: User;
-    beforeEach(async () => {
-      admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
-      manager = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
-      vi.stubEnv("ADVIENTEA_FAKE_NOW", "");
-      vi.useFakeTimers({ now: new Date("2025-12-03T12:00:00+01:00"), toFake: ["Date"] });
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.unstubAllEnvs();
-    });
 
-    it("shows the stored daily points and keeps person-only guesses «Próximamente», the managers' included", async () => {
-      // Day 1 belongs to Deinos: Ñita names him and the tea, and keeps every point she was given.
-      await createTeaGuess(
-        user3.id,
-        day1.id,
-        { ingredients: [apple.id], personName: "Deinos", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        1000,
-      );
-      await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [apple.id], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        900,
-      );
-      await createTeaGuess(user1.id, day1.id, { ingredients: [], personName: "Deinos" }, 400);
-      await createTeaGuess(manager.id, day1.id, { ingredients: [], personName: "Anónimo" }, 0);
-      await createTeaGuess(admin.id, day1.id, { ingredients: [], teaName: "Rooibos", teaType: TeaType.ROOIBOS }, 300);
-
-      const ranking = await getDailyRanking(day1.id);
-
-      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 1000, rank: 1, userId: user3.id },
-        { points: 900, rank: 2, userId: user2.id },
-        { points: -1, rank: null, userId: user1.id },
-        { points: 300, rank: null, userId: admin.id },
-        { points: -1, rank: null, userId: manager.id },
-      ]);
-    });
-
-    it("adds up the stored overall points, person scores included, the managers last", async () => {
-      for (const player of [user3, admin]) {
-        await createTeaGuess(
-          player.id,
-          day1.id,
-          { ingredients: [apple.id], personName: "Deinos", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-          1000,
-        );
-        await createTeaGuess(player.id, day2.id, { ingredients: [], personName: "Anónimo" }, 600);
+    it("gives competition ranks, ties ordered by username in Spanish ignoring case and accents, then userId", async () => {
+      // More participants mean more days, so the reveal moves; the real clock is past it anyway.
+      const players: Record<string, User> = {};
+      for (const [index, username] of ["Zoe", "Nora", "beto", "Beto", "Álvaro", "ana"].entries()) {
+        players[username] = await prisma.user.create({ data: { email: `player-${index}@example.com`, username } });
+        await prisma.participation.create({
+          data: { edition: { connect: { year: 2025 } }, user: { connect: { id: players[username].id } } },
+        });
+        await storeGuess(players[username], 1, { points: 400 });
       }
-      await createTeaGuess(
-        user2.id,
-        day1.id,
-        { ingredients: [apple.id], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
-        1000,
-      );
-      await createTeaGuess(user2.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 250);
+      await storeGuess(nita, 1, { points: 400 });
+      await storeGuess(sony, 1, { points: 700 });
+      await storeGuess(miko, 1, { points: 100 });
 
       const ranking = await getOverallRanking(2025);
 
-      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 1600, rank: 1, userId: user3.id },
-        { points: 1250, rank: 2, userId: user2.id },
-        { points: 1600, rank: null, userId: admin.id },
+      expect(ranking!.map(({ userId }) => userId)).toEqual([
+        sony.id,
+        players["Álvaro"].id,
+        players.ana.id,
+        ...[players.beto.id, players.Beto.id].sort(),
+        players.Nora.id,
+        nita.id,
+        players.Zoe.id,
+        miko.id,
+      ]);
+      expect(ranking!.map(({ rank }) => rank)).toEqual([1, 2, 2, 2, 2, 2, 2, 2, 9]);
+    });
+
+    describe("while the names are hidden", () => {
+      beforeEach(() => freezeAt(NAMES_HIDDEN));
+
+      it("adds up the points without the person's share, person-only guesses at 0", async () => {
+        await storeGuess(nita, 1, { personPoints: 200, points: 1000 });
+        await storeGuess(nita, 2, personOnly(600));
+        await storeGuess(miko, 1, { points: 1000 });
+        await storeGuess(miko, 2, { points: 250 });
+        await storeGuess(sony, 1, { legacy: true, points: 300 });
+        await storeGuess(admin, 1, { personPoints: 200, points: 1000 });
+        await storeGuess(admin, 2, personOnly(600));
+
+        expect(summary(await getOverallRanking(2025))).toEqual([
+          { points: 1250, rank: 1, userId: miko.id },
+          { points: 800, rank: 2, userId: nita.id },
+          { points: 300, rank: 3, userId: sony.id },
+          { points: 800, rank: null, userId: admin.id },
+        ]);
+      });
+
+      it("leaves out the guesses of a day whose tea is not out yet, and counts them after 20:00", async () => {
+        await storeGuess(nita, 2, { points: 100 });
+        await storeGuess(nita, 3, { points: 1000 });
+        await storeGuess(sony, 2, { points: 500 });
+        await storeGuess(sony, 4, { points: 1000 });
+        await storeGuess(miko, 3, { personPoints: 100, points: 300 });
+
+        expect(summary(await getOverallRanking(2025))).toEqual([
+          { points: 500, rank: 1, userId: sony.id },
+          { points: 100, rank: 2, userId: nita.id },
+        ]);
+
+        vi.setSystemTime(new Date(DAY_3_TEA_OUT));
+        expect(summary(await getOverallRanking(2025))).toEqual([
+          { points: 1100, rank: 1, userId: nita.id },
+          { points: 500, rank: 2, userId: sony.id },
+          { points: 200, rank: 3, userId: miko.id },
+        ]);
+      });
+
+      it("leaves out a manager's guesses of a day whose tea is not out yet", async () => {
+        await storeGuess(manager, 2, { points: 100 });
+        await storeGuess(manager, 3, { points: 900 });
+        await storeGuess(admin, 3, { points: 900 });
+
+        expect(summary(await getOverallRanking(2025))).toEqual([{ points: 100, rank: null, userId: manager.id }]);
+      });
+    });
+
+    it("adds up the full points once the names are out, every day counted", async () => {
+      freezeAt(NAMES_OUT);
+      await storeGuess(nita, 1, { personPoints: 200, points: 1000 });
+      await storeGuess(nita, 2, personOnly(600));
+      await storeGuess(nita, 5, { points: 50 });
+      await storeGuess(miko, 1, { points: 1000 });
+
+      expect(summary(await getOverallRanking(2025))).toEqual([
+        { points: 1650, rank: 1, userId: nita.id },
+        { points: 1000, rank: 2, userId: miko.id },
+      ]);
+    });
+
+    it("adds up the stored points of an archived edition, rows from before the sections included", async () => {
+      await prisma.edition.update({ data: { status: EditionStatus.ARCHIVED }, where: { year: 2025 } });
+      await storeGuess(nita, 1, { legacy: true, personName: "Deinos", points: 900 });
+      await storeGuess(nita, 2, { legacy: true, points: 100 });
+      await storeGuess(sony, 3, { personPoints: 200, points: 700 });
+
+      expect(summary(await getOverallRanking(2025))).toEqual([
+        { points: 1000, rank: 1, userId: nita.id },
+        { points: 700, rank: 2, userId: sony.id },
       ]);
     });
   });
