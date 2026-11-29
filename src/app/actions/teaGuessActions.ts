@@ -1,12 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 
-import { createTeaGuess, requireSession } from "@/lib/dal";
+import { createTeaGuess, getAllGuesses, requireSession } from "@/lib/dal";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import {
+  calculateCarriedGuessPoints,
   calculatePointsFromGuess,
   canUserGuessPerson,
   canUserGuessTea,
+  toMergedGuess,
   validateTeaGuess,
 } from "@/lib/services/tea-guess-service";
 import { TeaGuessActionResponse } from "@/lib/types";
@@ -43,11 +45,15 @@ export async function submitTeaGuess(
       return { inputs, message: "No puedes adivinar el té de este día", success: false };
     }
 
-    const points = await calculatePointsFromGuess(dayId, validatedFields.data);
+    const [previous] = await getAllGuesses(userId, dayId);
+    const merged = toMergedGuess(previous, validatedFields.data);
+    const points = merged.isTeaCarried
+      ? await calculateCarriedGuessPoints(dayId, merged)
+      : await calculatePointsFromGuess(dayId, merged.guess);
     if (points === null) {
       return { inputs, message: "Ese día no existe", success: false };
     }
-    await createTeaGuess(userId, dayId, validatedFields.data, points);
+    await createTeaGuess(userId, dayId, merged.guess, points);
     revalidatePath("/teaDay");
 
     return { message: "Respuesta guardada", success: true };

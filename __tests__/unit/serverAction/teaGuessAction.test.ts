@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
 import { TeaIngredient } from "@/generated/prisma/client";
 import { Role, TeaType } from "@/generated/prisma/enums";
-import { createTeaGuess, requireSession, TeaGuessWithGuessedIngredients } from "@/lib/dal";
+import { createTeaGuess, getAllGuesses, requireSession, TeaGuessWithGuessedIngredients } from "@/lib/dal";
 import { UnauthenticatedError } from "@/lib/errors";
 import {
   calculatePointsFromGuess,
@@ -15,9 +15,13 @@ import {
 
 vi.mock("@/lib/dal", () => ({
   createTeaGuess: vi.fn(),
+  getAllGuesses: vi.fn(),
   requireSession: vi.fn(),
 }));
-vi.mock("@/lib/services/tea-guess-service", () => ({
+// The merge stays real: with no earlier guess it hands the submitted guess on as it came.
+vi.mock("@/lib/services/tea-guess-service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/tea-guess-service")>()),
+  calculateCarriedGuessPoints: vi.fn(),
   calculatePointsFromGuess: vi.fn(),
   canUserGuessPerson: vi.fn(),
   canUserGuessTea: vi.fn(),
@@ -105,6 +109,7 @@ describe("teaGuessAction", () => {
     vi.mocked(canUserGuessPerson).mockResolvedValue(true);
     vi.mocked(canUserGuessTea).mockResolvedValue(true);
     vi.mocked(calculatePointsFromGuess).mockResolvedValue(200);
+    vi.mocked(getAllGuesses).mockResolvedValue([]);
     vi.mocked(createTeaGuess).mockResolvedValue(mockTeaGuessCreated);
   }
 
@@ -159,7 +164,7 @@ describe("teaGuessAction", () => {
         teaName: "teaname",
         teaType: TeaType.GREEN,
       }),
-      expect.anything(),
+      200,
     );
     expect(revalidatePath).toHaveBeenCalledWith("/teaDay");
   });
@@ -289,6 +294,10 @@ describe("teaGuessAction", () => {
       {
         name: "scoring the guess fails",
         step: () => vi.mocked(calculatePointsFromGuess).mockRejectedValue(new Error("db down")),
+      },
+      {
+        name: "reading the earlier guesses fails",
+        step: () => vi.mocked(getAllGuesses).mockRejectedValue(new Error("db down")),
       },
     ])("when $name unexpectedly", async ({ step }) => {
       passEveryStep();
