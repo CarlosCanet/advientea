@@ -5,46 +5,56 @@ applyTo: "**/*.tsx, **/*.ts, **/*.jsx, **/*.js, **/*.css"
 
 # Copilot Instructions for Adviente
 
+[AGENTS.md](../AGENTS.md) is the source of truth for the toolchain, environments, data-safety rules, architecture and conventions. This file summarises what matters while writing code and adds the styling conventions; where the two disagree, AGENTS.md wins.
+
 ## Project Architecture
 
-This is a Next.js 16.0 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and daisyUI 5.1.23 components.
+This is a Next.js 16 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and daisyUI 5 components.
 
-**Project Type:** Advent Tea Calendar with gamification, user authentication, and daily challenges.
+**Project Type:** Advent Tea Calendar with gamification, user authentication, and daily challenges. Each edition has one day per participant from 1 December, so the calendar length varies: never assume 25 days.
 
 **Key Stack:**
 
-- Next.js 16.0 with App Router (`src/app/` structure)
-- React 19.2 with TypeScript 5
-- Tailwind CSS v4.1.13+ + daisyUI 5.3.9+
-- Turbopack for development and builds (stable in v16)
-- Geist fonts (Sans & Mono) from Next.js font optimization
-- Prisma ORM with PostgreSQL (development)
+- Next.js 16 with App Router (`src/app/` structure)
+- React 19 with TypeScript 5
+- Tailwind CSS v4 + daisyUI 5
+- Turbopack for development and builds
+- Geist fonts (Sans & Mono) from Next.js font optimization, Griffy from Google Fonts in `globals.css`
+- Prisma 7 with `@prisma/adapter-pg` on PostgreSQL (Docker locally, Neon on Vercel)
 - BetterAuth for authentication
-- Resend for email delivery
+- Resend for email delivery on Vercel, Mailpit locally
 - Cloudinary for image management
-- bcryptjs for password hashing
+- Zod 4 for validation
 - fastest-levenshtein for string similarity scoring
-- Vitest + React Testing Library for TDD
+- sonner for toasts, react-icons for icons
+- Sentry for error reporting
+- Vitest for TDD
 
 **Critical Next.js 16 Changes:**
 
 - ⚠️ Dynamic route params are now async: `const { id } = await params`
+- ⚠️ Middleware is now the proxy: `src/proxy.ts`
 - ✅ Server Actions are stable and recommended for forms
 - ✅ Turbopack is production-ready
+- Read the guides in `node_modules/next/dist/docs/` before relying on an API
 
 ## Development Workflows
 
 ### Build & Dev Commands
 
+pnpm only (versions pinned in `mise.toml`):
+
 ```bash
-npm run dev    # Uses --turbopack flag for faster development
-npm run build  # Production build with --turbopack
-npm run start  # Production server
-npm run lint   # ESLint with Next.js config
-npm run test   # Run tests with Vitest
+pnpm dev                # next dev --turbopack
+pnpm build              # scripts/vercel-migrate.mjs, then next build --turbopack
+pnpm start              # Production server
+pnpm lint               # ESLint (flat config)
+pnpm exec tsc --noEmit  # Type-check
+pnpm test:u             # Unit tests with Vitest
+pnpm test:i             # Integration tests against Docker Postgres
 ```
 
-**Critical:** This project uses Turbopack by default - always include `--turbopack` flag in build commands.
+The full command list is in AGENTS.md.
 
 ## CSS & Styling Conventions
 
@@ -53,19 +63,20 @@ npm run test   # Run tests with Vitest
 The project uses **Tailwind CSS v4** with new syntax in `globals.css`:
 
 ```css
-@import "tailwindcss";        /* New v4 import syntax */
-@plugin "daisyui";           /* New v4 plugin syntax */
-@theme inline { ... }        /* New v4 theme definition */
+@import "tailwindcss";          /* New v4 import syntax */
+@plugin "daisyui" { ... }       /* New v4 plugin syntax, with the theme list */
+@plugin "daisyui/theme" { ... } /* Custom daisyUI themes */
+@theme inline { ... }           /* New v4 theme definition */
 ```
 
 **Important:** Use daisyUI component classes following the v5 conventions as defined in `.github/instructions/daisyui.instructions.md`.
 
 ### Color System
 
-Custom CSS variables are integrated with Tailwind:
-
-- `--background` / `--foreground` for theme-aware colors
-- Dark mode support via `prefers-color-scheme`
+- Two custom daisyUI themes in `globals.css`: `advientea-light` (default) and `advientea-dark` (used when the system prefers dark)
+- Use the daisyUI semantic colours (`primary`, `secondary`, `accent`, `neutral`, `base-100`...) rather than raw colours
+- The email templates copy these colours in `src/lib/email-templates/theme.ts`: change both together
+- `--background` / `--foreground` CSS variables also switch with `prefers-color-scheme`
 - Font variables: `--font-geist-sans`, `--font-geist-mono`
 
 ### Component Patterns
@@ -78,10 +89,14 @@ Custom CSS variables are integrated with Tailwind:
 
 ```
 src/app/
-├── layout.tsx        # Root layout with font optimization
+├── layout.tsx        # Root layout: fonts, Navbar, sonner <Toaster />
 ├── page.tsx          # Home page component
-├── globals.css       # Global styles with Tailwind v4 setup
-└── favicon.ico       # App icon
+├── globals.css       # Global styles with Tailwind v4 and the daisyUI themes
+├── actions/          # Server Actions
+└── <feature>/        # Routes
+src/components/       # Shared components (ui/ for the small ones)
+src/lib/              # Rules, services, DAL, schemas, auth, email
+src/proxy.ts          # Deny-by-default session check
 ```
 
 **Layout Requirements:**
@@ -106,7 +121,8 @@ src/app/
 - Use `Metadata` type for page metadata exports
 - Component props use `Readonly<{}>` pattern for children
 - Implement proper error handling with type guards
-- Consider Zod for runtime type validation when handling external data
+- Validate external data with the Zod 4 schemas in `src/lib/schemas/`
+- DAL types follow the naming rules in AGENTS.md
 
 ### State Management Patterns
 
@@ -118,77 +134,73 @@ src/app/
 
 ### Testing
 
-- The project uses Vitest for unit and integration testing.
-- Run tests using the `npm run test` command.
-- Write tests for new components and logic to ensure they are working as expected.
-- Use React Testing Library for testing components.
+- The project uses Vitest with two projects: `unit` (`__tests__/unit`, DAL mocked) and `integration` (`__tests__/integration`, Postgres in Docker).
+- Run them with `pnpm test:u` and `pnpm test:i`.
+- Write tests first for scoring, rules, services and DAL functions.
+- Tests and code are written blind to each other (see AGENTS.md).
 
 ### Data Fetching & Performance
 
-- Direct database queries in Server Components using Prisma
+- Server Components read data through the DAL (`@/lib/dal`), never with Prisma directly
 - Use React Suspense for loading states with fallback UI
 - Implement proper error handling and retry logic
-- Image optimization with `next/image` component is standard
+- Image optimization with `next/image` component is standard; Cloudinary images render with `CldImage` from `next-cloudinary`
 - Font optimization handled in `layout.tsx` with variable CSS approach
 - Route prefetching for better navigation performance
 - Database queries should use indexes for performance (see schema)
 
 ### Database & Prisma Patterns
 
-- Prisma Client generated to `src/generated/prisma/`
-- Use `@prisma/client` imports from generated location
-- Server Components can query database directly
+- Prisma Client generated to `src/generated/prisma/` on install (never edit it)
+- Import models and enums from `@/generated/prisma/client` and `@/generated/prisma/enums`
+- Prisma queries live only in `src/lib/dal/`; services in `src/lib/services/` read through the DAL
 - All database operations should handle errors gracefully
 - Use transactions for multi-step operations
 - Respect cascade delete/update relations defined in schema
+- Main models: `Edition` (one per year: `PREPARING`, `ACTIVE` or `ARCHIVED`), `Day`, `Participation` (mapped to the table `DayAssignment`: a `User` or a guest enrolled in an edition, holding at most one day), `Tea` (belongs to its participation), `StoryTea`, `StoryImage`, `TeaIngredient`, `TeaGuess`, `User`, `RateLimit`
 
 ### Authentication & Authorization
 
-- BetterAuth handles authentication flows (registration, login, password recovery)
-- Password hashing uses bcryptjs
-- User roles: `admin` (full access) and `user` (restricted to assigned day)
-- Protect routes with middleware checks
-- Admin-only pages should verify `isAdmin` flag
-- Users can only edit their assigned day's content (enforced in API routes)
-- Session management handled by BetterAuth
-- Password recovery emails sent via Resend
+- BetterAuth handles accounts, sessions and password hashing, used only through `auth.api` from the server
+- Sign-up with email verification (`/check-email`), sign-in by email and password, password reset by email (`/reset-password`); all rate limited
+- User roles (`Role` enum): `ADMIN` (everything), `EXECUTEAVE` (calendar manager) and `USER`
+- `src/proxy.ts` only checks that a session cookie exists; every page checks the session and role it needs, and every Server Action starts with `requireSession()` or `requireRole(...)`
+- Who may edit a tea is decided by `canEditTea` in `src/lib/advientea-rules.ts`
+- Password reset and verification emails are sent with `sendEmail` in `src/lib/email.ts`
 
 ### Gamification & Business Logic
 
-- Tea guessing: Users submit guesses, points calculated immediately but revealed at 21:00 UTC
-- Scoring algorithm in `src/lib/scoring.ts` (Levenshtein distance using fastest-levenshtein)
+- Tea guessing: users submit guesses, points calculated immediately and shown in the daily ranking from 20:00 (Madrid time)
+- Scoring in `src/lib/tea-guess-scoring.ts` (Levenshtein distance using fastest-levenshtein); guessing rules in `src/lib/services/tea-guess-service.ts`
 - Points stored in `TeaGuess` model, only last guess per user/day counts
-- Daily rankings reset at 21:00 UTC, overall rankings are cumulative
-- Badge awarding logic triggers on specific achievements
-- Reveal time constant: `REVEAL_HOUR` (in `src/lib/constants.ts`)
+- Daily ranking per day, overall ranking cumulative over the edition and shown from 20:00 on its last day
+- Reveal schedule in `src/lib/advientea-rules.ts` (`REVEAL_HOURS`, Madrid time); every rule reads the clock through `getNow()` in `src/lib/advientea-time.ts`
 
-### Form Handling (MVP)
+### Form Handling
 
-- Server Actions for all form submissions (native Next.js 16)
-- HTML5 validation for MVP (required, email, pattern attributes)
-- Progressive enhancement approach: forms work without JavaScript
-- Consider adding Zod validation and react-hook-form post-MVP for enhanced UX
+- Server Actions for all form submissions, used with `useActionState`
+- Validation with the shared Zod schemas; the action returns an `*ActionResponse` (`src/lib/types.ts`) with field errors and the inputs, so the form keeps what the user typed
+- Messages shown with `showActionToast` (`src/lib/action-toast.ts`)
+- User-facing text in Spanish
 
 ### Image Management
 
-- Cloudinary for all image uploads (avatars, tea day images)
-- Store Cloudinary URL in database
-- Store `publicId` for image management/deletion
-- Secure upload with signed URLs
-- Multiple images per StoryTea supported via DayImage model
+- Cloudinary for all image uploads (avatars, tea day images), uploaded from the server with `uploadImage` in `src/lib/cloudinary.ts`
+- Store the Cloudinary `publicId` in the database; it is also used to delete the asset
+- One folder per environment (`assetRoot()`); `deleteAsset` refuses assets outside the environment's folder
+- Multiple images per StoryTea supported via the `StoryImage` model
+- Image size limits in `src/lib/tea-image-limits.ts`
 
 ### Security Considerations
 
 - Input validation and sanitization for user data
-- Proper authentication checks in middleware or route handlers
-- CSRF protection for forms and API routes
-- Rate limiting implementation for API endpoints
-- Secure API route handling with proper HTTP methods
-- Password hashing with bcryptjs (never store plain passwords)
-- Validate user permissions before allowing day edits (users can only edit their assigned day)
-- Admin-only routes must check `isAdmin` flag
-- Cloudinary uploads must use signed URLs
-- Email tokens for password recovery must expire and be single-use
+- Server Actions are public POST endpoints: guard every one (see AGENTS.md)
+- Rate limiting for auth flows with `assertWithinRateLimit` (`src/lib/services/rate-limit-service.ts`)
+- Every password goes through `toNormalizedPassword` (`src/lib/password.ts`)
+- Validate user permissions before allowing tea edits (users can only edit their own tea, until their day is played)
+- Manager pages check the role on the server: `ADMIN` or `EXECUTEAVE`
+- Secret tokens in URLs (guest link, reset and verification links) are scrubbed from Sentry and need `Referrer-Policy: no-referrer`
+- Email tokens for password reset and verification expire after one hour
 
 ### CSS & Styling Standards
 
@@ -197,20 +209,20 @@ src/app/
 - Grid/flex layouts should be responsive: `flex-col sm:flex-row`
 - Maintain semantic HTML structure for accessibility
 - Follow container queries best practices
-- Dark mode support via CSS variables and `prefers-color-scheme`
+- Dark mode support via the `advientea-dark` daisyUI theme and `prefers-color-scheme`
 
 ## External Dependencies & Integration
 
 ### Key Dependencies
 
-- **daisyUI 5.1.23**: Component library with specific v5 syntax rules
+- **daisyUI 5**: Component library with specific v5 syntax rules
 - **@tailwindcss/postcss**: Required for Tailwind v4 processing
-- **eslint-config-next**: Integrated linting with TypeScript support
+- **eslint-config-next**: Integrated linting with TypeScript support, plus `eslint-plugin-perfectionist` and Prettier
 
 ### Browser Support
 
 - Target: `> 1%` (defined in package.json browserslist)
-- Modern browser features available due to Next.js 15 baseline
+- Modern browser features available due to the Next.js 16 baseline
 
 ## Development Environment Setup
 
@@ -220,7 +232,7 @@ Project includes `.vscode/settings.json` with:
 
 - CSS lint rules configured for Tailwind v4 at-rules
 - Tailwind CSS IntelliSense settings
-- TypeScript/React language support
+- ESLint fixes on save
 
 ### PostCSS Configuration
 
@@ -241,21 +253,22 @@ Minimal setup in `postcss.config.mjs` using only `@tailwindcss/postcss` plugin f
 
 Instead of maintaining a rigid file tree, follow these architectural patterns:
 
-- **Global Config**: `src/lib/` for shared logic (auth, scoring, rules), `prisma/` for DB schema.
-- **Routing**: `src/app/[feature-domain]/` pattern (e.g., `teaDay/`, `ranking/`, `admin-dashboard/`).
-- **Auth Pages**: Flat structure `src/app/sign-in`, `src/app/sign-up`, etc.
-- **API**: `src/app/api/[resource]/route.ts` for endpoints.
+- **Global Config**: `src/lib/` for shared logic (auth, scoring, rules), `src/lib/dal/` for data access, `src/lib/services/` for business logic, `prisma/` for DB schema and migrations.
+- **Routing**: `src/app/[feature-domain]/` pattern (e.g., `teaDay/`, `ranking/`, `editions/`).
+- **Auth Pages**: Flat structure `src/app/sign-in`, `src/app/sign-up`, `src/app/reset-password`, `src/app/check-email`.
+- **Server Actions**: `src/app/actions/`.
+- **API**: `src/app/api/[resource]/route.ts` for endpoints (only better-auth and the health checks).
 - **Generated Code**: `src/generated/` (do not edit manually).
 - **Public Assets**: `/public` for static images/icons.
 
 ## Deployment Considerations
 
-- Optimized for Vercel deployment (standard Next.js pattern)
+- Deployed on Vercel: `main` is production, `develop` is staging, every other branch gets a preview
 - Static assets in `/public` directory
 - Production builds use Turbopack optimization
 - Font optimization handled automatically by Next.js
 - Bundle size optimization with proper code splitting
-- Cache invalidation strategies for dynamic content
+- Production is migrated by hand, never by the build (see AGENTS.md)
 
 ## Project-Specific Features & Pages
 
@@ -264,49 +277,51 @@ Instead of maintaining a rigid file tree, follow these architectural patterns:
 #### Authentication Pages
 
 - **Registration (`/sign-up`)**: Secure form with email, username, password validation
-- **Login (`/sign-in`)**: Email/username + password authentication
+- **Login (`/sign-in`)**: Email + password authentication
+- **Email Verification (`/check-email`)**: Asks the new user to confirm their email and can resend the link
 - **Password Recovery (`/reset-password`)**: Email-based password reset flow
 
 #### User Pages
 
 - **Profile (`/profile`)**:
-  - View and edit user information
+  - Edit the username
   - Upload avatar image (Cloudinary)
-  - Display earned badges
-  - Show user statistics
+  - Change password
 
 - **Calendar (`/teaDay`)**:
-  - Grid layout showing all 25 days
-  - Visual indicators for current day, past days, future days
-  - Click on past days to view their content
-  - Highlight user's assigned day
+  - List of the days of the active edition that have opened (managers see them all)
+  - Tea name and contributor once revealed
+  - Click on a day to view its content
 
 - **Tea Day Detail (`/teaDay/[dayId]`)**:
   - Progressive story reveal (storyPart1, storyPart2, storyPart3)
-  - Tea information (name revealed at 21:00 UTC, brewing instructions)
-  - Guess form (input for tea name)
+  - Brewing instructions and timer from 07:00, tea name and where to buy it from 20:00 (Madrid time)
+  - Guess form (tea name, type, ingredients, contributor)
   - YouTube embed (if available)
   - Multiple images from Cloudinary
-  - Display user's guess and points (after 21:00 UTC)
 
-- **Rankings (`/ranking`)**:
-  - Toggle between Daily and Overall views
+- **Rankings (`/ranking`, `/ranking/[dayId]`)**:
+  - Overall and daily views
   - Highlight top 3 users with avatars
   - Display all users with points
-  - Show badges earned
-  - Real-time updates after 21:00 UTC reveals
+  - Refresh themselves at each reveal time (`RevealRefresh`), like the calendar and tea day pages
 
-#### Admin Pages (`src/app/admin-dashboard/`)
+- **My Tea (`/my-tea`)**: A participant writes their tea and story until their day is played
+- **Guest Tea (`/invitado`)**: A guest without an account writes theirs through a secret link
+- **Timer (`/timer`)**: Brewing timer
 
-- **Day Management (`/admin-dashboard/days`)**:
-  - CRUD operations for all days
-  - Edit tea information and story content
-  - Upload images for any day
+#### Manager Pages (`ADMIN` and `EXECUTEAVE`)
 
-- **User Management (`/admin-dashboard/users`)**:
-  - Assign users to specific days (one-to-one)
-  - View user statistics
-  - Manage user roles
+- **Editions (`/editions`, `/editions/[year]`)**:
+  - Create editions, change their status and delete them (`ADMIN` only)
+  - Enrol users and guests, give, swap or take away their days
+  - Copy or renew a guest's secret link
+
+- **Tea Editing (`/edit-tea-info/[teaId]`)**: Edit any tea and its story
+
+- **User Management (`/users`)**:
+  - List users and their emails
+  - Manage user roles (`ADMIN` only)
 
 ### Core Workflows
 
@@ -315,78 +330,57 @@ Instead of maintaining a rigid file tree, follow these architectural patterns:
 1. User visits tea day page
 2. Submits guess via Server Action form (multiple attempts allowed)
 3. Points calculated immediately using Levenshtein distance algorithm (fastest-levenshtein)
-4. Points stored but NOT displayed until 21:00 UTC
-5. At 21:00 UTC: tea name revealed, points shown, rankings updated
+4. Points stored but NOT displayed until 20:00 (Madrid time); a guess of only the contributor stays hidden until the final reveal
+5. At 20:00: tea name revealed, guessing the tea closes, daily ranking shown
 6. Only last guess per user/day counts for scoring
 
 #### Scoring Algorithm
 
 - Located in `src/lib/tea-guess-scoring.ts`
-- Levenshtein distance comparison using `fastest-levenshtein` library
-- Normalized string matching (lowercase, trimmed)
-- Time-based bonuses (earlier guesses may earn more)
-- Points range: 0-100
-- Formula: `similarity = 1 - (distance / maxLength)`, then `points = Math.round(similarity * 100)`
+- Levenshtein distance comparison using `fastest-levenshtein` library on cleaned strings
+- Tea name and contributor: `Math.floor((1 - Math.min(1, distance / originalLength)) * 200)`
+- Tea type: 200 if it matches, 0 otherwise
+- Ingredients: share of the tea's ingredients guessed, times 200
+- Time bonus: 200 before 10:00 (Madrid time), falling to 0 at 20:00
+- The daily score is the sum of the guessed fields plus the time bonus
 
-#### Badge System
+#### Badge System _(Future)_
 
-- Badges defined in `Badge` model
-- Awarded automatically based on achievements:
-  - "First Blood": First correct guess of the day
-  - "Tea Master": Highest total score
-  - "Popular Tea": Your tea guessed by 50%+ users
-  - (More to be defined)
-- Displayed on user profile and rankings
+- `Badge` and `UserBadge` are commented out in the schema; nothing awards badges yet
 
 #### Daily Reveal Cycle
 
-- Constant: `REVEAL_HOUR` (in `src/lib/advientea-rules.ts`)
-- At 21:00 UTC daily:
+- Hours (Madrid time) in `src/lib/advientea-rules.ts`: the day opens at 00:00, brewing instructions and part 1 at 07:00, part 2 at 13:00, part 3 at 18:00, tea at 20:00
+- At 20:00 daily:
   - Tea name revealed
   - User points displayed
-  - Daily ranking calculated and shown
-  - Overall ranking updated
-  - Badges awarded if conditions met
+  - Daily ranking shown
+- At 20:00 on the last day of the edition: contributors revealed and overall ranking shown
 
 ### Form Requirements
 
-#### Story Content Form (User/Admin)
+#### Tea Information Form (`TeaInfoForm`)
 
-- Server Action form with progressive enhancement
-- Fields: storyPart1, storyPart2, storyPart3, youtubeURL, onlyMusic
-- HTML5 validation for required fields
-- Image upload via Cloudinary (multiple images)
-- Non-admin users: Only edit their assigned day
-- Admins: Edit any day
-
-#### Tea Information Form (Admin)
-
-- Server Action form with HTML5 validation
-- Fields: dayNumber, name, infusionTime, hasTheine, canReinfuse, reinfuseNumber, moreIndications, addMilk
-- Validation for required fields
-- Unique dayNumber constraint
+- Used on `/my-tea`, `/edit-tea-info/[teaId]` and `/invitado`
+- Tea fields: teaName, infusionTime, temperature, hasTheine, canReinfuse, reinfuseNumber, moreIndications, addMilk, storeName, urlStore (the form sets neither `teaType` nor the ingredients)
+- Story fields: storyPart1, storyPart2, storyPart3, youtubeURL, onlyMusic, images (Cloudinary)
+- Saved only through `saveTeaForParticipation` (`src/lib/services/participation-tea-service.ts`)
+- `USER` and guests: only their own tea, until their day is played; `EXECUTEAVE`: any tea of an edition that is not archived; `ADMIN`: any tea
 
 ### Testing Strategy (TDD)
 
 #### Unit Tests
 
 - Scoring algorithm logic
-- String similarity functions
-- Badge awarding conditions
-- Date/time utilities (reveal time checks)
+- Reveal schedule and edit rules
+- Services with mocked DAL
+- Server Action guards (`actionsAuthSweep.test.ts`)
 
 #### Integration Tests
 
-- Authentication flows (register, login, password recovery)
-- API routes (guess submission, image upload)
-- Database operations (CRUD, relations)
-
-#### Component Tests
-
-- Form validation and submission
-- Conditional rendering (before/after 19:00)
-- User permission checks (admin vs user)
-- Ranking calculations and display
+- Authentication flows (email verification, password reset, closed better-auth paths)
+- DAL functions and database constraints
+- Ranking service and seed
 
 ## Development Workflow
 
