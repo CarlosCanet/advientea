@@ -63,7 +63,7 @@ export default async function Home() {
     isSignedIn && !isEditionActive && (await getOpenParticipationByUserId(session.user.id)) !== null;
 
   return (
-    <PageContainer className="flex flex-col gap-6" outerClassName="sm:pt-16" width="narrow">
+    <PageContainer className="flex flex-col gap-6" width="reading">
       {isSignedIn && needsProfilePhoto(session.user.image) && (
         <AvatarNudge focusAfterDismissId={HOME_TITLE_ID} userId={session.user.id} />
       )}
