@@ -178,7 +178,7 @@ export type SelectOption = {
 export interface RankingEntry {
   avatar: string;
   points: number;
-  /** `null` for an entry whose points are still hidden: it goes after the scored ones, unranked. */
+  /** `null` for an unranked entry: points still hidden, or a manager (managers always come last, without a place). */
   rank: null | number;
   userId: string;
   username: string;

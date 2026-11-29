@@ -9,8 +9,6 @@ interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
-  ingredients: Array<SelectOption>;
-  teaHasIngredients: boolean;
   teaTypeOptions: Array<SelectOption>;
   users: Array<SelectOption>;
 }

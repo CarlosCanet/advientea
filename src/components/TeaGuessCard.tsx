@@ -4,7 +4,7 @@ import { BsFillPatchQuestionFill } from "react-icons/bs";
 
 import { TeaType } from "@/generated/prisma/enums";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getAllIngredients, getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
+import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { SelectOption } from "@/lib/types";
@@ -36,15 +36,8 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return null;
   }
 
-  const [ingredients, dayForGuessing, users] = await Promise.all([
-    getAllIngredients(),
-    getDayForGuessing(dayId),
-    getAssignees(day.year),
-  ]);
+  const [dayForGuessing, users] = await Promise.all([getDayForGuessing(dayId), getAssignees(day.year)]);
 
-  const ingredientList: Array<SelectOption> =
-    ingredients?.map((ingredient) => ({ id: ingredient.id, name: ingredient.name })) ?? [];
-  const teaHasIngredients: boolean = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
   const userList: Array<SelectOption> = users
     .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
     .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
@@ -78,8 +71,6 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
               canUserGuessPerson={canGuessPerson}
               canUserGuessTea={canGuessTea}
               dayId={dayId}
-              ingredients={ingredientList}
-              teaHasIngredients={teaHasIngredients}
               teaTypeOptions={teaTypeOptions}
               users={userList}
             />
