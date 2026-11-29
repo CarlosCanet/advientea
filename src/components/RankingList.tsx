@@ -16,11 +16,15 @@ interface RankingListProps {
 
 const CURRENT_USER_ANCHOR = "tu-posicion";
 
-const PODIUM_PLACES = [
-  { avatar: "size-16", column: "col-start-2", step: "h-20 text-4xl", surface: "bg-honey text-honey-foreground" },
-  { avatar: "size-12", column: "col-start-1", step: "h-14 text-3xl", surface: "bg-card text-card-foreground" },
-  { avatar: "size-12", column: "col-start-3", step: "h-10 text-2xl", surface: "bg-card text-card-foreground" },
-];
+/** Where the first, second and third podium entries stand: the centre, then the left, then the right. */
+const PODIUM_COLUMNS = ["col-start-2", "col-start-1", "col-start-3"];
+
+// Styled by rank, not by position, so players tied on a rank stand on steps of the same height and colour.
+const PODIUM_STEPS: Record<number, { avatar: string; step: string; surface: string }> = {
+  1: { avatar: "size-16", step: "h-20 text-4xl", surface: "bg-honey text-honey-foreground" },
+  2: { avatar: "size-12", step: "h-14 text-3xl", surface: "bg-card text-card-foreground" },
+  3: { avatar: "size-12", step: "h-10 text-2xl", surface: "bg-card text-card-foreground" },
+};
 
 function toPointsLabel(points: number): string {
   return points === 1 ? "1 punto" : `${points} puntos`;
@@ -57,7 +61,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
       {/* `role="list"`: Safari drops list semantics once `list-style` is none. */}
       <ol aria-label="Clasificación" className="grid grid-cols-3 items-end gap-2 sm:gap-3" role="list">
         {podium.map((entry, index) => {
-          const place = PODIUM_PLACES[index];
+          const place = { column: PODIUM_COLUMNS[index], ...(PODIUM_STEPS[entry.rank ?? 3] ?? PODIUM_STEPS[3]) };
           const isCurrentUser = entry.userId === currentUserId;
           return (
             <li

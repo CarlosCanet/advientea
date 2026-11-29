@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { ChevronDown, LogIn, Trophy, UserPlus } from "lucide-react";
+import { ChevronDown, LogIn, Trophy } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -86,16 +86,13 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return (
       <GuessCardFrame>
         <p className="text-center text-lg font-medium">
-          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Entra para jugar"}
+          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Juegan quienes participan en esta edición."}
         </p>
+        {/* No sign-up here: a new account plays only once a manager enrols it in the edition. */}
         <div className="flex flex-wrap justify-center gap-3">
           <Link className={buttonVariants()} href="/sign-in">
             <LogIn data-icon="inline-start" />
             Entrar
-          </Link>
-          <Link className={buttonVariants({ variant: "outline" })} href="/sign-up">
-            <UserPlus data-icon="inline-start" />
-            Crear cuenta
           </Link>
         </div>
       </GuessCardFrame>
