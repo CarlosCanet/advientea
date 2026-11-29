@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { consumeRateLimit as appConsumeRateLimit } from "@/lib/dal/dal-rate-limit";
+import type {
+  consumeRateLimit as appConsumeRateLimit,
+  peekRateLimit as appPeekRateLimit,
+} from "@/lib/dal/dal-rate-limit";
 import type { prisma as appPrisma } from "@/lib/prisma";
 
 const { ZONE } = vi.hoisted(() => ({
@@ -23,12 +26,13 @@ const HOUR = 3600;
 
 let prisma: typeof appPrisma;
 let consumeRateLimit: typeof appConsumeRateLimit;
+let peekRateLimit: typeof appPeekRateLimit;
 
 beforeAll(async () => {
   // The setup file already loaded the DAL with the default client; load it again so it binds to the one above.
   vi.resetModules();
   ({ prisma } = await import("@/lib/prisma"));
-  ({ consumeRateLimit } = await import("@/lib/dal/dal-rate-limit"));
+  ({ consumeRateLimit, peekRateLimit } = await import("@/lib/dal/dal-rate-limit"));
 });
 
 afterAll(async () => {
@@ -109,6 +113,16 @@ describe(`dal RateLimit with the session TimeZone set to ${ZONE}`, () => {
     expect(await consumeRateLimit(KEY, 5, WINDOW)).toBe(true);
     expect(await countOf(KEY)).toBe(1);
     expect(await windowAge(KEY)).toBeLessThan(5);
+  });
+
+  it("peeks the count shortly before the window ends, and 0 once it is over", async () => {
+    await attempts(KEY, 4, 5);
+    await setWindowAge(KEY, WINDOW - 60);
+    expect(await peekRateLimit(KEY, WINDOW)).toBe(4);
+
+    await setWindowAge(KEY, WINDOW + 1);
+    expect(await peekRateLimit(KEY, WINDOW)).toBe(0);
+    expect(await countOf(KEY)).toBe(4);
   });
 
   it("prunes the rows older than 24 hours and keeps the recent ones", async () => {

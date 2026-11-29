@@ -22,11 +22,24 @@ export default function ProfileForm({ email, imageId, username }: ProfileFormPro
   const [isChangingPassword, setIsChangingPassword] = useState<boolean>(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState<boolean>(false);
   const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
+  // Kept in state: React resets the form after the action, and the server never sends passwords back.
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
   const [imagePreviewURL, setImagePreviewURL] = useState<string>("");
   const [imageErrorMsg, setImageErrorMsg] = useState<string>("");
+  const [answeredState, setAnsweredState] = useState(state);
   const router = useRouter();
+
+  // The form reset empties the file input and it cannot be refilled, so a failed answer drops the preview of an
+  // image that would not be sent again.
+  if (state !== answeredState) {
+    setAnsweredState(state);
+    if (!state.success) {
+      setImagePreviewURL("");
+      setImageErrorMsg("");
+    }
+  }
 
   const passwordError =
     newPassword && newPasswordConfirmation && newPassword !== newPasswordConfirmation
@@ -110,11 +123,12 @@ export default function ProfileForm({ email, imageId, username }: ProfileFormPro
             <IoKeySharp />
             <input
               className="grow"
-              defaultValue={state?.inputs?.currentPassword}
               name="currentPassword"
+              onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Contraseña actual"
               required
               type={showCurrentPassword ? "text" : "password"}
+              value={currentPassword}
             />
             <button
               className="cursor-pointer"
@@ -140,10 +154,10 @@ export default function ProfileForm({ email, imageId, username }: ProfileFormPro
               placeholder="Nueva contraseña"
               required
               type={showNewPassword ? "text" : "password"}
-              value={state?.inputs?.newPassword ?? newPassword}
+              value={newPassword}
             />
             <button className="cursor-pointer" onClick={() => setShowNewPassword(!showNewPassword)} type="button">
-              {showCurrentPassword ? <FaEyeSlash /> : <FaEye />}
+              {showNewPassword ? <FaEyeSlash /> : <FaEye />}
             </button>
           </label>
           {state?.errors?.properties?.newPassword && (
@@ -163,7 +177,7 @@ export default function ProfileForm({ email, imageId, username }: ProfileFormPro
               placeholder="Confirma tu nueva contraseña"
               required
               type={showNewPassword ? "text" : "password"}
-              value={state?.inputs?.newPasswordConfirmation ?? newPasswordConfirmation}
+              value={newPasswordConfirmation}
             />
           </label>
           {passwordError && <p className="text-xs text-error font-bold -mt-2 mb-2">{passwordError}</p>}

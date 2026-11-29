@@ -3,7 +3,6 @@ import { TeaType } from "@/generated/prisma/client";
 export const DEFAULT_IMAGE_PROFILE = "advientea/avatars/kmz6ttle9ihjuosyqyns";
 export interface SignUpFormData {
   email: string;
-  image: File;
   password: string;
   passwordConfirmation?: string;
   username: string;
@@ -23,7 +22,7 @@ export interface SignUpActionResponse {
       };
     };
   };
-  inputs?: SignUpFormData;
+  inputs?: Pick<SignUpFormData, "email" | "username">;
   message: string;
   success: boolean;
 }
@@ -38,6 +37,7 @@ export interface SignInActionResponse {
   errors?: {
     [K in keyof SignInFormData]?: Array<string>;
   };
+  inputs?: Pick<SignInFormData, "email">;
   message: string;
   success: boolean;
 }
@@ -131,7 +131,7 @@ export interface UpdateProfileActionResponse {
       };
     };
   };
-  inputs?: UpdateProfileFormData;
+  inputs?: Pick<UpdateProfileFormData, "username">;
   message: string;
   success: boolean;
 }
@@ -241,3 +241,13 @@ export const initialResetPasswordActionResponse: ResetPasswordActionResponse = {
   message: "",
   success: false,
 };
+
+export interface ResendVerificationActionResponse {
+  /** Seconds until the button may be used again. */
+  cooldownSeconds: number;
+  /** No valid pending verification: the page is dead. */
+  expired?: boolean;
+  message: string;
+  resendsLeft: number;
+  success: boolean;
+}

@@ -47,6 +47,8 @@ const nextConfig: NextConfig = {
       // The password reset token is in the emailed link and in the page it redirects to (?token=).
       { headers: [{ key: "Referrer-Policy", value: "no-referrer" }], source: "/reset-password" },
       { headers: [{ key: "Referrer-Policy", value: "no-referrer" }], source: "/api/auth/reset-password/:token" },
+      // The email verification token is in the query of the emailed link.
+      { headers: [{ key: "Referrer-Policy", value: "no-referrer" }], source: "/api/auth/verify-email" },
     ];
   },
 };

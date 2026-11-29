@@ -21,6 +21,8 @@ import { ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 const PUBLIC_ACTIONS: Record<string, string> = {
   requestPasswordResetAction:
     "whoever forgot the password is signed out; it only asks better-auth to email a link, rate-limited",
+  resendVerificationEmailAction:
+    "the account cannot sign in until it confirms its email; authorised only by the signed pending-verification cookie, rate-limited",
   resetPasswordAction:
     "whoever follows the emailed link is signed out; the one-time token from that link is the proof, checked by better-auth",
   saveGuestTeaAction:
@@ -84,6 +86,8 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "getParticipationByUserId",
     "getTeaById",
     "isParticipationDayPlayed",
+    "isUsernameTaken",
+    "peekRateLimit",
     "placeParticipant",
     "regenerateGuestToken",
     "replaceStoryImages",
@@ -126,6 +130,7 @@ vi.mock("@/lib/auth", () => ({
       getSession: vi.fn().mockResolvedValue(null),
       requestPasswordReset: vi.fn(),
       resetPassword: vi.fn(),
+      sendVerificationEmail: vi.fn(),
       signInEmail: vi.fn(),
       signOut: vi.fn(),
       signUpEmail: vi.fn(),

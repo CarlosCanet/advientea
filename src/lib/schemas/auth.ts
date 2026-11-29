@@ -20,13 +20,6 @@ const passwordSchema = passwordInputSchema
   });
 
 const commonSchema = z.object({
-  image: z
-    .file()
-    .max(2 * 1024 * 1024, {
-      error: "Tamaño de imagen demasiado grande (max 2 MB).",
-    })
-    .mime(ALLOWED_IMAGE_TYPES, { error: "Formato de archivo no permitido." })
-    .optional(),
   username: z.string().trim().min(2, { error: "Introduce un nombre de al menos 2 caracteres." }),
 });
 
@@ -57,6 +50,13 @@ export const signupFormSchema = commonSchema
 export const updateProfileFormSchema = commonSchema
   .extend({
     currentPassword: passwordInputSchema.optional(),
+    image: z
+      .file()
+      .max(2 * 1024 * 1024, {
+        error: "Tamaño de imagen demasiado grande (max 2 MB).",
+      })
+      .mime(ALLOWED_IMAGE_TYPES, { error: "Formato de archivo no permitido." })
+      .optional(),
     newPassword: profileNewPasswordSchema,
     newPasswordConfirmation: profileNewPasswordConfirmationSchema,
   })

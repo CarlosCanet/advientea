@@ -27,3 +27,11 @@ export async function consumeRateLimit(key: string, max: number, windowSeconds: 
   }
   return count <= max;
 }
+
+export async function peekRateLimit(key: string, windowSeconds: number): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+    SELECT "count" FROM "RateLimit"
+    WHERE "key" = ${key} AND "windowStart" > now() - make_interval(secs => ${windowSeconds})
+  `;
+  return rows[0]?.count ?? 0;
+}

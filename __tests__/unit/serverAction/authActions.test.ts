@@ -6,24 +6,34 @@ import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { z } from "zod";
 
+import type { ResendVerificationActionResponse } from "@/lib/types";
+
 import {
   requestPasswordResetAction,
+  resendVerificationEmailAction,
   resetPasswordAction,
   signin,
   signup,
   updateUserProfile,
 } from "@/app/actions/authActions";
+import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
-import { editUser, requireSession } from "@/lib/dal";
+import { editUser, isUsernameTaken, requireSession } from "@/lib/dal";
 import { RateLimitError, UnauthenticatedError } from "@/lib/errors";
 import { resetPasswordFormSchema } from "@/lib/schemas/auth";
-import { assertWithinRateLimit, getClientIP } from "@/lib/services/rate-limit-service";
+import { assertWithinRateLimit, getClientIP, getRateLimitRemaining } from "@/lib/services/rate-limit-service";
 import { createUser } from "@/lib/services/user-service";
+import {
+  readVerificationPending,
+  type VerificationPending,
+  writeVerificationPending,
+} from "@/lib/verification-pending";
 
 vi.mock("@/lib/services/rate-limit-service", () => ({
   assertWithinRateLimit: vi.fn(),
   getClientIP: vi.fn(),
+  getRateLimitRemaining: vi.fn(),
 }));
 vi.mock("@/lib/auth", () => ({
   auth: {
@@ -32,11 +42,18 @@ vi.mock("@/lib/auth", () => ({
       getSession: vi.fn().mockResolvedValue(null),
       requestPasswordReset: vi.fn(),
       resetPassword: vi.fn(),
+      sendVerificationEmail: vi.fn(),
       signInEmail: vi.fn(),
       signOut: vi.fn(),
       signUpEmail: vi.fn(),
     },
   },
+}));
+// The cookie is read and written through these two; the pure helpers of the module stay real.
+vi.mock("@/lib/verification-pending", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/verification-pending")>()),
+  readVerificationPending: vi.fn(),
+  writeVerificationPending: vi.fn(),
 }));
 vi.mock("@/lib/services/user-service", () => ({ createUser: vi.fn() }));
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn(), uploadImage: vi.fn() }));
@@ -44,6 +61,7 @@ vi.mock("@/lib/dal", () => ({
   changeUserRole: vi.fn(),
   consumeRateLimit: vi.fn(),
   editUser: vi.fn(),
+  isUsernameTaken: vi.fn(),
   requireRole: vi.fn(),
   requireSession: vi.fn(),
 }));
@@ -65,6 +83,14 @@ const TOO_MANY_HOUR = "Demasiados intentos. Vuelve a intentarlo dentro de una ho
 const WRONG_CREDENTIALS = "Usuario o contraseña incorrectos";
 const SIGNIN_FAILED = "No se pudo iniciar sesión. Inténtalo de nuevo.";
 const SIGNUP_FAILED = "No se pudo crear la cuenta. Inténtalo de nuevo.";
+// Gone with the /check-email page: neither may come back in any answer.
+const OLD_SIGNUP_SENT = "Te hemos enviado un correo para confirmar tu email";
+const OLD_EMAIL_NOT_VERIFIED = "Todavía no has confirmado tu email";
+const VERIFY_CALLBACK_URL = "/sign-in?email-verified=ok";
+const CHECK_EMAIL = "/check-email";
+const NOW = Date.UTC(2026, 10, 29, 10, 0, 0);
+const HOUR_MS = 60 * 60 * 1000;
+
 // What the rate limiter throws when it cannot decide: no secret, or the database is down.
 const LIMITER_FAILURES: Array<[string, Error]> = [
   ["the secret is missing", new Error("BETTER_AUTH_SECRET is not set")],
@@ -72,6 +98,8 @@ const LIMITER_FAILURES: Array<[string, Error]> = [
 ];
 const EMAIL = "ana@example.com";
 const IP = "203.0.113.7";
+/** What toNewVerificationPending gives for EMAIL at NOW. */
+const NEW_PENDING: VerificationPending = { email: EMAIL, expiresAt: NOW + HOUR_MS, resends: 0, sentAt: NOW };
 
 function signinForm(email = EMAIL, password = "Contraseña1!") {
   const formData = new FormData();
@@ -106,15 +134,27 @@ function loggedText(...spies: Array<{ mock: { calls: unknown[][] } }>) {
 let warn: MockInstance<typeof console.warn>;
 let error: MockInstance<typeof console.error>;
 
+/** The redirect's own error, as Next.js would receive it: its digest names the target. */
+function expectRedirectTo(thrown: unknown, url: string) {
+  expect(thrown).toMatchObject({ digest: expect.stringContaining(`;${url};`), message: "NEXT_REDIRECT" });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  // Only Date is frozen: the pending verification is stamped with Date.now().
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   error = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.mocked(getClientIP).mockResolvedValue(IP);
   vi.mocked(assertWithinRateLimit).mockResolvedValue(undefined);
+  // No rule left to bound it: the cookie's own count decides, as before the server's budget was read.
+  vi.mocked(getRateLimitRemaining).mockResolvedValue(Number.POSITIVE_INFINITY);
+  vi.mocked(readVerificationPending).mockResolvedValue(undefined);
+  vi.mocked(writeVerificationPending).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   warn.mockRestore();
   error.mockRestore();
 });
@@ -155,9 +195,15 @@ describe("signin", () => {
 
     const result = await signin(null, signinForm());
 
-    expect(result).toEqual({ errors: { password: [TOO_MANY] }, message: TOO_MANY, success: false });
+    expect(result).toEqual({
+      errors: { password: [TOO_MANY] },
+      inputs: { email: EMAIL },
+      message: TOO_MANY,
+      success: false,
+    });
     expect(auth.api.signInEmail).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
+    expect(writeVerificationPending).not.toHaveBeenCalled();
   });
 
   it("answers with the message the rate limiter threw", async () => {
@@ -166,7 +212,12 @@ describe("signin", () => {
 
     const result = await signin(null, signinForm());
 
-    expect(result).toEqual({ errors: { password: [thrown] }, message: thrown, success: false });
+    expect(result).toEqual({
+      errors: { password: [thrown] },
+      inputs: { email: EMAIL },
+      message: thrown,
+      success: false,
+    });
   });
 
   it("keeps the email and the ip out of the logs when an attempt is rate-limited", async () => {
@@ -187,7 +238,12 @@ describe("signin", () => {
     it("fails closed: never asks better-auth, never redirects, answers the generic message", async () => {
       const result = await signin(null, signinForm());
 
-      expect(result).toEqual({ errors: { password: [SIGNIN_FAILED] }, message: SIGNIN_FAILED, success: false });
+      expect(result).toEqual({
+        errors: { password: [SIGNIN_FAILED] },
+        inputs: { email: EMAIL },
+        message: SIGNIN_FAILED,
+        success: false,
+      });
       expect(auth.api.signInEmail).not.toHaveBeenCalled();
       expect(redirect).not.toHaveBeenCalled();
     });
@@ -209,8 +265,14 @@ describe("signin", () => {
 
     const result = await signin(null, signinForm());
 
-    expect(result).toEqual({ errors: { password: [WRONG_CREDENTIALS] }, message: WRONG_CREDENTIALS, success: false });
+    expect(result).toEqual({
+      errors: { password: [WRONG_CREDENTIALS] },
+      inputs: { email: EMAIL },
+      message: WRONG_CREDENTIALS,
+      success: false,
+    });
     expect(redirect).not.toHaveBeenCalled();
+    expect(writeVerificationPending).not.toHaveBeenCalled();
   });
 
   it("keeps the email and the ip out of the logs on wrong credentials", async () => {
@@ -225,6 +287,127 @@ describe("signin", () => {
     expect(logged).not.toContain(IP);
   });
 
+  it("asks better-auth with the request's own headers and the verification callback", async () => {
+    const requestHeaders = new Headers({ host: "staging-adviente.vercel.app", "x-test": "request-headers" });
+    vi.mocked(headers).mockResolvedValueOnce(requestHeaders as Awaited<ReturnType<typeof headers>>);
+    vi.mocked(auth.api.signInEmail).mockResolvedValue({} as never);
+
+    await signin(null, signinForm()).catch(() => undefined);
+
+    expect(auth.api.signInEmail).toHaveBeenCalledOnce();
+    const [argument] = vi.mocked(auth.api.signInEmail).mock.calls[0];
+    expect(argument?.body).toEqual(
+      expect.objectContaining({ callbackURL: VERIFY_CALLBACK_URL, email: EMAIL, password: "Contraseña1!" }),
+    );
+    expect(argument?.headers).toBe(requestHeaders);
+  });
+
+  describe("when the account has not confirmed its email", () => {
+    beforeEach(() => {
+      vi.mocked(auth.api.signInEmail).mockRejectedValue(
+        new APIError("FORBIDDEN", { code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }),
+      );
+    });
+
+    it("remembers the email in a new pending verification cookie", async () => {
+      await signin(null, signinForm()).catch(() => undefined);
+
+      expect(vi.mocked(writeVerificationPending).mock.calls).toStrictEqual([[NEW_PENDING, NOW]]);
+    });
+
+    it("keeps the email in the cookie in lower case, whatever case it was typed in", async () => {
+      await signin(null, signinForm("Ana@Example.COM")).catch(() => undefined);
+
+      expect(writeVerificationPending).toHaveBeenCalledOnce();
+      expect(vi.mocked(writeVerificationPending).mock.calls[0][0]).toStrictEqual(NEW_PENDING);
+    });
+
+    it("redirects to exactly /check-email, letting the redirect's own error reach Next.js", async () => {
+      const thrown = await signin(null, signinForm()).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+      expectRedirectTo(thrown, CHECK_EMAIL);
+      expect(vi.mocked(redirect).mock.calls).toStrictEqual([[CHECK_EMAIL]]);
+    });
+
+    it("writes the cookie before redirecting", async () => {
+      await signin(null, signinForm()).catch(() => undefined);
+
+      expect(writeVerificationPending).toHaveBeenCalledOnce();
+      expect(redirect).toHaveBeenCalledOnce();
+      expect(vi.mocked(writeVerificationPending).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(redirect).mock.invocationCallOrder[0],
+      );
+    });
+
+    it("logs it as an expected rejection with console.warn, not console.error", async () => {
+      await signin(null, signinForm()).catch(() => undefined);
+
+      expect(warn.mock.calls).toStrictEqual([["[signin] rejected: email not verified"]]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("keeps the email and the ip out of the logs", async () => {
+      await signin(null, signinForm()).catch(() => undefined);
+
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+
+    describe("when the cookie cannot be written", () => {
+      const failure = new Error("cookie store unavailable");
+
+      beforeEach(() => {
+        vi.mocked(writeVerificationPending).mockRejectedValue(failure);
+      });
+
+      it("answers the generic sign-in error on the password field, never the old message, and never redirects", async () => {
+        const result = await signin(null, signinForm());
+
+        expect(result).toEqual({
+          errors: { password: [SIGNIN_FAILED] },
+          inputs: { email: EMAIL },
+          message: SIGNIN_FAILED,
+          success: false,
+        });
+        expect(JSON.stringify(result)).not.toContain(OLD_EMAIL_NOT_VERIFIED);
+        expect(redirect).not.toHaveBeenCalled();
+      });
+
+      it("logs the failure with console.error and the exact prefix", async () => {
+        await signin(null, signinForm());
+
+        expect(error).toHaveBeenCalledWith("[signin] could not save the pending verification", failure);
+      });
+
+      it("keeps the email and the ip out of the logs", async () => {
+        await signin(null, signinForm());
+
+        const logged = loggedText(warn, error);
+        expect(logged).not.toContain(EMAIL);
+        expect(logged).not.toContain(IP);
+      });
+    });
+  });
+
+  it("answers an unknown email exactly like a wrong password", async () => {
+    vi.mocked(auth.api.signInEmail).mockRejectedValue(
+      new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" }),
+    );
+
+    const result = await signin(null, signinForm("nadie@example.com"));
+
+    expect(result).toEqual({
+      errors: { password: [WRONG_CREDENTIALS] },
+      inputs: { email: "nadie@example.com" },
+      message: WRONG_CREDENTIALS,
+      success: false,
+    });
+  });
+
   it("signs in with the form's email and password and redirects home", async () => {
     vi.mocked(auth.api.signInEmail).mockResolvedValue({} as never);
 
@@ -234,14 +417,77 @@ describe("signin", () => {
       expect.objectContaining({ body: expect.objectContaining({ email: EMAIL, password: "Contraseña1!" }) }),
     );
     expect(redirect).toHaveBeenCalledWith("/");
+    expect(writeVerificationPending).not.toHaveBeenCalled();
+  });
+
+  describe("sends back the email exactly as typed on every failure, never the password", () => {
+    // Spaces and case kept: the form refills the field with it, so it must be what the user typed.
+    const TYPED_EMAIL = "  Ana@Example.COM ";
+    const TYPED_PASSWORD = "Clave-Muy-Secreta-77";
+
+    const FAILURES: Array<[string, () => void]> = [
+      [
+        "the attempt is rate-limited",
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(TOO_MANY)),
+      ],
+      ...LIMITER_FAILURES.map(([reason, failure]): [string, () => void] => [
+        `the rate limiter fails because ${reason}`,
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(failure),
+      ]),
+      [
+        "the pending verification cookie cannot be written",
+        () => {
+          vi.mocked(auth.api.signInEmail).mockRejectedValue(
+            new APIError("FORBIDDEN", { code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }),
+          );
+          vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable"));
+        },
+      ],
+      [
+        "the credentials are wrong",
+        () =>
+          vi
+            .mocked(auth.api.signInEmail)
+            .mockRejectedValue(
+              new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" }),
+            ),
+      ],
+      [
+        "better-auth refuses with any other error",
+        () =>
+          vi
+            .mocked(auth.api.signInEmail)
+            .mockRejectedValue(new APIError("INTERNAL_SERVER_ERROR", { message: "Something went wrong" })),
+      ],
+    ];
+
+    it.each(FAILURES)("when %s", async (_case, arrange) => {
+      arrange();
+
+      const result = await signin(null, signinForm(TYPED_EMAIL, TYPED_PASSWORD));
+
+      expect(result.success).toBe(false);
+      expect(result.inputs).toStrictEqual({ email: TYPED_EMAIL });
+      expect(JSON.stringify(result)).not.toContain(TYPED_PASSWORD);
+      expect(redirect).not.toHaveBeenCalled();
+    });
   });
 });
 
 describe("signup", () => {
   type CreatedUser = Awaited<ReturnType<typeof createUser>>;
+  /** What signupForm() types in the two fields the form refills; never the passwords. */
+  const TYPED_INPUTS = { email: EMAIL, username: "Ana" };
+
+  function avatarFile() {
+    return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "avatar.png", {
+      type: "image/png",
+    });
+  }
 
   beforeEach(() => {
-    vi.mocked(createUser).mockResolvedValue({ id: "new-user-id" } as CreatedUser);
+    vi.mocked(createUser).mockResolvedValue({ id: "new-user-id" } as unknown as CreatedUser);
+    vi.mocked(isUsernameTaken).mockResolvedValue(false);
   });
 
   it("answers an invalid form with the validation errors and consumes no rate limit", async () => {
@@ -255,19 +501,232 @@ describe("signup", () => {
     expect(createUser).not.toHaveBeenCalled();
   });
 
-  it("checks the signup rate limit with the client ip only", async () => {
-    await signup(null, signupForm()).catch(() => undefined);
+  describe("sends back only the email and the username of an invalid form, as typed", () => {
+    const WEAK = "corta#Zq";
+    const STRONG = "Secreto123!Largo";
+    const OTHER = "Distinto456!Largo";
 
-    expect(assertWithinRateLimit).toHaveBeenCalledOnce();
-    expect(assertWithinRateLimit).toHaveBeenCalledWith("signup", { ip: IP });
+    it.each<[string, Partial<Record<"email" | "password" | "passwordConfirmation" | "username", string>>]>([
+      [
+        "a weak password",
+        { email: "  Ana@Example.COM ", password: WEAK, passwordConfirmation: WEAK, username: " Ana " },
+      ],
+      ["a confirmation that does not match", { password: STRONG, passwordConfirmation: OTHER, username: "  Ana  " }],
+      ["a malformed email", { email: " ana.sin.arroba ", password: STRONG, passwordConfirmation: STRONG }],
+      ["a username too short", { password: STRONG, passwordConfirmation: STRONG, username: " A " }],
+    ])("with %s", async (_reason, fields) => {
+      const form = signupForm(fields);
+
+      const result = await signup(null, form);
+
+      expect(result.success).toBe(false);
+      expect(result.inputs).toStrictEqual({ email: form.get("email"), username: form.get("username") });
+      const answered = JSON.stringify(result);
+      for (const password of [form.get("password"), form.get("passwordConfirmation")] as string[]) {
+        expect(answered).not.toContain(password);
+        expect(answered).not.toContain(password.trim());
+      }
+      expect(createUser).not.toHaveBeenCalled();
+    });
   });
 
-  it("checks the rate limit before creating the account", async () => {
-    await signup(null, signupForm()).catch(() => undefined);
+  describe("sends back the email and the username exactly as typed when a valid form fails, never the passwords", () => {
+    // Spaces and case kept: the form refills the fields with them, so they must be what the user typed.
+    const TYPED_EMAIL = "  Ana@Example.COM ";
+    const TYPED_USERNAME = "  Ana ";
+    const TYPED_PASSWORD = "Clave-Muy-Secreta-77";
 
-    expect(createUser).toHaveBeenCalledOnce();
-    expect(vi.mocked(assertWithinRateLimit).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(createUser).mock.invocationCallOrder[0],
+    const FAILURES: Array<[string, () => void]> = [
+      [
+        "the ip is over its limit",
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR)),
+      ],
+      [
+        "the email is over its limit",
+        () =>
+          vi
+            .mocked(assertWithinRateLimit)
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR)),
+      ],
+      ...LIMITER_FAILURES.map(([reason, failure]): [string, () => void] => [
+        `the rate limiter fails because ${reason}`,
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(failure),
+      ]),
+      [
+        "the username check fails",
+        () => vi.mocked(isUsernameTaken).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      [
+        "better-auth refuses to create the account",
+        () =>
+          vi
+            .mocked(createUser)
+            .mockRejectedValue(new APIError("UNPROCESSABLE_ENTITY", { code: "FAILED_TO_CREATE_USER" })),
+      ],
+      [
+        "creating the account fails unexpectedly",
+        () => vi.mocked(createUser).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      [
+        "the pending verification cookie cannot be written",
+        () => vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable")),
+      ],
+    ];
+
+    it.each(FAILURES)("when %s", async (_case, arrange) => {
+      arrange();
+      const form = signupForm({
+        email: TYPED_EMAIL,
+        password: TYPED_PASSWORD,
+        passwordConfirmation: TYPED_PASSWORD,
+        username: TYPED_USERNAME,
+      });
+
+      const result = await signup(null, form);
+
+      expect(result.success).toBe(false);
+      expect(result.inputs).toStrictEqual({ email: TYPED_EMAIL, username: TYPED_USERNAME });
+      expect(JSON.stringify(result)).not.toContain(TYPED_PASSWORD);
+      expect(result).not.toHaveProperty("inputs.password");
+      expect(result).not.toHaveProperty("inputs.passwordConfirmation");
+      expect(redirect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the rate limit, in two checks around the username", () => {
+    it("checks the ip alone first and the email alone afterwards, each once", async () => {
+      await signup(null, signupForm()).catch(() => undefined);
+
+      expect(getClientIP).toHaveBeenCalled();
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["signup", { ip: IP }],
+        ["signup", { email: EMAIL }],
+      ]);
+    });
+
+    it("checks the email as the form schema leaves it", async () => {
+      await signup(null, signupForm({ email: `  ${EMAIL}  ` })).catch(() => undefined);
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["signup", { ip: IP }],
+        ["signup", { email: EMAIL }],
+      ]);
+    });
+
+    it("passes the ip as null when the request has none", async () => {
+      vi.mocked(getClientIP).mockResolvedValue(null);
+
+      await signup(null, signupForm()).catch(() => undefined);
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["signup", { ip: null }],
+        ["signup", { email: EMAIL }],
+      ]);
+    });
+
+    it("goes ip limit, username check, email limit, then creates the account", async () => {
+      await signup(null, signupForm()).catch(() => undefined);
+
+      const [ipCheck, emailCheck] = vi.mocked(assertWithinRateLimit).mock.invocationCallOrder;
+      const usernameCheck = vi.mocked(isUsernameTaken).mock.invocationCallOrder[0];
+      const created = vi.mocked(createUser).mock.invocationCallOrder[0];
+      expect(createUser).toHaveBeenCalledOnce();
+      expect(ipCheck).toBeLessThan(usernameCheck);
+      expect(usernameCheck).toBeLessThan(emailCheck);
+      expect(emailCheck).toBeLessThan(created);
+    });
+
+    describe("when the ip is over its limit", () => {
+      beforeEach(() => {
+        vi.mocked(assertWithinRateLimit).mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR));
+      });
+
+      it("answers the limiter's message and goes no further: no username check, no email limit, no account", async () => {
+        const result = await signup(null, signupForm());
+
+        expect(result).toEqual({
+          errors: { errors: [TOO_MANY_HOUR] },
+          inputs: TYPED_INPUTS,
+          message: TOO_MANY_HOUR,
+          success: false,
+        });
+        expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([["signup", { ip: IP }]]);
+        expect(isUsernameTaken).not.toHaveBeenCalled();
+        expect(createUser).not.toHaveBeenCalled();
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+        expect(redirect).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the email is over its limit", () => {
+      beforeEach(() => {
+        vi.mocked(assertWithinRateLimit)
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR));
+      });
+
+      it("answers the limiter's message after checking the username, and creates no account", async () => {
+        const result = await signup(null, signupForm());
+
+        expect(result).toEqual({
+          errors: { errors: [TOO_MANY_HOUR] },
+          inputs: TYPED_INPUTS,
+          message: TOO_MANY_HOUR,
+          success: false,
+        });
+        expect(vi.mocked(isUsernameTaken).mock.calls).toStrictEqual([["Ana"]]);
+        expect(createUser).not.toHaveBeenCalled();
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+        expect(redirect).not.toHaveBeenCalled();
+      });
+
+      it("keeps the email and the ip out of the logs", async () => {
+        await signup(null, signupForm());
+
+        const logged = loggedText(warn, error);
+        expect(logged).not.toContain(EMAIL);
+        expect(logged).not.toContain(IP);
+      });
+    });
+
+    it("answers and logs a refusal of the ip and one of the email the very same way", async () => {
+      vi.mocked(assertWithinRateLimit).mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR));
+      const byIp = await signup(null, signupForm());
+      const ipLogs = { errors: [...error.mock.calls], warnings: [...warn.mock.calls] };
+      warn.mockClear();
+      error.mockClear();
+      vi.mocked(assertWithinRateLimit)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR));
+
+      const byEmail = await signup(null, signupForm());
+
+      expect(byEmail).toStrictEqual(byIp);
+      expect({ errors: error.mock.calls, warnings: warn.mock.calls }).toEqual(ipLogs);
+    });
+
+    it.each(LIMITER_FAILURES)(
+      "fails closed with the generic message when the email check fails because %s",
+      async (_reason, failure) => {
+        vi.mocked(assertWithinRateLimit).mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+
+        const result = await signup(null, signupForm());
+
+        expect(result).toEqual({
+          errors: { errors: [SIGNUP_FAILED] },
+          inputs: TYPED_INPUTS,
+          message: SIGNUP_FAILED,
+          success: false,
+        });
+        expect(createUser).not.toHaveBeenCalled();
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+        expect(redirect).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalled();
+        const logged = loggedText(warn, error);
+        expect(logged).not.toContain(EMAIL);
+        expect(logged).not.toContain(IP);
+      },
     );
   });
 
@@ -276,10 +735,16 @@ describe("signup", () => {
 
     const result = await signup(null, signupForm());
 
-    expect(result).toEqual({ errors: { errors: [TOO_MANY_HOUR] }, message: TOO_MANY_HOUR, success: false });
+    expect(result).toEqual({
+      errors: { errors: [TOO_MANY_HOUR] },
+      inputs: TYPED_INPUTS,
+      message: TOO_MANY_HOUR,
+      success: false,
+    });
     expect(createUser).not.toHaveBeenCalled();
     expect(uploadImage).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
+    expect(writeVerificationPending).not.toHaveBeenCalled();
   });
 
   it("answers with the message the rate limiter threw", async () => {
@@ -288,7 +753,7 @@ describe("signup", () => {
 
     const result = await signup(null, signupForm());
 
-    expect(result).toEqual({ errors: { errors: [thrown] }, message: thrown, success: false });
+    expect(result).toEqual({ errors: { errors: [thrown] }, inputs: TYPED_INPUTS, message: thrown, success: false });
   });
 
   it("keeps the email and the ip out of the logs when an attempt is rate-limited", async () => {
@@ -309,10 +774,16 @@ describe("signup", () => {
     it("fails closed: creates no account, uploads nothing, never redirects, answers the generic message", async () => {
       const result = await signup(null, signupForm());
 
-      expect(result).toEqual({ errors: { errors: [SIGNUP_FAILED] }, message: SIGNUP_FAILED, success: false });
+      expect(result).toEqual({
+        errors: { errors: [SIGNUP_FAILED] },
+        inputs: TYPED_INPUTS,
+        message: SIGNUP_FAILED,
+        success: false,
+      });
       expect(createUser).not.toHaveBeenCalled();
       expect(uploadImage).not.toHaveBeenCalled();
       expect(redirect).not.toHaveBeenCalled();
+      expect(writeVerificationPending).not.toHaveBeenCalled();
     });
 
     it("keeps the email and the ip out of the logs", async () => {
@@ -324,30 +795,305 @@ describe("signup", () => {
     });
   });
 
-  it("still answers a duplicate email as before", async () => {
-    vi.mocked(createUser).mockRejectedValue(
+  it("creates the account with exactly the form's data and the request's own headers", async () => {
+    const requestHeaders = new Headers({ host: "staging-adviente.vercel.app", "x-test": "request-headers" });
+    vi.mocked(headers).mockResolvedValueOnce(requestHeaders as Awaited<ReturnType<typeof headers>>);
+
+    await signup(null, signupForm()).catch(() => undefined);
+
+    expect(createUser).toHaveBeenCalledOnce();
+    const [input] = vi.mocked(createUser).mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(input).toEqual({ email: EMAIL, headers: requestHeaders, password: "Secreto123!", username: "Ana" });
+    expect(input.headers).toBe(requestHeaders);
+  });
+
+  it("ignores an image sent with the form: uploads nothing and creates the account without one", async () => {
+    const form = signupForm();
+    form.append("image", avatarFile());
+
+    await expect(signup(null, form)).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(vi.mocked(redirect).mock.calls).toStrictEqual([[CHECK_EMAIL]]);
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(deleteAsset).not.toHaveBeenCalled();
+    expect(vi.mocked(createUser).mock.calls[0][0]).not.toHaveProperty("image");
+  });
+
+  describe("when the account is created", () => {
+    it("remembers the email in a new pending verification cookie", async () => {
+      await signup(null, signupForm()).catch(() => undefined);
+
+      expect(vi.mocked(writeVerificationPending).mock.calls).toStrictEqual([[NEW_PENDING, NOW]]);
+    });
+
+    it("keeps the email in the cookie trimmed and in lower case", async () => {
+      await signup(null, signupForm({ email: "  Ana@Example.COM  " })).catch(() => undefined);
+
+      expect(writeVerificationPending).toHaveBeenCalledOnce();
+      expect(vi.mocked(writeVerificationPending).mock.calls[0][0]).toStrictEqual(NEW_PENDING);
+    });
+
+    it("redirects to exactly /check-email, letting the redirect's own error reach Next.js", async () => {
+      const thrown = await signup(null, signupForm()).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+      expectRedirectTo(thrown, CHECK_EMAIL);
+      expect(vi.mocked(redirect).mock.calls).toStrictEqual([[CHECK_EMAIL]]);
+    });
+
+    it("writes the cookie once the account is created, and redirects once the cookie is written", async () => {
+      await signup(null, signupForm()).catch(() => undefined);
+
+      const written = vi.mocked(writeVerificationPending).mock.invocationCallOrder[0];
+      expect(vi.mocked(createUser).mock.invocationCallOrder[0]).toBeLessThan(written);
+      expect(written).toBeLessThan(vi.mocked(redirect).mock.invocationCallOrder[0]);
+    });
+
+    it("never answers success: it only redirects, and opens no session", async () => {
+      const outcome = await signup(null, signupForm()).then(
+        (result) => ({ result, thrown: undefined }),
+        (thrown: unknown) => ({ result: undefined, thrown }),
+      );
+
+      expect(outcome.result).toBeUndefined();
+      expectRedirectTo(outcome.thrown, CHECK_EMAIL);
+      expect(JSON.stringify(outcome)).not.toContain(OLD_SIGNUP_SENT);
+      expect(auth.api.signInEmail).not.toHaveBeenCalled();
+    });
+
+    it("treats a new email and one that already has an account the very same way", async () => {
+      vi.mocked(createUser).mockResolvedValueOnce({ id: "new-user-id" } as unknown as CreatedUser);
+      const fresh = await signup(null, signupForm()).catch((reason: unknown) => reason);
+      // better-auth answers a duplicate email with a synthetic user it never stores.
+      vi.mocked(createUser).mockResolvedValueOnce({ id: "synthetic-id" } as unknown as CreatedUser);
+      const duplicate = await signup(null, signupForm()).catch((reason: unknown) => reason);
+
+      expect(duplicate).toStrictEqual(fresh);
+      expectRedirectTo(fresh, CHECK_EMAIL);
+      expect(vi.mocked(redirect).mock.calls).toStrictEqual([[CHECK_EMAIL], [CHECK_EMAIL]]);
+      expect(vi.mocked(writeVerificationPending).mock.calls).toStrictEqual([
+        [NEW_PENDING, NOW],
+        [NEW_PENDING, NOW],
+      ]);
+    });
+
+    it("keeps the email and the ip out of the logs", async () => {
+      await signup(null, signupForm()).catch(() => undefined);
+
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+  });
+
+  describe("when the pending verification cookie cannot be written", () => {
+    const failure = new Error("cookie store unavailable");
+
+    beforeEach(() => {
+      vi.mocked(writeVerificationPending).mockRejectedValue(failure);
+    });
+
+    it("answers the generic message and never redirects", async () => {
+      const result = await signup(null, signupForm());
+
+      expect(result).toEqual({
+        errors: { errors: [SIGNUP_FAILED] },
+        inputs: TYPED_INPUTS,
+        message: SIGNUP_FAILED,
+        success: false,
+      });
+      expect(redirect).not.toHaveBeenCalled();
+    });
+
+    it("logs it exactly like any other unexpected error", async () => {
+      vi.mocked(createUser).mockRejectedValueOnce(failure);
+      await signup(null, signupForm());
+      const unexpected = { errors: [...error.mock.calls], warnings: [...warn.mock.calls] };
+      warn.mockClear();
+      error.mockClear();
+
+      await signup(null, signupForm());
+
+      expect(error).toHaveBeenCalled();
+      expect({ errors: error.mock.calls, warnings: warn.mock.calls }).toEqual(unexpected);
+    });
+
+    it("keeps the email and the ip out of the logs", async () => {
+      await signup(null, signupForm());
+
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+  });
+
+  describe.each<[string, Error]>([
+    [
+      "a duplicate email error, which better-auth no longer throws",
       new APIError("UNPROCESSABLE_ENTITY", {
         code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
         message: "User already exists. Use another email.",
       }),
-    );
+    ],
+    ["another better-auth error", new APIError("UNPROCESSABLE_ENTITY", { code: "FAILED_TO_CREATE_USER" })],
+    ["an unexpected error", new Error("Can't reach database server")],
+  ])("when creating the account fails with %s", (_reason, failure) => {
+    beforeEach(() => {
+      vi.mocked(createUser).mockRejectedValue(failure);
+    });
+
+    it("answers the generic message, never the old duplicate message", async () => {
+      const result = await signup(null, signupForm());
+
+      expect(result).toEqual({
+        errors: { errors: [SIGNUP_FAILED] },
+        inputs: TYPED_INPUTS,
+        message: SIGNUP_FAILED,
+        success: false,
+      });
+      expect(JSON.stringify(result)).not.toContain("Ya existe una cuenta");
+      expect(redirect).not.toHaveBeenCalled();
+      expect(writeVerificationPending).not.toHaveBeenCalled();
+    });
+
+    it("keeps the email and the ip out of the logs", async () => {
+      await signup(null, signupForm());
+
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+  });
+
+  describe("with a username that is already taken", () => {
+    const USERNAME_TAKEN = "Ese nombre de usuario ya está cogido. Elige otro.";
+    const USERNAME = "AnaPublica";
+    /** The message shows once, under the username field, and the form gets back what was typed but the passwords. */
+    function takenAnswer(email: string = EMAIL, username: string = USERNAME) {
+      return {
+        errors: { errors: [], properties: { username: { errors: [USERNAME_TAKEN] } } },
+        inputs: { email, username },
+        message: USERNAME_TAKEN,
+        success: false,
+      };
+    }
+
+    beforeEach(() => {
+      vi.mocked(isUsernameTaken).mockResolvedValue(true);
+    });
+
+    it("answers exactly the taken-username message, on the username field only, with the email and the username", async () => {
+      const result = await signup(null, signupForm({ username: USERNAME }));
+
+      expect(result).toStrictEqual(takenAnswer());
+    });
+
+    it("sends back the email and the username as validated, never the passwords", async () => {
+      const result = await signup(null, signupForm({ email: "  Ana@Example.COM  ", username: `  ${USERNAME} ` }));
+
+      expect(result).toStrictEqual(takenAnswer("Ana@Example.COM", USERNAME));
+      const answered = JSON.stringify(result);
+      expect(answered).not.toContain("Secreto123!");
+      expect(result).not.toHaveProperty("inputs.password");
+      expect(result).not.toHaveProperty("inputs.passwordConfirmation");
+    });
+
+    it("answers a new email and a registered one the very same way, but for the email typed", async () => {
+      const fresh = await signup(null, signupForm({ email: "nueva@example.com", username: USERNAME }));
+      const registered = await signup(null, signupForm({ email: EMAIL, username: USERNAME }));
+
+      expect(fresh).toStrictEqual(takenAnswer("nueva@example.com"));
+      expect(registered).toStrictEqual(takenAnswer(EMAIL));
+    });
+
+    it("checks the username as the form gives it", async () => {
+      await signup(null, signupForm({ username: USERNAME }));
+
+      expect(vi.mocked(isUsernameTaken).mock.calls).toStrictEqual([[USERNAME]]);
+    });
+
+    it("creates no account, uploads nothing and never redirects", async () => {
+      await signup(null, signupForm({ username: USERNAME }));
+
+      expect(createUser).not.toHaveBeenCalled();
+      expect(auth.api.signUpEmail).not.toHaveBeenCalled();
+      expect(uploadImage).not.toHaveBeenCalled();
+      expect(redirect).not.toHaveBeenCalled();
+      expect(writeVerificationPending).not.toHaveBeenCalled();
+    });
+
+    it("still consumes the ip limit first, so probing usernames costs attempts", async () => {
+      await signup(null, signupForm({ username: USERNAME }));
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls[0]).toStrictEqual(["signup", { ip: IP }]);
+      expect(vi.mocked(assertWithinRateLimit).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(isUsernameTaken).mock.invocationCallOrder[0],
+      );
+    });
+
+    it("never spends the email's limit, so taken usernames cannot lock an email out", async () => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await signup(null, signupForm({ username: USERNAME }));
+      }
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual(
+        Array.from({ length: 4 }, () => ["signup", { ip: IP }]),
+      );
+      for (const [, subject] of vi.mocked(assertWithinRateLimit).mock.calls) {
+        expect(subject).not.toHaveProperty("email");
+      }
+    });
+
+    it("logs it as an expected rejection with console.warn, without the username or the email", async () => {
+      await signup(null, signupForm({ username: USERNAME }));
+
+      expect(warn.mock.calls).toStrictEqual([["[signup] rejected: username taken"]]);
+      expect(error).not.toHaveBeenCalled();
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(USERNAME);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+  });
+
+  it("never checks the username when the form is invalid or the attempt is rate-limited", async () => {
+    await signup(null, signupForm({ password: "corta", passwordConfirmation: "Otra123!" }));
+    vi.mocked(assertWithinRateLimit).mockRejectedValueOnce(new RateLimitError(TOO_MANY_HOUR));
+    await signup(null, signupForm());
+
+    expect(isUsernameTaken).not.toHaveBeenCalled();
+    expect(createUser).not.toHaveBeenCalled();
+  });
+
+  it("checks a free username after the ip limit, before the email limit and before creating the account", async () => {
+    await signup(null, signupForm()).catch(() => undefined);
+
+    expect(vi.mocked(isUsernameTaken).mock.calls).toStrictEqual([["Ana"]]);
+    const checked = vi.mocked(isUsernameTaken).mock.invocationCallOrder[0];
+    const [ipCheck, emailCheck] = vi.mocked(assertWithinRateLimit).mock.invocationCallOrder;
+    expect(ipCheck).toBeLessThan(checked);
+    expect(checked).toBeLessThan(emailCheck);
+    expect(checked).toBeLessThan(vi.mocked(createUser).mock.invocationCallOrder[0]);
+  });
+
+  it("answers the generic message and creates nothing when the username check fails", async () => {
+    vi.mocked(isUsernameTaken).mockRejectedValue(new Error("Can't reach database server"));
 
     const result = await signup(null, signupForm());
 
     expect(result).toEqual({
-      errors: { errors: ["Ya existe una cuenta con ese email"] },
-      message: "Ya existe una cuenta con ese email",
+      errors: { errors: [SIGNUP_FAILED] },
+      inputs: TYPED_INPUTS,
+      message: SIGNUP_FAILED,
       success: false,
     });
-  });
-
-  it("creates the account with the form's data and redirects home", async () => {
-    await expect(signup(null, signupForm())).rejects.toThrow("NEXT_REDIRECT");
-
-    expect(createUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: EMAIL, password: "Secreto123!", username: "Ana" }),
-    );
-    expect(redirect).toHaveBeenCalledWith("/");
+    expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([["signup", { ip: IP }]]);
+    expect(createUser).not.toHaveBeenCalled();
+    expect(writeVerificationPending).not.toHaveBeenCalled();
+    const logged = loggedText(warn, error);
+    expect(logged).not.toContain(EMAIL);
   });
 });
 
@@ -869,6 +1615,710 @@ describe("resetPasswordAction", () => {
   });
 });
 
+describe("resendVerificationEmailAction", () => {
+  const EXPIRED = "Esta página ha caducado. Inicia sesión con tu email y tu contraseña y te enviaremos otro enlace.";
+  const WAIT = "Espera a que termine la cuenta atrás para pedir otro enlace.";
+  const RESEND_FAILED = "No se pudo reenviar el enlace. Inténtalo de nuevo.";
+  const RESENT = "Te hemos enviado un enlace nuevo. Si no lo ves, revisa la carpeta de spam.";
+  const SESSION_COOKIE = "advientea.session_token=signed-session-value";
+  const PENDING_COOKIE = "advientea-verification=signed-pending-value";
+  const COOKIE_HEADER = `${SESSION_COOKIE}; ${PENDING_COOKIE}`;
+  const INITIAL: ResendVerificationActionResponse = { cooldownSeconds: 0, message: "", resendsLeft: 3, success: false };
+
+  let log: MockInstance<typeof console.log>;
+  let info: MockInstance<typeof console.info>;
+  let debug: MockInstance<typeof console.debug>;
+  let requestHeaders: Headers;
+
+  /** A pending verification for EMAIL whose last send was 61 s ago, past the countdown, with half an hour left. */
+  function pendingOf(fields: Partial<VerificationPending> = {}): VerificationPending {
+    return { email: EMAIL, expiresAt: NOW + 30 * 60 * 1000, resends: 0, sentAt: NOW - 61_000, ...fields };
+  }
+
+  function usePending(pending: undefined | VerificationPending) {
+    vi.mocked(readVerificationPending).mockResolvedValue(pending);
+  }
+
+  function resend(prevState: ResendVerificationActionResponse = INITIAL, formData: FormData = new FormData()) {
+    return resendVerificationEmailAction(prevState, formData);
+  }
+
+  function expectNothingConsumedOrSent() {
+    expect(assertWithinRateLimit).not.toHaveBeenCalled();
+    expect(auth.api.sendVerificationEmail).not.toHaveBeenCalled();
+    expect(writeVerificationPending).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  }
+
+  /** The one call to better-auth, with its headers read back whatever form they were handed in. */
+  function sentToBetterAuth() {
+    expect(auth.api.sendVerificationEmail).toHaveBeenCalledOnce();
+    const [argument] = vi.mocked(auth.api.sendVerificationEmail).mock.calls[0] as unknown as [
+      { body: unknown; headers: HeadersInit },
+    ];
+    return { argument, headers: new Headers(argument.headers) };
+  }
+
+  function expectNothingSecretLogged() {
+    const logged = loggedText(warn, error, log, info, debug);
+    for (const secret of [EMAIL, IP, COOKIE_HEADER, "signed-session-value", "signed-pending-value"]) {
+      expect(logged).not.toContain(secret);
+    }
+  }
+
+  beforeEach(() => {
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    info = vi.spyOn(console, "info").mockImplementation(() => {});
+    debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    requestHeaders = new Headers({
+      cookie: COOKIE_HEADER,
+      host: "staging-adviente.vercel.app",
+      "user-agent": "vitest",
+      "x-real-ip": IP,
+      "x-test": "request-headers",
+    });
+    vi.mocked(headers).mockResolvedValue(requestHeaders as Awaited<ReturnType<typeof headers>>);
+    usePending(pendingOf());
+    vi.mocked(auth.api.sendVerificationEmail).mockResolvedValue({ status: true } as never);
+  });
+
+  afterEach(() => {
+    log.mockRestore();
+    info.mockRestore();
+    debug.mockRestore();
+    vi.mocked(headers).mockResolvedValue(new Headers() as Awaited<ReturnType<typeof headers>>);
+  });
+
+  it("reads the pending verification once, at the current time", async () => {
+    await resend();
+
+    expect(vi.mocked(readVerificationPending).mock.calls).toStrictEqual([[NOW]]);
+  });
+
+  describe("the resends the server still allows", () => {
+    const LOOKUP_FAILED = "[resendVerificationEmailAction] could not read the resend limit";
+
+    function serverAllows(left: number) {
+      vi.mocked(getRateLimitRemaining).mockResolvedValue(left);
+    }
+
+    it("are read once for verificationResend, with the pending email and the client ip", async () => {
+      await resend();
+
+      expect(vi.mocked(getRateLimitRemaining).mock.calls).toStrictEqual([
+        ["verificationResend", { email: EMAIL, ip: IP }],
+      ]);
+    });
+
+    it("are read with the ip as null when the request has none", async () => {
+      vi.mocked(getClientIP).mockResolvedValue(null);
+
+      await resend();
+
+      expect(vi.mocked(getRateLimitRemaining).mock.calls).toStrictEqual([
+        ["verificationResend", { email: EMAIL, ip: null }],
+      ]);
+    });
+
+    it("are read before the rate limit is consumed", async () => {
+      await resend();
+
+      expect(vi.mocked(getRateLimitRemaining).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(assertWithinRateLimit).mock.invocationCallOrder[0],
+      );
+    });
+
+    it("are not read without a valid pending verification", async () => {
+      usePending(undefined);
+
+      await resend();
+
+      expect(getRateLimitRemaining).not.toHaveBeenCalled();
+    });
+
+    describe("2. when the server allows none, though the cookie still has some", () => {
+      const EXHAUSTED = { cooldownSeconds: 0, message: TOO_MANY_HOUR, resendsLeft: 0, success: false };
+
+      beforeEach(() => {
+        serverAllows(0);
+      });
+
+      it.each([0, 1, 2])("answers too many attempts with %s resends used", async (resends) => {
+        usePending(pendingOf({ resends }));
+
+        expect(await resend()).toStrictEqual(EXHAUSTED);
+      });
+
+      it("answers it even while the countdown is still running", async () => {
+        usePending(pendingOf({ sentAt: NOW - 5_000 }));
+
+        expect(await resend()).toStrictEqual(EXHAUSTED);
+      });
+
+      it("logs it as the same expected rejection, with console.warn", async () => {
+        await resend();
+
+        expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: too many resends"]]);
+        expect(error).not.toHaveBeenCalled();
+      });
+
+      it("consumes no rate limit, never asks better-auth and writes no cookie", async () => {
+        await resend();
+
+        expectNothingConsumedOrSent();
+      });
+    });
+
+    describe("3. while the countdown runs", () => {
+      it.each<[number, number, number]>([
+        [0, 1, 1],
+        [0, 2, 2],
+        [0, 5, 3],
+        [2, 3, 1],
+        [1, 1, 1],
+      ])("with %s resends used and %s allowed by the server, answers %s left", async (resends, left, resendsLeft) => {
+        usePending(pendingOf({ resends, sentAt: NOW - 10_000 }));
+        serverAllows(left);
+
+        expect(await resend()).toStrictEqual({ cooldownSeconds: 50, message: WAIT, resendsLeft, success: false });
+        expectNothingConsumedOrSent();
+      });
+    });
+
+    describe("6. when better-auth fails", () => {
+      beforeEach(() => {
+        vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("Resend is down"));
+      });
+
+      it.each<[number, number, number]>([
+        [0, 1, 1],
+        [0, 2, 2],
+        [1, 5, 2],
+        [2, 3, 1],
+      ])("with %s resends used and %s allowed by the server, answers %s left", async (resends, left, resendsLeft) => {
+        usePending(pendingOf({ resends }));
+        serverAllows(left);
+
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: RESEND_FAILED,
+          resendsLeft,
+          success: false,
+        });
+      });
+    });
+
+    it("6. caps the failure answer of an unexpected rate-limiter error too", async () => {
+      vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server"));
+      serverAllows(1);
+
+      expect(await resend()).toStrictEqual({
+        cooldownSeconds: 0,
+        message: RESEND_FAILED,
+        resendsLeft: 1,
+        success: false,
+      });
+    });
+
+    it("6. caps the failure answer when the cookie cannot be rewritten", async () => {
+      vi.mocked(writeVerificationPending).mockRejectedValue(new Error("cookie store unavailable"));
+      serverAllows(2);
+
+      expect(await resend()).toStrictEqual({
+        cooldownSeconds: 0,
+        message: RESEND_FAILED,
+        resendsLeft: 2,
+        success: false,
+      });
+    });
+
+    it("4. still answers nothing left when the rate limit refuses", async () => {
+      vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(TOO_MANY_HOUR));
+      serverAllows(2);
+
+      expect(await resend()).toStrictEqual({
+        cooldownSeconds: 0,
+        message: TOO_MANY_HOUR,
+        resendsLeft: 0,
+        success: false,
+      });
+    });
+
+    describe("7. when the link is sent", () => {
+      it.each<[number, number, number]>([
+        [0, 3, 2],
+        [0, 2, 1],
+        [0, 1, 0],
+        [1, 1, 0],
+        [1, 5, 1],
+        [2, 3, 0],
+        [0, Number.POSITIVE_INFINITY, 2],
+      ])(
+        "with %s resends used and %s allowed by the server before it, answers %s left",
+        async (resends, left, resendsLeft) => {
+          usePending(pendingOf({ resends }));
+          serverAllows(left);
+
+          expect(await resend()).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft, success: true });
+        },
+      );
+
+      it("still rewrites the cookie with one resend more, whatever the server allows", async () => {
+        const pending = pendingOf({ resends: 0 });
+        usePending(pending);
+        serverAllows(1);
+
+        await resend();
+
+        expect(vi.mocked(writeVerificationPending).mock.calls).toStrictEqual([
+          [{ ...pending, resends: 1, sentAt: NOW }, NOW],
+        ]);
+      });
+    });
+
+    describe("when they cannot be read", () => {
+      const failure = new Error("Can't reach database server");
+
+      beforeEach(() => {
+        vi.mocked(getRateLimitRemaining).mockRejectedValue(failure);
+      });
+
+      it("logs it with console.error and the exact prefix, and goes on to send the link", async () => {
+        usePending(pendingOf({ resends: 1 }));
+
+        expect(await resend()).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft: 1, success: true });
+        expect(error.mock.calls).toStrictEqual([[LOOKUP_FAILED, failure]]);
+        expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+          ["verificationResend", { email: EMAIL, ip: IP }],
+        ]);
+        expect(auth.api.sendVerificationEmail).toHaveBeenCalledOnce();
+      });
+
+      it.each<[number, number]>([
+        [0, 2],
+        [2, 0],
+      ])("answers the cookie's own count on success, %s resends used leaving %s", async (resends, resendsLeft) => {
+        usePending(pendingOf({ resends }));
+
+        expect(await resend()).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft, success: true });
+      });
+
+      it("2. still refuses by the cookie's own count, consuming nothing", async () => {
+        usePending(pendingOf({ resends: 3 }));
+
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: TOO_MANY_HOUR,
+          resendsLeft: 0,
+          success: false,
+        });
+        expectNothingConsumedOrSent();
+      });
+
+      it("3. answers the cookie's own count while the countdown runs", async () => {
+        usePending(pendingOf({ resends: 1, sentAt: NOW - 10_000 }));
+
+        expect(await resend()).toStrictEqual({ cooldownSeconds: 50, message: WAIT, resendsLeft: 2, success: false });
+        expect(error.mock.calls).toStrictEqual([[LOOKUP_FAILED, failure]]);
+      });
+
+      it("6. answers the cookie's own count when better-auth fails", async () => {
+        vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("Resend is down"));
+        usePending(pendingOf({ resends: 1 }));
+
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: RESEND_FAILED,
+          resendsLeft: 2,
+          success: false,
+        });
+      });
+
+      it("keeps the email, the ip and the cookies out of every log", async () => {
+        await resend();
+
+        expectNothingSecretLogged();
+      });
+    });
+  });
+
+  describe("1. without a valid pending verification", () => {
+    beforeEach(() => {
+      usePending(undefined);
+    });
+
+    it("answers that the page has expired", async () => {
+      expect(await resend()).toStrictEqual({
+        cooldownSeconds: 0,
+        expired: true,
+        message: EXPIRED,
+        resendsLeft: 0,
+        success: false,
+      });
+    });
+
+    it("logs it as an expected rejection with console.warn, not console.error", async () => {
+      await resend();
+
+      expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: no pending verification"]]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("consumes no rate limit, never asks better-auth, writes no cookie and never redirects", async () => {
+      await resend();
+
+      expectNothingConsumedOrSent();
+    });
+  });
+
+  describe("2. when every resend of the pending verification is used", () => {
+    const EXHAUSTED = { cooldownSeconds: 0, message: TOO_MANY_HOUR, resendsLeft: 0, success: false };
+
+    beforeEach(() => {
+      usePending(pendingOf({ resends: 3 }));
+    });
+
+    it("answers too many attempts, with nothing left", async () => {
+      expect(await resend()).toStrictEqual(EXHAUSTED);
+    });
+
+    it("answers it even while the countdown is still running", async () => {
+      usePending(pendingOf({ resends: 3, sentAt: NOW - 5_000 }));
+
+      expect(await resend()).toStrictEqual(EXHAUSTED);
+      expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: too many resends"]]);
+    });
+
+    it("logs it as an expected rejection with console.warn, not console.error", async () => {
+      await resend();
+
+      expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: too many resends"]]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("consumes no rate limit, never asks better-auth and writes no cookie", async () => {
+      await resend();
+
+      expectNothingConsumedOrSent();
+    });
+  });
+
+  describe("3. while the countdown runs", () => {
+    it.each<[string, number, number, number, number]>([
+      ["right after the last send", 0, 0, 60, 3],
+      ["10 s after the last send", 10_000, 0, 50, 3],
+      ["59.5 s after the last send, rounded up", 59_500, 1, 1, 2],
+      ["30 s after the second resend", 30_000, 2, 30, 1],
+    ])("answers to wait %s", async (_label, elapsed, resends, cooldownSeconds, resendsLeft) => {
+      usePending(pendingOf({ resends, sentAt: NOW - elapsed }));
+
+      expect(await resend()).toStrictEqual({ cooldownSeconds, message: WAIT, resendsLeft, success: false });
+    });
+
+    it("logs it as an expected rejection with console.warn, not console.error", async () => {
+      usePending(pendingOf({ sentAt: NOW - 10_000 }));
+
+      await resend();
+
+      expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: cooldown"]]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("consumes no rate limit, never asks better-auth and writes no cookie", async () => {
+      usePending(pendingOf({ sentAt: NOW - 10_000 }));
+
+      await resend();
+
+      expectNothingConsumedOrSent();
+    });
+
+    it("lets the resend through exactly one minute after the last send", async () => {
+      usePending(pendingOf({ sentAt: NOW - 60_000 }));
+
+      expect(await resend()).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft: 2, success: true });
+      expect(auth.api.sendVerificationEmail).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("4. the rate limit", () => {
+    it("is checked once for verificationResend, with the pending email and the client ip", async () => {
+      await resend();
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["verificationResend", { email: EMAIL, ip: IP }],
+      ]);
+    });
+
+    it("gets the ip as null when the request has none", async () => {
+      vi.mocked(getClientIP).mockResolvedValue(null);
+
+      await resend();
+
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["verificationResend", { email: EMAIL, ip: null }],
+      ]);
+    });
+
+    it("is checked before better-auth is asked", async () => {
+      await resend();
+
+      expect(vi.mocked(assertWithinRateLimit).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(auth.api.sendVerificationEmail).mock.invocationCallOrder[0],
+      );
+    });
+
+    describe("when the attempt is rate-limited", () => {
+      beforeEach(() => {
+        vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(TOO_MANY_HOUR));
+      });
+
+      it("answers the limiter's message with nothing left", async () => {
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: TOO_MANY_HOUR,
+          resendsLeft: 0,
+          success: false,
+        });
+      });
+
+      it("answers with whatever message the rate limiter threw", async () => {
+        const thrown = "Mensaje de prueba del limitador";
+        vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(thrown));
+
+        expect(await resend()).toStrictEqual({ cooldownSeconds: 0, message: thrown, resendsLeft: 0, success: false });
+      });
+
+      it("logs it as an expected rejection with console.warn, not console.error", async () => {
+        await resend();
+
+        expect(warn.mock.calls).toStrictEqual([["[resendVerificationEmailAction] rejected: rate limit"]]);
+        expect(error).not.toHaveBeenCalled();
+      });
+
+      it("never asks better-auth and writes no cookie", async () => {
+        await resend();
+
+        expect(auth.api.sendVerificationEmail).not.toHaveBeenCalled();
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+      });
+    });
+
+    describe.each(LIMITER_FAILURES)("when the rate limiter fails because %s", (_reason, failure) => {
+      beforeEach(() => {
+        vi.mocked(assertWithinRateLimit).mockRejectedValue(failure);
+      });
+
+      it.each<[number, number]>([
+        [0, 3],
+        [1, 2],
+        [2, 1],
+      ])("fails closed with the generic answer, %s resends used leaving %s", async (resends, resendsLeft) => {
+        usePending(pendingOf({ resends }));
+
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: RESEND_FAILED,
+          resendsLeft,
+          success: false,
+        });
+      });
+
+      it("logs the failure with console.error and the exact prefix", async () => {
+        await resend();
+
+        expect(error.mock.calls).toStrictEqual([["[resendVerificationEmailAction] unexpected error", failure]]);
+      });
+
+      it("never asks better-auth and writes no cookie", async () => {
+        await resend();
+
+        expect(auth.api.sendVerificationEmail).not.toHaveBeenCalled();
+        expect(writeVerificationPending).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("5. asking better-auth", () => {
+    it("sends the pending email with the sign-in callback, and nothing else", async () => {
+      await resend();
+
+      const { argument } = sentToBetterAuth();
+      expect(Object.keys(argument).toSorted()).toEqual(["body", "headers"]);
+      expect(argument.body).toStrictEqual({ callbackURL: VERIFY_CALLBACK_URL, email: EMAIL });
+    });
+
+    it("hands better-auth every request header but the cookie, so it never sees a session", async () => {
+      await resend();
+
+      const { headers: sent } = sentToBetterAuth();
+      expect(sent.has("cookie")).toBe(false);
+      expect(sent.get("host")).toBe("staging-adviente.vercel.app");
+      expect([...sent.entries()]).toEqual([...requestHeaders.entries()].filter(([name]) => name !== "cookie"));
+    });
+
+    it("copies the request headers instead of changing them", async () => {
+      await resend();
+
+      const { argument } = sentToBetterAuth();
+      expect(argument.headers).not.toBe(requestHeaders);
+      expect(requestHeaders.get("cookie")).toBe(COOKIE_HEADER);
+    });
+
+    it("takes nothing from the form or the previous state", async () => {
+      const form = new FormData();
+      form.append("email", "luis@example.com");
+      form.append("callbackURL", "https://evil.example");
+      const prevState: ResendVerificationActionResponse = {
+        cooldownSeconds: 0,
+        message: "anterior",
+        resendsLeft: 99,
+        success: true,
+      };
+
+      const result = await resend(prevState, form);
+
+      expect(sentToBetterAuth().argument.body).toStrictEqual({ callbackURL: VERIFY_CALLBACK_URL, email: EMAIL });
+      expect(vi.mocked(assertWithinRateLimit).mock.calls).toStrictEqual([
+        ["verificationResend", { email: EMAIL, ip: IP }],
+      ]);
+      expect(result).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft: 2, success: true });
+    });
+  });
+
+  describe.each<[string, Error]>([
+    [
+      "a better-auth error",
+      new APIError("BAD_REQUEST", {
+        code: "VERIFICATION_EMAIL_NOT_ENABLED",
+        message: "Verification email isn't enabled",
+      }),
+    ],
+    ["an unexpected error", new Error("Can't reach database server")],
+  ])("6. when better-auth fails with %s", (_reason, failure) => {
+    beforeEach(() => {
+      vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(failure);
+    });
+
+    it.each<[number, number]>([
+      [0, 3],
+      [2, 1],
+    ])("answers the generic failure, %s resends used leaving %s", async (resends, resendsLeft) => {
+      usePending(pendingOf({ resends }));
+
+      expect(await resend()).toStrictEqual({ cooldownSeconds: 0, message: RESEND_FAILED, resendsLeft, success: false });
+    });
+
+    it("logs the failure with console.error and the exact prefix", async () => {
+      await resend();
+
+      expect(error.mock.calls).toStrictEqual([["[resendVerificationEmailAction] unexpected error", failure]]);
+    });
+
+    it("leaves the cookie as it was and never redirects", async () => {
+      await resend();
+
+      expect(writeVerificationPending).not.toHaveBeenCalled();
+      expect(redirect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("7. when better-auth has sent the link", () => {
+    it("rewrites the cookie with one resend more, sent now, for the same email and expiry", async () => {
+      const pending = pendingOf({ resends: 1, sentAt: NOW - 5 * 60 * 1000 });
+      usePending(pending);
+
+      await resend();
+
+      expect(vi.mocked(writeVerificationPending).mock.calls).toStrictEqual([
+        [{ email: EMAIL, expiresAt: pending.expiresAt, resends: 2, sentAt: NOW }, NOW],
+      ]);
+    });
+
+    it("rewrites the cookie only after better-auth has answered", async () => {
+      await resend();
+
+      expect(writeVerificationPending).toHaveBeenCalledOnce();
+      expect(vi.mocked(auth.api.sendVerificationEmail).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(writeVerificationPending).mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each<[number, number]>([
+      [0, 2],
+      [1, 1],
+      [2, 0],
+    ])("with %s resends used, answers that a link was sent, leaving %s", async (resends, resendsLeft) => {
+      usePending(pendingOf({ resends }));
+
+      expect(await resend()).toStrictEqual({ cooldownSeconds: 60, message: RESENT, resendsLeft, success: true });
+    });
+
+    it("never redirects", async () => {
+      await resend();
+
+      expect(redirect).not.toHaveBeenCalled();
+    });
+
+    describe("when the cookie cannot be rewritten", () => {
+      const failure = new Error("cookie store unavailable");
+
+      beforeEach(() => {
+        vi.mocked(writeVerificationPending).mockRejectedValue(failure);
+      });
+
+      it.each<[number, number]>([
+        [0, 3],
+        [2, 1],
+      ])("answers the generic failure, %s resends used leaving %s", async (resends, resendsLeft) => {
+        usePending(pendingOf({ resends }));
+
+        expect(await resend()).toStrictEqual({
+          cooldownSeconds: 0,
+          message: RESEND_FAILED,
+          resendsLeft,
+          success: false,
+        });
+      });
+
+      it("logs the failure with console.error and the exact prefix", async () => {
+        await resend();
+
+        expect(error).toHaveBeenCalledWith("[resendVerificationEmailAction] unexpected error", failure);
+      });
+    });
+  });
+
+  describe("logging", () => {
+    it.each<[string, () => void]>([
+      ["no pending verification", () => usePending(undefined)],
+      ["every resend used", () => usePending(pendingOf({ resends: 3 }))],
+      ["the countdown running", () => usePending(pendingOf({ sentAt: NOW }))],
+      [
+        "the rate limit refusing",
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(TOO_MANY_HOUR)),
+      ],
+      [
+        "the rate limiter failing",
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      ["better-auth failing", () => vi.mocked(auth.api.sendVerificationEmail).mockRejectedValue(new Error("down"))],
+      ["the cookie failing", () => vi.mocked(writeVerificationPending).mockRejectedValue(new Error("no cookies"))],
+      ["the server allowing no more resends", () => vi.mocked(getRateLimitRemaining).mockResolvedValue(0)],
+      [
+        "the server's resend count failing",
+        () => vi.mocked(getRateLimitRemaining).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      ["a successful resend", () => undefined],
+    ])("keeps the email, the ip and the cookies out of every log with %s", async (_label, arrange) => {
+      arrange();
+
+      await resend();
+
+      expectNothingSecretLogged();
+    });
+  });
+});
+
 describe("updateUserProfile", () => {
   const USER_ID = "user-1";
   const OLD_AVATAR = "advientea-local/avatars/old";
@@ -986,7 +2436,7 @@ describe("updateUserProfile", () => {
     it("answers with the limiter's message and changes nothing: no upload, no password, no user, no delete", async () => {
       const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
 
-      expect(result).toEqual({ message: TOO_MANY, success: false });
+      expect(result).toEqual({ inputs: { username: "Ana" }, message: TOO_MANY, success: false });
       expectNothingChanged();
     });
 
@@ -996,7 +2446,7 @@ describe("updateUserProfile", () => {
 
       const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
 
-      expect(result).toEqual({ message: thrown, success: false });
+      expect(result).toEqual({ inputs: { username: "Ana" }, message: thrown, success: false });
     });
 
     it("logs it as an expected rejection with console.warn, not console.error", async () => {
@@ -1019,7 +2469,8 @@ describe("updateUserProfile", () => {
     it("answers the generic message and changes nothing", async () => {
       const result = await updateUserProfile(INITIAL_STATE, passwordChangeForm());
 
-      expect(result).toMatchObject({ message: PROFILE_FAILED, success: false });
+      expect(result).toMatchObject({ inputs: { username: "Ana" }, message: PROFILE_FAILED, success: false });
+      expect(result.inputs).toStrictEqual({ username: "Ana" });
       expectNothingChanged();
     });
 
@@ -1027,6 +2478,142 @@ describe("updateUserProfile", () => {
       await updateUserProfile(INITIAL_STATE, passwordChangeForm());
 
       expect(error).toHaveBeenCalled();
+    });
+  });
+
+  describe("sends back the username exactly as typed on every failure, never a password or the image", () => {
+    const CURRENT = "Actual123!Secreto";
+    const NEW = "Nueva123!Secreto";
+    const OTHER = "Otra456!Secreto";
+    const WEAK = "corta#Zq";
+    // Spaces kept: the form refills the field with it, so it must be what the user typed.
+    const TYPED_USERNAME = "  Ana María ";
+    const PASSWORD_CHANGE = { currentPassword: CURRENT, newPassword: NEW, newPasswordConfirmation: NEW };
+
+    function usernameTakenError() {
+      return new Prisma.PrismaClientKnownRequestError("Unique constraint failed on the fields: (`username`)", {
+        clientVersion: "test",
+        code: "P2002",
+        meta: { target: ["username"] },
+      });
+    }
+
+    function takeUsername() {
+      vi.mocked(isUsernameTaken).mockResolvedValue(true);
+      vi.mocked(editUser).mockRejectedValue(usernameTakenError());
+    }
+
+    beforeEach(() => {
+      vi.mocked(isUsernameTaken).mockResolvedValue(false);
+    });
+
+    async function toOutcome(form: FormData) {
+      return updateUserProfile(INITIAL_STATE, form).then(
+        (result) => ({ result, thrown: undefined }),
+        (thrown: unknown) => ({ result: undefined, thrown }),
+      );
+    }
+
+    function expectNoSecretIn(answer: unknown) {
+      const answered = JSON.stringify(answer ?? {});
+      for (const secret of [CURRENT, NEW, OTHER, WEAK]) {
+        expect(answered).not.toContain(secret);
+      }
+      expect(answered).not.toContain("avatar.png");
+    }
+
+    it.each<[string, Partial<Record<ProfileField, string>>, () => void]>([
+      [
+        "a new password that breaks the rules",
+        { currentPassword: CURRENT, newPassword: WEAK, newPasswordConfirmation: WEAK },
+        () => undefined,
+      ],
+      [
+        "a confirmation that does not match",
+        { currentPassword: CURRENT, newPassword: NEW, newPasswordConfirmation: OTHER },
+        () => undefined,
+      ],
+      ["a new password without the current one", { newPassword: NEW, newPasswordConfirmation: NEW }, () => undefined],
+      ["a username too short", { ...PASSWORD_CHANGE, username: " A " }, () => undefined],
+      [
+        "a rate-limited password change",
+        PASSWORD_CHANGE,
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new RateLimitError(TOO_MANY)),
+      ],
+      [
+        "a failing rate limiter",
+        PASSWORD_CHANGE,
+        () => vi.mocked(assertWithinRateLimit).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      [
+        "a wrong current password",
+        PASSWORD_CHANGE,
+        () =>
+          vi
+            .mocked(auth.api.changePassword)
+            .mockRejectedValue(new APIError("BAD_REQUEST", { code: "INVALID_PASSWORD", message: "Invalid password" })),
+      ],
+      [
+        "a session that expired while changing the password",
+        PASSWORD_CHANGE,
+        () => vi.mocked(auth.api.changePassword).mockRejectedValue(new APIError("UNAUTHORIZED")),
+      ],
+      [
+        "a password change that fails unexpectedly",
+        PASSWORD_CHANGE,
+        () => vi.mocked(auth.api.changePassword).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      [
+        "an avatar that cannot be uploaded",
+        {},
+        () => vi.mocked(uploadImage).mockRejectedValue(new Error("Cloudinary unavailable")),
+      ],
+      ["a username already taken", {}, takeUsername],
+      [
+        "a profile that cannot be saved",
+        {},
+        () => vi.mocked(editUser).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      [
+        "a changed password but a profile that cannot be saved",
+        PASSWORD_CHANGE,
+        () => vi.mocked(editUser).mockRejectedValue(new Error("Can't reach database server")),
+      ],
+      ["a changed password but a username already taken", PASSWORD_CHANGE, takeUsername],
+    ])("with %s", async (_label, fields, arrange) => {
+      arrange();
+      const form = profileForm({ username: TYPED_USERNAME, ...fields });
+
+      const outcome = await toOutcome(form);
+
+      expect(outcome.thrown).toBeUndefined();
+      expect(outcome.result?.success).toBe(false);
+      expect(outcome.result?.inputs).toStrictEqual({ username: fields.username ?? TYPED_USERNAME });
+      expectNoSecretIn(outcome.result);
+    });
+
+    it("with an expired session: any answer carries the username as typed", async () => {
+      vi.mocked(requireSession).mockRejectedValue(new UnauthenticatedError());
+      const form = profileForm({ username: TYPED_USERNAME, ...PASSWORD_CHANGE });
+
+      const outcome = await toOutcome(form);
+
+      expectNoSecretIn(outcome.result);
+      if (outcome.result) {
+        expect(outcome.result.success).toBe(false);
+        expect(outcome.result.inputs).toStrictEqual({ username: TYPED_USERNAME });
+      }
+    });
+
+    it("with a saved profile and password: any inputs it answers carry only the username, as typed", async () => {
+      const form = profileForm({ username: TYPED_USERNAME, ...PASSWORD_CHANGE });
+
+      const outcome = await toOutcome(form);
+
+      expectNoSecretIn(outcome.result);
+      if (outcome.result && "inputs" in outcome.result && outcome.result.inputs !== undefined) {
+        expect(outcome.result.inputs).toStrictEqual({ username: TYPED_USERNAME });
+      }
     });
   });
 });

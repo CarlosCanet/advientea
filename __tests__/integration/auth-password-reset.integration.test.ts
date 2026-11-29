@@ -5,16 +5,20 @@ import { prisma } from "@/lib/prisma";
 
 type AfterTask = (() => unknown) | Promise<unknown>;
 
-const { after, recordedTasks, sendResetPasswordEmail } = vi.hoisted(() => {
-  const recordedTasks: AfterTask[] = [];
-  return {
-    after: vi.fn((task: AfterTask) => {
-      recordedTasks.push(task);
-    }),
-    recordedTasks,
-    sendResetPasswordEmail: vi.fn(),
-  };
-});
+const { after, recordedTasks, sendExistingAccountEmail, sendResetPasswordEmail, sendVerificationEmail } = vi.hoisted(
+  () => {
+    const recordedTasks: AfterTask[] = [];
+    return {
+      after: vi.fn((task: AfterTask) => {
+        recordedTasks.push(task);
+      }),
+      recordedTasks,
+      sendExistingAccountEmail: vi.fn(),
+      sendResetPasswordEmail: vi.fn(),
+      sendVerificationEmail: vi.fn(),
+    };
+  },
+);
 
 // after() needs a Next.js request scope; here it only records the task so a test decides when it runs.
 vi.mock("next/server", async (importOriginal) => {
@@ -23,6 +27,8 @@ vi.mock("next/server", async (importOriginal) => {
 });
 
 vi.mock("@/lib/services/password-reset-service", () => ({ sendResetPasswordEmail }));
+// Signing up now sends a verification email; it never leaves the test.
+vi.mock("@/lib/services/email-verification-service", () => ({ sendExistingAccountEmail, sendVerificationEmail }));
 
 // The setup file loads @/lib/auth (through the seed) before these mocks apply, so the cached module
 // keeps the real after(); a fresh copy picks up the mocks. auth.ts also reads VERCEL_ENV when it
@@ -124,6 +130,13 @@ async function signIn(email: string, password: string) {
   return { cookie: toCookieHeader(headers), userId: response.user.id };
 }
 
+/** Signs up and confirms the email, as the emailed link would: an unverified account cannot sign in. */
+async function signUpVerified(account: typeof ACCOUNT) {
+  const created = await auth.api.signUpEmail({ body: account });
+  await prisma.user.update({ data: { emailVerified: true }, where: { id: created.user.id } });
+  return created;
+}
+
 async function sessionUserId(cookie: string) {
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
   return session?.user.id ?? null;
@@ -134,6 +147,8 @@ describe("password reset through better-auth", () => {
     recordedTasks.length = 0;
     vi.clearAllMocks();
     sendResetPasswordEmail.mockResolvedValue(undefined);
+    sendVerificationEmail.mockResolvedValue(undefined);
+    sendExistingAccountEmail.mockResolvedValue(undefined);
   });
 
   describe("reset url host", () => {
@@ -241,6 +256,9 @@ describe("password reset through better-auth", () => {
   describe("sending the email", () => {
     it("hands the email to after() and does not call the service inside the request", async () => {
       await auth.api.signUpEmail({ body: ACCOUNT });
+      // Signing up hands its own verification email to after(); only the reset's counts here.
+      recordedTasks.length = 0;
+      vi.mocked(after).mockClear();
 
       const result = await requestReset(ACCOUNT.email);
 
@@ -285,8 +303,8 @@ describe("password reset through better-auth", () => {
 
   describe("the reset token", () => {
     it("resets the password, revokes the user's sessions and keeps another user's", async () => {
-      const created = await auth.api.signUpEmail({ body: ACCOUNT });
-      await auth.api.signUpEmail({ body: OTHER });
+      const created = await signUpVerified(ACCOUNT);
+      await signUpVerified(OTHER);
       const first = await signIn(ACCOUNT.email, ACCOUNT.password);
       const second = await signIn(ACCOUNT.email, ACCOUNT.password);
       const other = await signIn(OTHER.email, OTHER.password);
@@ -312,7 +330,7 @@ describe("password reset through better-auth", () => {
     });
 
     it("cannot be used twice", async () => {
-      await auth.api.signUpEmail({ body: ACCOUNT });
+      await signUpVerified(ACCOUNT);
       const { url } = await requestResetAndCapture(ACCOUNT.email);
       const token = toToken(url);
       await auth.api.resetPassword({ body: { newPassword: NEW_PASSWORD, token } });
@@ -327,7 +345,7 @@ describe("password reset through better-auth", () => {
     });
 
     it("is rejected once it has expired, and the password and sessions stay as they were", async () => {
-      const created = await auth.api.signUpEmail({ body: ACCOUNT });
+      const created = await signUpVerified(ACCOUNT);
       const { url } = await requestResetAndCapture(ACCOUNT.email);
       const token = toToken(url);
       const { count } = await prisma.verification.updateMany({

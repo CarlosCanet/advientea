@@ -2,10 +2,11 @@ import { headers } from "next/headers";
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 
-import { consumeRateLimit } from "@/lib/dal";
+import { consumeRateLimit, peekRateLimit } from "@/lib/dal";
 import { RateLimitError } from "@/lib/errors";
+import { MAX_RESENDS } from "@/lib/verification-resend";
 
-type RateLimitAction = "changePassword" | "passwordReset" | "signin" | "signup";
+export type RateLimitAction = "changePassword" | "passwordReset" | "signin" | "signup" | "verificationResend";
 interface RateLimitRule {
   max: number;
   windowSeconds: number;
@@ -24,7 +25,16 @@ const RATE_LIMITS: Record<
     message: HOUR_WINDOW_MESSAGE,
   },
   signin: { email: { max: 5, windowSeconds: 900 }, ip: { max: 30, windowSeconds: 900 } },
-  signup: { ip: { max: 20, windowSeconds: 3600 }, message: HOUR_WINDOW_MESSAGE },
+  signup: {
+    email: { max: 3, windowSeconds: 3600 },
+    ip: { max: 20, windowSeconds: 3600 },
+    message: HOUR_WINDOW_MESSAGE,
+  },
+  verificationResend: {
+    email: { max: MAX_RESENDS, windowSeconds: 3600 },
+    ip: { max: 10, windowSeconds: 3600 },
+    message: HOUR_WINDOW_MESSAGE,
+  },
 };
 
 // An IPv6 customer normally owns a whole /64, so counting single addresses would give them a fresh budget per
@@ -77,10 +87,36 @@ export async function getClientIP(): Promise<null | string> {
   return ip || null;
 }
 
-export async function assertWithinRateLimit(
+interface RateLimitSubject {
+  email?: string;
+  ip?: null | string;
+  userId?: string;
+}
+
+export async function assertWithinRateLimit(action: RateLimitAction, subject: RateLimitSubject): Promise<void> {
+  // Stop at the first refusal: a refused attempt never reaches better-auth, so counting it against the other
+  // rules protects nothing and would let one IP spend every account's email budget.
+  for (const { key, rule } of toRateLimitChecks(action, subject)) {
+    if (!(await consumeRateLimit(key, rule.max, rule.windowSeconds))) {
+      throw new RateLimitError(RATE_LIMITS[action].message);
+    }
+  }
+}
+
+/** What `assertWithinRateLimit` would still let through for the same subject, without consuming anything. */
+export async function getRateLimitRemaining(action: RateLimitAction, subject: RateLimitSubject): Promise<number> {
+  let remaining = Number.POSITIVE_INFINITY;
+  for (const { key, rule } of toRateLimitChecks(action, subject)) {
+    const used = await peekRateLimit(key, rule.windowSeconds);
+    remaining = Math.min(remaining, Math.max(0, rule.max - used));
+  }
+  return remaining;
+}
+
+function toRateLimitChecks(
   action: RateLimitAction,
-  subject: { email?: string; ip?: null | string; userId?: string },
-): Promise<void> {
+  subject: RateLimitSubject,
+): Array<{ key: string; rule: RateLimitRule }> {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret) {
     throw new Error("BETTER_AUTH_SECRET is not set: the rate limit cannot hash its keys.");
@@ -102,12 +138,5 @@ export async function assertWithinRateLimit(
   if (rules.user && userId) {
     checks.push({ key: toKey("user", userId), rule: rules.user });
   }
-
-  // Stop at the first refusal: a refused attempt never reaches better-auth, so counting it against the other
-  // rules protects nothing and would let one IP spend every account's email budget.
-  for (const { key, rule } of checks) {
-    if (!(await consumeRateLimit(key, rule.max, rule.windowSeconds))) {
-      throw new RateLimitError(rules.message);
-    }
-  }
+  return checks;
 }
