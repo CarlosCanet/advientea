@@ -72,6 +72,9 @@ export interface TeaFormData {
   keptImagesOrder?: Array<string>;
 }
 
+/** What a refused tea save sends back to the form: the images stay in the client's state, never travel back. */
+export type TeaFormInputs = Omit<TeaFormData, "images" | "imagesOrder" | "keptImages" | "keptImagesOrder">;
+
 export interface TeaInfoActionResponse {
   errors?: {
     errors: Array<string>;
@@ -81,7 +84,7 @@ export interface TeaInfoActionResponse {
       };
     };
   };
-  inputs?: TeaFormData;
+  inputs?: TeaFormInputs;
   message: string;
   success: boolean;
 }
