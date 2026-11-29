@@ -1,5 +1,16 @@
 import { cn } from "cn";
-import { AlarmClock, ChevronDown, Leaf, LogIn, type LucideIcon, Repeat, Sprout, Trophy, UserRound } from "lucide-react";
+import {
+  AlarmClock,
+  ChevronDown,
+  Flower2,
+  Leaf,
+  LogIn,
+  type LucideIcon,
+  Repeat,
+  Sprout,
+  Trophy,
+  UserRound,
+} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -9,12 +20,20 @@ import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
-import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getLastGuess, getSession } from "@/lib/dal";
+import {
+  getAllIngredients,
+  getAssignees,
+  getDayById,
+  getDayForGuessing,
+  getEditionInfo,
+  getLastGuess,
+  getSession,
+} from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { PreviousGuessValues, SelectOption } from "@/lib/types";
-import { toParticipantName, toTeaTypeOptions } from "@/lib/utils";
+import { toIngredientOptions, toParticipantName, toTeaTypeOptions } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
 
@@ -46,9 +65,9 @@ function GuessCardNote({ children }: Readonly<{ children: React.ReactNode }>) {
 /** The scoring help: one honey bullet per way to score, with «té» always in italics as everywhere in the brand. */
 const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?: string; title: React.ReactNode }> = [
   {
-    detail: "cuanto más se parezca, letra a letra",
+    detail: "cuenta cada palabra acertada y perdona alguna errata",
     icon: Leaf,
-    points: "0-200 puntos",
+    points: "0-250 puntos",
     title: (
       <>
         Nombre del <span className="italic">té</span>
@@ -57,12 +76,18 @@ const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?
   },
   {
     icon: Sprout,
-    points: "0-200 puntos",
+    points: "0-100 puntos",
     title: (
       <>
         Tipo de <span className="italic">té</span>
       </>
     ),
+  },
+  {
+    detail: "suman los aciertos y restan los que sobran",
+    icon: Flower2,
+    points: "0-250 puntos",
+    title: "Ingredientes",
   },
   {
     detail: "se suman el último día",
@@ -74,7 +99,12 @@ const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?
       </>
     ),
   },
-  { detail: "según cuándo respondas", icon: AlarmClock, points: "0-200 puntos", title: "Bonus de hora" },
+  {
+    detail: "cuanto antes aciertes, más",
+    icon: AlarmClock,
+    points: "0-200 puntos",
+    title: "Bonus de hora",
+  },
   {
     icon: Repeat,
     title: "Puedes adivinar tantas veces como quieras: solo cuenta tu último intento.",
@@ -92,7 +122,7 @@ function GuessScoringHelp() {
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
-        <p className="mb-3 text-center font-display text-xl">0-800 puntos</p>
+        <p className="mb-3 text-center font-display text-xl">0-1000 puntos</p>
         <ul className="flex flex-col gap-2.5">
           {SCORING_LINES.map(({ detail, icon: Icon, points, title }, i) => (
             <li className="flex items-start gap-2.5" key={i}>
@@ -147,20 +177,24 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
 
   const teaTypeOptions = toTeaTypeOptions();
 
-  const [dayForGuessing, users, lastGuess] = await Promise.all([
+  const [dayForGuessing, participations, lastGuess, catalogue] = await Promise.all([
     getDayForGuessing(dayId),
     getAssignees(day.year),
     getLastGuess(viewer.userId, dayId),
+    getAllIngredients(),
   ]);
   const previousGuess: null | PreviousGuessValues = lastGuess && {
+    ingredientIds: lastGuess.guessedIngredients.map((ingredient) => ingredient.id),
+    participationId: lastGuess.guessedParticipationId ?? undefined,
     personName: lastGuess.guessedPersonName ?? undefined,
     teaName: lastGuess.guessedTeaName ?? undefined,
     teaType: lastGuess.guessedTeaType ?? undefined,
   };
 
-  const userList: Array<SelectOption> = users
-    .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
-    .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
+  const participantOptions: Array<SelectOption> = participations
+    .filter((participation) => participation.userId !== viewer.userId)
+    .map((participation) => ({ id: participation.id, name: toParticipantName(participation) ?? "Cuenta borrada" }))
+    .toSorted((participant1, participant2) => participant1.name.localeCompare(participant2.name));
   const canGuessTea = await canUserGuessTea(dayId, viewer);
   const canGuessPerson = await canUserGuessPerson(dayId, viewer);
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewer.role, false);
@@ -175,6 +209,10 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   if (cardState === "noTea") {
     return null;
   }
+
+  // A 2025 tea may have none: there is nothing to guess then.
+  const hasIngredients = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
+  const ingredientCatalogue = toIngredientOptions(catalogue);
 
   const deadlineNote =
     cardState === "open"
@@ -195,9 +233,11 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             canUserGuessPerson={canGuessPerson}
             canUserGuessTea={canGuessTea}
             dayId={dayId}
+            hasIngredients={hasIngredients}
+            ingredientCatalogue={ingredientCatalogue}
+            participants={participantOptions}
             previousGuess={previousGuess}
             teaTypeOptions={teaTypeOptions}
-            users={userList}
           />
           <GuessCardNote>{deadlineNote}</GuessCardNote>
           <GuessScoringHelp />

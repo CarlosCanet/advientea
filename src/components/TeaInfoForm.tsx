@@ -25,9 +25,11 @@ import { toDayDateLabel } from "@/lib/day-view";
 import { MAX_NEW_IMAGES_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { toTeaFormDefaults } from "@/lib/tea-form-defaults";
 import { TeaDraft, TeaProgressKey, toTeaDraft, toTeaProgress } from "@/lib/tea-progress";
-import { ImageStoryForm, initialTeaInfoActionResponse, TeaInfoActionResponse } from "@/lib/types";
+import { ImageStoryForm, IngredientOption, initialTeaInfoActionResponse, TeaInfoActionResponse } from "@/lib/types";
 
-type TeaWithStoryImages = Prisma.TeaGetPayload<{ include: { story: { include: { images: true } } } }>;
+type TeaWithIngredientsAndStoryImages = Prisma.TeaGetPayload<{
+  include: { ingredients: true; story: { include: { images: true } } };
+}>;
 
 interface TeaInfoFormProps {
   action: (prevState: null | TeaInfoActionResponse, formData: FormData) => Promise<TeaInfoActionResponse>;
@@ -37,6 +39,8 @@ interface TeaInfoFormProps {
   day: null | { dayNumber: number; year: number };
   /** A line above the heading, such as the guest's greeting. */
   greeting?: string;
+  /** The whole ingredient catalogue, to pick the tea's from. */
+  ingredientCatalogue: IngredientOption[];
   /** A short line above the day, only where the navbar does not say it already, such as "Té de Pepa". */
   heading?: string;
   /** Under the title while there is no day. */
@@ -48,7 +52,7 @@ interface TeaInfoFormProps {
   /** The label of the save button; "Guardar mi té" unless someone else's tea is being edited. */
   submitLabel?: string;
   /** The tea as saved, to prefill the form; none when the participant has not uploaded it yet. */
-  tea?: null | TeaWithStoryImages;
+  tea?: null | TeaWithIngredientsAndStoryImages;
   /** Only for editTeaInfoAction, which saves the tea named by it. */
   teaId?: string;
 }
@@ -70,11 +74,22 @@ const PROGRESS_FIELDS: Record<TeaProgressKey, string> = {
   video: "youtubeURL",
 };
 
-function initImages(tea: null | TeaWithStoryImages | undefined): Array<ImageStoryForm> {
+function initImages(tea: null | TeaWithIngredientsAndStoryImages | undefined): Array<ImageStoryForm> {
   if (!tea?.story) {
     return [];
   }
   return tea.story.images.map((img, i) => ({ id: img.id, isNew: false, order: i, publicId: img.publicId }));
+}
+
+/** Where the label's line of "Cómo va tu día" takes the person: the first of name, type and ingredients still empty. */
+function toMissingLabelField(draft: TeaDraft): string {
+  if (draft.teaName.trim() === "") {
+    return "teaName";
+  }
+  if (draft.teaType === "") {
+    return "teaType";
+  }
+  return draft.ingredientIds.length === 0 ? "ingredientIds" : "teaName";
 }
 
 /** Whether the focus has fallen to the page, as it does when the focused element leaves the DOM. */
@@ -209,6 +224,7 @@ function TeaInfoFormFields({
   day,
   greeting,
   heading,
+  ingredientCatalogue,
   isPending,
   noDayText,
   noDayTitle = "Tu té",
@@ -225,6 +241,10 @@ function TeaInfoFormFields({
   const defaults = toTeaFormDefaults(inputs, tea);
   const [images, setImages] = useState<Array<ImageStoryForm>>(() => initImages(tea));
   const [teaType, setTeaType] = useState<null | string>(inputs ? inputs.teaType || null : (tea?.teaType ?? null));
+  const [ingredientIds, setIngredientIds] = useState<string[]>(() =>
+    inputs ? inputs.ingredientIds : (tea?.ingredients.map((ingredient) => ingredient.id) ?? []),
+  );
+  const [allergens, setAllergens] = useState<string[]>(() => (inputs ? inputs.allergens : [...(tea?.allergens ?? [])]));
   const [hasTheine, setHasTheine] = useState(defaults.hasTheine);
   const [addMilk, setAddMilk] = useState(defaults.addMilk);
   const [canReinfuse, setCanReinfuse] = useState(defaults.canReinfuse);
@@ -296,9 +316,11 @@ function TeaInfoFormFields({
   const currentDraft: TeaDraft = {
     ...textFields,
     addMilk,
+    allergens,
     canReinfuse,
     hasTheine,
     imageIds: images.map((image) => image.id),
+    ingredientIds,
     onlyMusic,
     reinfuseNumber,
     teaType: teaType ?? "",
@@ -332,8 +354,7 @@ function TeaInfoFormFields({
   };
 
   const goToField = (key: TeaProgressKey) => {
-    // With the name typed and no type chosen, the line is about the type.
-    const name = key === "teaName" && currentDraft.teaName.trim() !== "" && !teaType ? "teaType" : PROGRESS_FIELDS[key];
+    const name = key === "teaName" ? toMissingLabelField(currentDraft) : PROGRESS_FIELDS[key];
     const element = document.getElementById(fieldId(name));
     if (element) {
       bringIntoView(element);
@@ -427,6 +448,9 @@ function TeaInfoFormFields({
           <TeaLabelFields
             descriptionLength={textFields.description.length}
             fields={fields}
+            ingredientCatalogue={ingredientCatalogue}
+            ingredientIds={ingredientIds}
+            onIngredientIdsChange={setIngredientIds}
             onTeaTypeChange={setTeaType}
             teaType={teaType}
             values={values}
@@ -436,10 +460,12 @@ function TeaInfoFormFields({
           informate: (
             <InformaTeFields
               addMilk={addMilk}
+              allergens={allergens}
               canReinfuse={canReinfuse}
               fields={fields}
               hasTheine={hasTheine}
               onAddMilkChange={setAddMilk}
+              onAllergensChange={setAllergens}
               onCanReinfuseChange={setCanReinfuse}
               onHasTheineChange={setHasTheine}
               onReinfuseNumberChange={setReinfuseNumber}

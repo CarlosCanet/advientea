@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
-import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
+import { getDayById, getEditionInfo, getIngredientNamesOfTea, getSession, getUsernameAssignedToTea } from "@/lib/dal";
 import { getTodayDayNumber, toDayDateLabel, toNameRevealLabel } from "@/lib/day-view";
 import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
@@ -64,6 +64,8 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
       bringer = { name: userName };
     }
   }
+  // Asked only once the tea is out: the ingredients are a guess target, so they never reach the HTML before.
+  const ingredientNames = tea && advienteaDayState.isTeaReleased ? await getIngredientNamesOfTea(tea.id) : [];
   const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
   // Display only: the game shows from 07:00, with the rest of the day; the guessing window itself is the service's.
   // Signed out it invites to sign in; a signed-in outsider does not play this edition, so gets no game at all.
@@ -97,6 +99,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                     advienteaDayState.isTeaReleased
                       ? {
                           description: tea.description,
+                          ingredients: ingredientNames,
                           name: tea.name,
                           storeName: tea.storeName,
                           teaType: tea.teaType,
@@ -116,6 +119,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                       advienteaDayState.isPart1Released
                         ? {
                             addMilk: tea.addMilk,
+                            allergens: tea.allergens,
                             canReinfuse: tea.canReinfuse,
                             hasTheine: tea.hasTheine,
                             infusionTime: tea.infusionTime,

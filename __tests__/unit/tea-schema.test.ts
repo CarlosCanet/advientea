@@ -10,9 +10,11 @@ const DESCRIPTION_MESSAGE = "La descripción admite hasta 120 caracteres.";
 function teaForm(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     addMilk: false,
+    allergens: [],
     canReinfuse: false,
     hasTheine: true,
     infusionTime: 4,
+    ingredientIds: ["mint-id"],
     moreIndications: "Sin azúcar",
     onlyMusic: false,
     storeName: "La tienda de las especias",

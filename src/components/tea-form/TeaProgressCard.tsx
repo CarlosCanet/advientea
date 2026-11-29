@@ -20,7 +20,7 @@ const ITEM_LABELS: Record<TeaProgressKey, string> = {
   part3: "Parte 3 (18:00)",
   photos: "Fotos",
   store: "Tienda",
-  teaName: "Nombre y tipo",
+  teaName: "Nombre, tipo e ingredientes",
   video: "Vídeo o música",
 };
 

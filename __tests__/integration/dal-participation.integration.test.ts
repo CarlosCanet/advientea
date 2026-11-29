@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Prisma } from "@/generated/prisma/client";
-import { EditionStatus } from "@/generated/prisma/enums";
+import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
   addTea,
   enrolGuest,
@@ -145,6 +145,14 @@ describe("dal Participation", () => {
       expect(assignees.map((assignee) => assignee.guestName ?? assignee.user?.username)).toContain("Anónimo");
       expect(assignees.map((assignee) => assignee.guestName)).not.toContain("Fantasma");
     });
+
+    it("returns the id of each participation", async () => {
+      const participations = await prisma.participation.findMany({ select: { id: true }, where: { year: 2025 } });
+
+      const assignees = await getAssignees(2025);
+
+      expect(assignees.map(({ id }) => id).toSorted()).toEqual(participations.map(({ id }) => id).toSorted());
+    });
   });
 
   describe("getParticipationsForEdition", () => {
@@ -154,6 +162,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Sin día",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 
@@ -1928,6 +1937,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Té de prueba",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 

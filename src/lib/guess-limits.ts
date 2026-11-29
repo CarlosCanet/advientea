@@ -1,0 +1,2 @@
+export const MAX_TEA_NAME_LENGTH = 100;
+export const MAX_GUESSED_INGREDIENTS = 20;

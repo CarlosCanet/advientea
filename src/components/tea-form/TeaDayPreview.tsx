@@ -1,4 +1,4 @@
-import type { Tea } from "@/generated/prisma/client";
+import type { Tea, TeaIngredient } from "@/generated/prisma/client";
 import type { StoryTeaWithImages } from "@/lib/dal";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
@@ -28,7 +28,7 @@ interface TeaDayPreviewProps {
   /** Above the day in place of the preview's banner, such as the notice of a played tea. */
   notice?: React.ReactNode;
   /** The tea as saved: the preview never shows what the form has not saved. */
-  tea: Tea & { story: null | StoryTeaWithImages };
+  tea: Tea & { ingredients: TeaIngredient[]; story: null | StoryTeaWithImages };
 }
 
 /**
@@ -57,6 +57,9 @@ export default function TeaDayPreview({
               className="lg:flex-1"
               tea={{
                 description: tea.description,
+                ingredients: tea.ingredients
+                  .map((ingredient) => ingredient.name)
+                  .toSorted((first, second) => first.localeCompare(second, "es")),
                 name: tea.name,
                 storeName: tea.storeName,
                 teaType: tea.teaType,
@@ -71,6 +74,7 @@ export default function TeaDayPreview({
                 dayId={memoryKey}
                 notes={{
                   addMilk: tea.addMilk,
+                  allergens: tea.allergens,
                   canReinfuse: tea.canReinfuse,
                   hasTheine: tea.hasTheine,
                   infusionTime: tea.infusionTime,

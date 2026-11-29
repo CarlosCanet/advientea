@@ -52,9 +52,44 @@ function toShownPoints(guess: { personPoints: null | number; points: number }, i
   return isPersonNameReleased ? guess.points : guess.points - (guess.personPoints ?? 0);
 }
 
-function toEntry(guess: RankedUser, points: number) {
+/**
+ * When the guesser settled the tea: the last of its three answer times, so re-guessing only the author later on
+ * never moves it. `null` for a guess of the author alone. A 2025 row has no section data and falls back to its
+ * creation, which keeps the archived daily rankings in their order.
+ */
+function toTeaAnsweredAt(guess: {
+  createdAt: Date;
+  ingredientsAnsweredAt: Date | null;
+  teaNameAnsweredAt: Date | null;
+  teaNamePoints: null | number;
+  teaTypeAnsweredAt: Date | null;
+}): Date | null {
+  if (typeof guess.teaNamePoints !== "number") {
+    return guess.createdAt;
+  }
+  const times = [guess.teaNameAnsweredAt, guess.teaTypeAnsweredAt, guess.ingredientsAnsweredAt]
+    .filter((answeredAt) => answeredAt instanceof Date)
+    .map((answeredAt) => answeredAt.getTime());
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
+}
+
+function compareByTeaAnsweredAt(answeredAt1: Date | null, answeredAt2: Date | null): number {
+  if (answeredAt1 === null && answeredAt2 === null) {
+    return 0;
+  }
+  if (answeredAt1 === null) {
+    return 1;
+  }
+  if (answeredAt2 === null) {
+    return -1;
+  }
+  return answeredAt1.getTime() - answeredAt2.getTime();
+}
+
+function toEntry(guess: RankedUser, points: number, isManager: boolean) {
   return {
     avatar: guess.user.image ?? DEFAULT_IMAGE_PROFILE,
+    isManager,
     points,
     userId: guess.userId,
     username: guess.user.username,
@@ -83,20 +118,24 @@ export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry
   const toShownGuess = (guess: (typeof allGuesses)[0]) => ({
     guess,
     points: toShownPoints(guess, isPersonNameReleased),
+    teaAnsweredAt: toTeaAnsweredAt(guess),
   });
 
   const ranked: Array<RankingEntry> = participants
     .map(toShownGuess)
-    .toSorted((pos1, pos2) => {
-      if (pos2.points !== pos1.points) {
-        return pos2.points - pos1.points;
-      }
-      return pos1.guess.createdAt.getTime() - pos2.guess.createdAt.getTime();
-    })
-    .map(({ guess, points }, index) => ({ ...toEntry(guess, points), rank: index + 1 }));
+    .toSorted(
+      (pos1, pos2) =>
+        pos2.points - pos1.points ||
+        compareByTeaAnsweredAt(pos1.teaAnsweredAt, pos2.teaAnsweredAt) ||
+        compareByUsername(
+          { userId: pos1.guess.userId, username: pos1.guess.user.username },
+          { userId: pos2.guess.userId, username: pos2.guess.user.username },
+        ),
+    )
+    .map(({ guess, points }, index) => ({ ...toEntry(guess, points, false), rank: index + 1 }));
   const managerEntries: Array<RankingEntry> = managers
     .map(toShownGuess)
-    .map(({ guess, points }) => ({ ...toEntry(guess, points), rank: null }))
+    .map(({ guess, points }) => ({ ...toEntry(guess, points, true), rank: null }))
     .toSorted(compareByPointsThenUsername);
   return [...ranked, ...managerEntries];
 }
@@ -125,7 +164,9 @@ export async function getOverallRanking(year: number): Promise<Array<RankingEntr
   });
   const { managers, participants } = await toGuessGroups(Array.from(userTotals.values()), year);
 
-  const sortedEntries = participants.map((guess) => toEntry(guess, guess.points)).toSorted(compareByPointsThenUsername);
+  const sortedEntries = participants
+    .map((guess) => toEntry(guess, guess.points, false))
+    .toSorted(compareByPointsThenUsername);
   // Competition ranking: a tie shares the rank and the next rank skips the tied places (1, 2, 2, 4).
   const rankingList: Array<RankingEntry> = [];
   for (const [index, entry] of sortedEntries.entries()) {
@@ -134,7 +175,7 @@ export async function getOverallRanking(year: number): Promise<Array<RankingEntr
     rankingList.push({ ...entry, rank });
   }
   const managerEntries: Array<RankingEntry> = managers
-    .map((guess) => ({ ...toEntry(guess, guess.points), rank: null }))
+    .map((guess) => ({ ...toEntry(guess, guess.points, true), rank: null }))
     .toSorted(compareByPointsThenUsername);
   return [...rankingList, ...managerEntries];
 }

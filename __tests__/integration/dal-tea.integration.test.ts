@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { TeaType } from "@/generated/prisma/enums";
-import { addTea, deleteTea, enrolGuest, getTeaById, getUsernameAssignedToTea } from "@/lib/dal";
+import {
+  addTea,
+  deleteTea,
+  enrolGuest,
+  getIngredientNamesOfTea,
+  getTeaById,
+  getUsernameAssignedToTea,
+} from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 
 const teaData = {
@@ -68,6 +75,60 @@ describe("dal Tea", () => {
       const read = await getTeaById(newTea.id);
 
       expect(JSON.stringify([newTea, read])).not.toContain(enrolled.guestToken!);
+    });
+  });
+
+  describe("getIngredientNamesOfTea", () => {
+    async function ingredientIds(names: string[]) {
+      const rows = await prisma.teaIngredient.findMany({ where: { name: { in: names } } });
+      expect(rows).toHaveLength(names.length);
+      // Linked in the order given, not in the order the catalogue returns them.
+      return names.map((name) => rows.find((row) => row.name === name)!.id);
+    }
+
+    it("returns the names of the tea's ingredients sorted with Spanish collation", async () => {
+      // A byte order would put "Arroz…" before "Arándano"; Spanish puts the accented letter with its base.
+      const names = ["Zanahoria", "Arroz tostado (Genmaicha)", "Nuez", "Arándano", "Nata"];
+      const tea = await addTea(teaData, await ingredientIds(names), (await participationOfDay(3)).id);
+
+      const result = await getIngredientNamesOfTea(tea.id);
+
+      expect(result).toEqual(["Arándano", "Arroz tostado (Genmaicha)", "Nata", "Nuez", "Zanahoria"]);
+      expect(result).toEqual(names.toSorted((a, b) => a.localeCompare(b, "es")));
+    });
+
+    it("puts «Té negro» before «Tomillo», which a byte order would swap", async () => {
+      // Byte order compares "é" (0xC3…) after "o" and "i"; Spanish order compares it as "e".
+      const names = ["Tomillo", "Turrón", "Té verde", "Tila", "Té negro", "Toffee"];
+      const tea = await addTea(teaData, await ingredientIds(names), (await participationOfDay(3)).id);
+
+      const result = await getIngredientNamesOfTea(tea.id);
+
+      expect(result).toEqual(["Té negro", "Té verde", "Tila", "Toffee", "Tomillo", "Turrón"]);
+      expect(result).not.toEqual(names.toSorted());
+    });
+
+    it("returns only the ingredients of that tea, not those of other teas", async () => {
+      const seeded = await prisma.tea.findUniqueOrThrow({
+        include: { ingredients: true },
+        where: { participationId: (await participationOfDay(1)).id },
+      });
+      const tea = await addTea(teaData, await ingredientIds(["Canela"]), (await participationOfDay(3)).id);
+
+      expect(await getIngredientNamesOfTea(tea.id)).toEqual(["Canela"]);
+      expect((await getIngredientNamesOfTea(seeded.id)).toSorted()).toEqual(
+        seeded.ingredients.map((ingredient) => ingredient.name).toSorted(),
+      );
+    });
+
+    it("returns an empty list for a tea without ingredients", async () => {
+      const tea = await addTea(teaData, [], (await participationOfDay(3)).id);
+
+      expect(await getIngredientNamesOfTea(tea.id)).toEqual([]);
+    });
+
+    it("returns an empty list for an unknown tea", async () => {
+      expect(await getIngredientNamesOfTea("no-such-tea")).toEqual([]);
     });
   });
 
