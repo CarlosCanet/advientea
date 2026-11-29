@@ -12,6 +12,8 @@ interface InformaTeNotes {
   hasTheine: boolean;
   infusionTime: number;
   moreIndications: null | string;
+  /** True: declared without allergens; false: allergens listed; null: never declared. */
+  noAllergens: boolean | null;
   reinfuseNumber: null | number;
   temperature: number;
 }
@@ -23,6 +25,7 @@ const NOTES: InformaTeNotes = {
   hasTheine: true,
   infusionTime: 3,
   moreIndications: null,
+  noAllergens: null,
   reinfuseNumber: 2,
   temperature: 80,
 };
@@ -47,16 +50,50 @@ function queryAllByWholeText(text: string) {
 }
 
 describe("InformaTe allergens", () => {
-  it("shows a single «Sin alérgenos» chip when the list is empty", () => {
-    renderInformaTe({ allergens: [] });
+  it("shows a chip for each listed allergen, and no «Sin alérgenos» chip", () => {
+    renderInformaTe({ allergens: [Allergen.MILK, Allergen.GLUTEN], noAllergens: false });
+
+    for (const label of ["Leche", "Gluten"]) {
+      const chips = queryAllByWholeText(label);
+      expect(chips, label).toHaveLength(1);
+      expect(chips[0]).toBeVisible();
+    }
+    expect(queryAllByWholeText(NO_ALLERGENS_CHIP)).toHaveLength(0);
+    expect(screen.queryByText(/Sin alérgenos/)).not.toBeInTheDocument();
+  });
+
+  it("shows only the listed allergens", () => {
+    renderInformaTe({ allergens: [Allergen.SOY], noAllergens: false });
+
+    expect(queryAllByWholeText("Soja")).toHaveLength(1);
+    for (const label of ["Leche", "Gluten", "Apio", "Sésamo"]) {
+      expect(queryAllByWholeText(label), label).toHaveLength(0);
+    }
+  });
+
+  it("shows a single «Sin alérgenos» chip when the tea was declared without allergens", () => {
+    renderInformaTe({ allergens: [], noAllergens: true });
 
     const chips = queryAllByWholeText(NO_ALLERGENS_CHIP);
     expect(chips).toHaveLength(1);
     expect(chips[0]).toBeVisible();
   });
 
-  it("no longer writes the old sentence about undeclared allergens", () => {
-    renderInformaTe({ allergens: [] });
+  it("shows no allergens block at all when they were never declared", () => {
+    renderInformaTe({ allergens: [], noAllergens: null });
+
+    expect(queryAllByWholeText(NO_ALLERGENS_CHIP)).toHaveLength(0);
+    expect(screen.queryByText(/alérgeno/i)).not.toBeInTheDocument();
+    for (const label of ["Leche", "Gluten", "Soja"]) {
+      expect(queryAllByWholeText(label), label).toHaveLength(0);
+    }
+  });
+
+  it.each([
+    { noAllergens: null, what: "never declared" },
+    { noAllergens: true, what: "declared without allergens" },
+  ])("no longer writes the old sentence about undeclared allergens ($what)", ({ noAllergens }) => {
+    renderInformaTe({ allergens: [], noAllergens });
 
     expect(queryAllByWholeText(OLD_NO_ALLERGENS_TEXT)).toHaveLength(0);
     expect(screen.queryByText(/no ha declarado alérgenos/)).not.toBeInTheDocument();
@@ -64,18 +101,12 @@ describe("InformaTe allergens", () => {
   });
 
   it.each([
-    { allergens: [], what: "an empty list" },
-    { allergens: [Allergen.MILK, Allergen.GLUTEN], what: "declared allergens" },
-  ])("shows no «Contiene:» label with $what", ({ allergens }) => {
-    renderInformaTe({ allergens });
+    { allergens: [], noAllergens: true, what: "«Sin alérgenos»" },
+    { allergens: [Allergen.MILK, Allergen.GLUTEN], noAllergens: false, what: "listed allergens" },
+    { allergens: [], noAllergens: null, what: "nothing declared" },
+  ])("shows no «Contiene:» label with $what", ({ allergens, noAllergens }) => {
+    renderInformaTe({ allergens, noAllergens });
 
     expect(screen.queryByText(/Contiene/)).not.toBeInTheDocument();
-  });
-
-  it("shows no «Sin alérgenos» chip when the tea declares allergens", () => {
-    renderInformaTe({ allergens: [Allergen.MILK] });
-
-    expect(queryAllByWholeText(NO_ALLERGENS_CHIP)).toHaveLength(0);
-    expect(screen.queryByText(/Sin alérgenos/)).not.toBeInTheDocument();
   });
 });

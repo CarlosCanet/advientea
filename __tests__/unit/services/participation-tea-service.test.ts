@@ -74,6 +74,7 @@ const content: TeaSubmission["content"] = {
   ingredientIds: ["mint-id", "ginger-id"],
   moreIndications: "Sin azúcar",
   name: "Té de la casa",
+  noAllergens: false,
   reinfuseNumber: 2,
   storeName: "La tetera azul",
   teaType: TeaType.GREEN,

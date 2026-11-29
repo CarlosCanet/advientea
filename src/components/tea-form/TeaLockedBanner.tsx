@@ -24,7 +24,8 @@ export default function TeaLockedBanner({ dayId, greeting }: TeaLockedBannerProp
           {greeting && <p className="text-base">{greeting}</p>}
           <h2 className="text-xl font-semibold">Ya no se puede cambiar</h2>
           <p className="text-base">
-            Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
+            Tu día ya ha abierto y tu <span className="italic">té</span> ya no se puede cambiar. Si hay un error, avisa
+            al Geren
             <span className="italic">Té</span>.
           </p>
         </div>

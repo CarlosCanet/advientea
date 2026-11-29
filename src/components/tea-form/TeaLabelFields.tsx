@@ -12,7 +12,7 @@ import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { HOURS, toHourText } from "@/lib/advientea-rules";
 import { MAX_TEA_DESCRIPTION_LENGTH } from "@/lib/schemas/tea";
 import { toTeaTypeOptions } from "@/lib/utils";
 
@@ -74,7 +74,7 @@ export default function TeaLabelFields({
       <div className="grid w-full gap-4 text-left md:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <label className="text-sm font-semibold" htmlFor={fieldId("teaName")}>
-            Nombre del té
+            Nombre del <span className="italic">Té</span>
           </label>
           {/* A textarea so that a long name wraps, as it does on the label; it still holds one line of text. */}
           <Textarea
@@ -97,7 +97,7 @@ export default function TeaLabelFields({
 
         <div className="flex min-w-0 flex-col gap-1.5">
           <label className="text-sm font-semibold" htmlFor={fieldId("teaType")}>
-            Tipo de té
+            Tipo de <span className="italic">Té</span>
           </label>
           {/* Its own hidden input, as the switches had: React's reset after a save leaves it alone. */}
           <Select
@@ -123,7 +123,8 @@ export default function TeaLabelFields({
           </Select>
           <input name="teaType" type="hidden" value={teaType ?? ""} />
           <p className="text-sm" id={teaTypeHintId}>
-            Elige lo que domina en tu té. Si es una mezcla en la que no manda ninguno, elige Mezcla.
+            Elige lo que domina en tu <span className="italic">té</span>. Si es una mezcla en la que no manda ninguno,
+            elige Mezcla.
           </p>
           <FieldError id={errorIdOf("teaType")}>{errorOf("teaType")}</FieldError>
         </div>
@@ -165,8 +166,8 @@ export default function TeaLabelFields({
             value={ingredientIds}
           />
           <p className="text-sm" id={ingredientsHintId}>
-            Marca todo lo que dice la etiqueta, también la base (Rooibos, Té negro…). &quot;Aroma de X&quot; cuenta como
-            X; un &quot;aroma&quot; sin más no se marca.
+            Marca todo lo que dice la etiqueta, también la base (Rooibos, <span className="italic">Té</span> negro…).
+            &quot;Aroma de X&quot; cuenta como X; un &quot;aroma&quot; sin más no se marca.
           </p>
           <FieldError id={errorIdOf("ingredientIds")}>{errorOf("ingredientIds")}</FieldError>
         </div>
@@ -206,7 +207,7 @@ export default function TeaLabelFields({
         </div>
       </div>
 
-      <p className="mt-1 text-sm text-honey-foreground/80">Se desvela a las {toHourLabel(HOURS.TEA)} h</p>
+      <p className="mt-1 text-sm text-honey-foreground/80">Se desvela a las {toHourText(HOURS.TEA)}</p>
     </TinLabel>
   );
 }

@@ -6,8 +6,9 @@ import { flushSync } from "react-dom";
 import type { DayTab } from "@/components/day/day-sections";
 import type { Prisma } from "@/generated/prisma/client";
 
+import BrandText from "@/components/BrandText";
 import DayLayout, { DayTitle, toDayTabs } from "@/components/day/DayLayout";
-import { DayTabsProvider, useDayTabs } from "@/components/day/DayTabs";
+import { DAY_TAB_LABELS, DayTabsProvider, useDayTabs } from "@/components/day/DayTabs";
 import InformaTeFields from "@/components/tea-form/InformaTeFields";
 import { TeaPreviewContext } from "@/components/tea-form/PreviewBanner";
 import StoryFields from "@/components/tea-form/StoryFields";
@@ -17,6 +18,7 @@ import {
   TeaFieldName,
   TeaTextFields,
 } from "@/components/tea-form/tea-form-fields";
+import TeaFormActions, { PREVIEW_BUTTON_SELECTOR, SAVE_BUTTON_SELECTOR } from "@/components/tea-form/TeaFormActions";
 import TeaLabelFields from "@/components/tea-form/TeaLabelFields";
 import TeaProgressCard from "@/components/tea-form/TeaProgressCard";
 import { TeaListImageFormHandle, toImagesBudgetError } from "@/components/tea/TeaListImageForm";
@@ -102,7 +104,26 @@ function toFocusTarget(element: HTMLElement): HTMLElement {
   if (element.getAttribute("role") === "radiogroup") {
     return element.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? element;
   }
+  // A fieldset of checkboxes, such as the allergens, cannot take the focus itself.
+  if (element instanceof HTMLFieldSetElement) {
+    return element.querySelector<HTMLElement>('[role="checkbox"], input:not([type="hidden"])') ?? element;
+  }
   return element;
+}
+
+/** The copy in sight of a control the layout repeats in every phone tab. */
+function toVisibleElement(selector: string): HTMLElement | null {
+  return (
+    [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.getClientRects().length > 0) ?? null
+  );
+}
+
+/** A refusal's toast, naming the phone tab to look in when its first error is in one not in sight. */
+function toRefusalMessage(message: string, hiddenTab: DayTab | undefined): string {
+  if (!hiddenTab) {
+    return message;
+  }
+  return `Revisa la pestaña ${DAY_TAB_LABELS[hiddenTab]}: ${message.charAt(0).toLowerCase()}${message.slice(1)}`;
 }
 
 /**
@@ -121,9 +142,7 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
    */
   const [responseBeforePreview, setResponseBeforePreview] = useState<null | TeaInfoActionResponse>(null);
   const previewHeadingRef = useRef<HTMLHeadingElement>(null);
-  const previewButtonRef = useRef<HTMLButtonElement>(null);
-  const focusAfterSwitch = useRef<null | React.RefObject<HTMLElement | null>>(null);
-  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const focusAfterSwitch = useRef<(() => HTMLElement | null) | null>(null);
   /**
    * The save in flight, by the fields' key and the response when it started. The saved tea comes back with a new key,
    * so the fields mount again, during the save or right after it, and the new "Guardar" takes back the focus the old
@@ -132,8 +151,9 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
   const saveInFlight = useRef<null | { fieldsKey: string; response: TeaInfoActionResponse }>(null);
   const fieldsKey = props.tea?.updatedAt.toISOString() ?? "new";
 
+  // A refusal is toasted by the fields, which know in which tab its first error is.
   useEffect(() => {
-    if (state.message) {
+    if (state.message && state.success) {
       showActionToast(state);
     }
   }, [state]);
@@ -150,7 +170,7 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
       return;
     }
     if (isFocusLost()) {
-      saveButtonRef.current?.focus({ preventScroll: true });
+      toVisibleElement(SAVE_BUTTON_SELECTOR)?.focus({ preventScroll: true });
     }
     if (isAnswered && fieldsKey !== save.fieldsKey) {
       saveInFlight.current = null;
@@ -164,7 +184,7 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
     }
     focusAfterSwitch.current = null;
     window.scrollTo({ top: 0 });
-    target.current?.focus({ preventScroll: true });
+    target()?.focus({ preventScroll: true });
   }, [isPreviewing]);
 
   const startSave = (formData: FormData) => {
@@ -174,12 +194,12 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
 
   const showPreview = () => {
     saveInFlight.current = null;
-    focusAfterSwitch.current = previewHeadingRef;
+    focusAfterSwitch.current = () => previewHeadingRef.current;
     setResponseBeforePreview(state);
     setIsPreviewing(true);
   };
   const exitPreview = () => {
-    focusAfterSwitch.current = previewButtonRef;
+    focusAfterSwitch.current = () => toVisibleElement(PREVIEW_BUTTON_SELECTOR);
     setIsPreviewing(false);
   };
 
@@ -197,8 +217,6 @@ function TeaInfoForm({ action: saveAction, preview, ...props }: TeaInfoFormProps
           isPending={isPending}
           key={fieldsKey}
           onPreview={showPreview}
-          previewButtonRef={previewButtonRef}
-          saveButtonRef={saveButtonRef}
           state={state === responseBeforePreview ? initialTeaInfoActionResponse : state}
           {...props}
         />
@@ -212,8 +230,6 @@ interface TeaInfoFormFieldsProps extends Omit<TeaInfoFormProps, "action" | "prev
   canPreview: boolean;
   isPending: boolean;
   onPreview: () => void;
-  previewButtonRef: React.Ref<HTMLButtonElement>;
-  saveButtonRef: React.Ref<HTMLButtonElement>;
   state: TeaInfoActionResponse;
 }
 
@@ -227,12 +243,10 @@ function TeaInfoFormFields({
   ingredientCatalogue,
   isPending,
   noDayText,
-  noDayTitle = "Tu té",
+  noDayTitle = "Tu Té",
   onPreview,
-  previewButtonRef,
-  saveButtonRef,
   state,
-  submitLabel = "Guardar mi té",
+  submitLabel = "Guardar mi Té",
   tea,
   teaId,
 }: TeaInfoFormFieldsProps) {
@@ -245,6 +259,8 @@ function TeaInfoFormFields({
     inputs ? inputs.ingredientIds : (tea?.ingredients.map((ingredient) => ingredient.id) ?? []),
   );
   const [allergens, setAllergens] = useState<string[]>(() => (inputs ? inputs.allergens : [...(tea?.allergens ?? [])]));
+  // A tea whose allergens were never declared (null) leaves the box unticked, so its owner has to choose.
+  const [noAllergens, setNoAllergens] = useState(() => (inputs ? inputs.noAllergens : tea?.noAllergens === true));
   const [hasTheine, setHasTheine] = useState(defaults.hasTheine);
   const [addMilk, setAddMilk] = useState(defaults.addMilk);
   const [canReinfuse, setCanReinfuse] = useState(defaults.canReinfuse);
@@ -268,7 +284,6 @@ function TeaInfoFormFields({
           .join(" ");
   const budgetError = toImagesBudgetError(images);
   const formError = state.errors?.errors.join(" ");
-  const budgetMessageId = `${id}-submit-blocked`;
 
   const updateImages: typeof setImages = (update) => {
     setImagesEditedAfter(state);
@@ -321,6 +336,7 @@ function TeaInfoFormFields({
     hasTheine,
     imageIds: images.map((image) => image.id),
     ingredientIds,
+    noAllergens,
     onlyMusic,
     reinfuseNumber,
     teaType: teaType ?? "",
@@ -385,14 +401,22 @@ function TeaInfoFormFields({
     };
   }, [revealTabOf]);
 
-  // After a failed save, a first error in a hidden tab is brought into view; one already in sight is left to the toast.
+  // After a failed save, a first error in a hidden tab is brought into view, and the toast names that tab; one already
+  // in sight is left to the toast.
   useEffect(() => {
-    if (!state.errors) {
+    if (!state.message || state.success) {
       return;
     }
-    const firstInvalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const firstInvalid = state.errors
+      ? formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      : undefined;
     const panel = firstInvalid?.closest<HTMLElement>("[data-day-tab]");
-    if (firstInvalid && panel && panel.getClientRects().length === 0) {
+    const isHidden = panel !== null && panel !== undefined && panel.getClientRects().length === 0;
+    showActionToast({
+      message: toRefusalMessage(state.message, isHidden ? (panel.dataset.dayTab as DayTab) : undefined),
+      success: false,
+    });
+    if (firstInvalid && isHidden) {
       // Out of the effect: React would hold back the tab change until after it, and the focus would find it hidden.
       requestAnimationFrame(() => bringIntoView(firstInvalid));
     }
@@ -440,6 +464,22 @@ function TeaInfoFormFields({
     action(formData);
   };
 
+  const formActions = (
+    <TeaFormActions
+      budgetMessage={
+        budgetError
+          ? `No se puede guardar hasta que las fotos nuevas pesen ${toMegabytesLabel(MAX_NEW_IMAGES_BYTES)} MB o menos.`
+          : null
+      }
+      cancelHref={cancelHref}
+      formError={formError}
+      isPending={isPending}
+      onPreview={onPreview}
+      previewBlockedReason={previewBlockedReason}
+      submitLabel={submitLabel}
+    />
+  );
+
   return (
     <Form action={onSubmit} onChange={followTextField} onSubmit={blockSubmitWhileSavingOrImagesTooLarge} ref={formRef}>
       <DayLayout
@@ -457,6 +497,8 @@ function TeaInfoFormFields({
           />
         }
         sections={{
+          actions: formActions,
+
           informate: (
             <InformaTeFields
               addMilk={addMilk}
@@ -464,10 +506,12 @@ function TeaInfoFormFields({
               canReinfuse={canReinfuse}
               fields={fields}
               hasTheine={hasTheine}
+              noAllergens={noAllergens}
               onAddMilkChange={setAddMilk}
               onAllergensChange={setAllergens}
               onCanReinfuseChange={setCanReinfuse}
               onHasTheineChange={setHasTheine}
+              onNoAllergensChange={setNoAllergens}
               onReinfuseNumberChange={setReinfuseNumber}
               reinfuseNumber={reinfuseNumber}
               values={values}
@@ -475,26 +519,7 @@ function TeaInfoFormFields({
           ),
           isInformateSticky: false,
           isSideFirstAtLg: true,
-          side: (
-            <TeaProgressCard
-              budgetMessage={
-                budgetError
-                  ? `No se puede guardar hasta que las fotos nuevas pesen ${toMegabytesLabel(MAX_NEW_IMAGES_BYTES)} MB o menos.`
-                  : null
-              }
-              budgetMessageId={budgetMessageId}
-              cancelHref={cancelHref}
-              formError={formError}
-              isPending={isPending}
-              onGoTo={goToField}
-              onPreview={onPreview}
-              previewBlockedReason={previewBlockedReason}
-              previewButtonRef={previewButtonRef}
-              progress={progress}
-              saveButtonRef={saveButtonRef}
-              submitLabel={submitLabel}
-            />
-          ),
+          side: <TeaProgressCard actions={formActions} onGoTo={goToField} progress={progress} />,
           sideTab: "progress",
           story: (
             <StoryFields
@@ -517,7 +542,11 @@ function TeaInfoFormFields({
         titleStart={
           <div className="flex flex-col gap-2">
             {greeting && <p className="text-base font-semibold">{greeting}</p>}
-            {heading && <p className="text-sm font-semibold">{heading}</p>}
+            {heading && (
+              <p className="text-sm font-semibold">
+                <BrandText>{heading}</BrandText>
+              </p>
+            )}
             {day ? (
               <DayTitle
                 className="flex-wrap gap-y-1"
@@ -527,7 +556,11 @@ function TeaInfoFormFields({
             ) : (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <DayTitle title={noDayTitle} />
-                {noDayText && <p className="max-w-xs text-base leading-tight font-semibold">{noDayText}</p>}
+                {noDayText && (
+                  <p className="max-w-xs text-base leading-tight font-semibold">
+                    <BrandText>{noDayText}</BrandText>
+                  </p>
+                )}
               </div>
             )}
           </div>

@@ -127,6 +127,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                             hasTheine: tea.hasTheine,
                             infusionTime: tea.infusionTime,
                             moreIndications: tea.moreIndications,
+                            noAllergens: tea.noAllergens,
                             reinfuseNumber: tea.reinfuseNumber,
                             temperature: tea.temperature,
                           }

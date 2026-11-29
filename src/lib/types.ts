@@ -68,6 +68,8 @@ export interface TeaFormData {
   infusionTime: number;
   ingredientIds: Array<string>;
   moreIndications?: string;
+  /** Ticked «Sin alérgenos»: stored as the tea's `noAllergens`, with `allergens` left empty. */
+  noAllergens: boolean;
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;

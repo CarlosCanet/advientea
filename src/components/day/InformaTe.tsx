@@ -23,6 +23,8 @@ export interface BrewingNotes {
   hasTheine: boolean;
   infusionTime: number;
   moreIndications: null | string;
+  /** True for «Sin alérgenos»; null when the allergens were never declared, and then the block is not shown. */
+  noAllergens: boolean | null;
   reinfuseNumber: null | number;
   temperature: number;
 }
@@ -64,12 +66,19 @@ function Pill({ children }: Readonly<{ children: React.ReactNode }>) {
 }
 
 /** The declared allergens, each one a honey pill so that it stands out from the brewing facts. */
-function Allergens({ allergens }: Readonly<{ allergens: Allergen[] }>) {
+function Allergens({ allergens, noAllergens }: Readonly<{ allergens: Allergen[]; noAllergens: boolean | null }>) {
   const headingId = useId();
   // In the label's order, whatever order they were ticked in.
   const declared = Object.values(Allergen).filter((allergen) => allergens.includes(allergen));
-  // An empty list is saved only under «Sin alérgenos».
-  const chips = declared.length === 0 ? ["Sin alérgenos"] : declared.map((allergen) => ALLERGEN_LABELS[allergen]);
+  const chips =
+    declared.length > 0
+      ? declared.map((allergen) => ALLERGEN_LABELS[allergen])
+      : noAllergens === true
+        ? ["Sin alérgenos"]
+        : [];
+  if (chips.length === 0) {
+    return null;
+  }
   return (
     <div className="flex flex-col gap-2 border-t border-popover/20 pt-4">
       <h3 className="text-base font-semibold text-popover/80" id={headingId}>
@@ -203,7 +212,7 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
               seconds={notes.infusionTime * 60}
               size="dial"
             />
-            <Allergens allergens={notes.allergens} />
+            <Allergens allergens={notes.allergens} noAllergens={notes.noAllergens} />
             {notes.moreIndications && (
               <div className="flex flex-col gap-1.5 border-t border-popover/20 pt-4">
                 <h3 className="text-base font-semibold text-popover/80">Más indicaciones</h3>

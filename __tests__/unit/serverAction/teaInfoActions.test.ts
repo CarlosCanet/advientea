@@ -126,8 +126,8 @@ const guestParticipation = {
   year: 2026,
 } as unknown as GuestParticipation;
 
-/** The tea form as the page sends it, with every text and number field, the type and two ingredients filled in, no
- * allergen and no image. */
+/** The tea form as the page sends it, with every text and number field, the type and two ingredients filled in,
+ * «Sin alérgenos» ticked and no image. */
 function teaForm() {
   const form = new FormData();
   form.set("teaName", "Té editado");
@@ -138,6 +138,7 @@ function teaForm() {
   form.set("infusionTime", "4");
   form.set("temperature", "85");
   form.set("moreIndications", "Sin azúcar");
+  form.set("noAllergens", "true");
   form.set("storeName", "La tienda de las especias");
   form.set("urlStore", "https://www.example.com/te-editado");
   form.set("storyPart1", "Érase una vez");
@@ -197,6 +198,7 @@ const TOO_LARGE = "Tamaño de imagen demasiado grande (max 2 MB).";
  * already saved. */
 function typedForm(image: File = png("new.png")) {
   const form = teaForm();
+  form.set("noAllergens", "false");
   form.append("allergens", Allergen.MILK);
   form.append("allergens", Allergen.SOY);
   form.set("hasTheine", "on");
@@ -225,6 +227,7 @@ const TYPED = {
   infusionTime: 4,
   ingredientIds: ["mint-id", "ginger-id"],
   moreIndications: "Sin azúcar",
+  noAllergens: false,
   onlyMusic: false,
   reinfuseNumber: 2,
   storeName: "La tienda de las especias",
@@ -1113,6 +1116,8 @@ describe("saveGuestTeaAction", () => {
 const NO_TYPE = "Elige el tipo de té.";
 const NO_INGREDIENT = "Elige al menos un ingrediente.";
 const BAD_ALLERGEN = "Algún alérgeno no es válido.";
+const NEITHER_ALLERGENS = "Marca los alérgenos o «Sin alérgenos».";
+const BOTH_ALLERGENS = '"Sin alérgenos" no se puede combinar con otros alérgenos.';
 const NOT_IN_CATALOGUE = "Algún ingrediente no está en el catálogo.";
 
 /** Each action that saves the tea form, with what it needs to reach the service. */
@@ -1185,6 +1190,7 @@ describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergen
 
   it("accepts every allergen, and none at all", async () => {
     const withAll = teaForm();
+    withAll.set("noAllergens", "false");
     for (const allergen of Object.values(Allergen)) {
       withAll.append("allergens", allergen);
     }
@@ -1203,6 +1209,7 @@ describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergen
     for (const id of ["mint-id", "", "ginger-id", "mint-id", "", "ginger-id"]) {
       form.append("ingredientIds", id);
     }
+    form.set("noAllergens", "false");
     for (const allergen of [Allergen.MILK, Allergen.SOY, Allergen.MILK]) {
       form.append("allergens", allergen);
     }
@@ -1269,6 +1276,7 @@ describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergen
     { allergens: [Allergen.MILK, "milk"], kind: "an allergen in the wrong case next to a valid one" },
   ])("refuses $kind, keeping the type and the ingredients typed", async ({ allergens }) => {
     const form = teaForm();
+    form.set("noAllergens", "false");
     for (const allergen of allergens) {
       form.append("allergens", allergen);
     }
@@ -1284,6 +1292,7 @@ describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergen
     const form = teaForm();
     form.set("teaType", "");
     form.delete("ingredientIds");
+    form.set("noAllergens", "false");
     form.append("allergens", "PEANUT");
 
     const result = await run(form);
@@ -1291,6 +1300,59 @@ describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergen
     expectRefused(result, NO_TYPE);
     expect(JSON.stringify(result.errors)).toContain(NO_INGREDIENT);
     expect(JSON.stringify(result.errors)).toContain(BAD_ALLERGEN);
+  });
+
+  it("hands the service no allergens and noAllergens true when «Sin alérgenos» is ticked", async () => {
+    const result = await run(teaForm());
+
+    expect(result.success).toBe(true);
+    const { content } = serviceCall().submission;
+    expect(content.allergens).toEqual([]);
+    expect(content.noAllergens).toBe(true);
+  });
+
+  it("hands the service the allergens and noAllergens false when allergens are chosen", async () => {
+    const result = await run(typedForm());
+
+    expect(result.success).toBe(true);
+    const { content } = serviceCall().submission;
+    expect(content.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+    expect(content.noAllergens).toBe(false);
+  });
+
+  it("refuses a form with neither an allergen nor «Sin alérgenos», echoing noAllergens", async () => {
+    const form = teaForm();
+    form.set("noAllergens", "false");
+
+    const result = await run(form);
+
+    expectRefused(result, NEITHER_ALLERGENS);
+    expect(result.errors?.properties?.allergens?.errors).toEqual([NEITHER_ALLERGENS]);
+    expect(result.inputs?.noAllergens).toBe(false);
+    expect(result.inputs?.allergens).toEqual([]);
+  });
+
+  it("refuses «Sin alérgenos» together with an allergen, echoing both", async () => {
+    const form = teaForm();
+    form.append("allergens", Allergen.MILK);
+
+    const result = await run(form);
+
+    // Not through expectRefused: the message has quotes, which JSON escapes.
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.errors?.properties?.allergens?.errors).toEqual([BOTH_ALLERGENS]);
+    expectNoWrites(name);
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(result.inputs?.noAllergens).toBe(true);
+    expect(result.inputs?.allergens).toEqual([Allergen.MILK]);
+  });
+
+  it("echoes «Sin alérgenos» when the rest of the form is invalid", async () => {
+    const result = await run(invalid(teaForm()));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.inputs?.noAllergens).toBe(true);
+    expectNoWrites(name);
   });
 
   it("keeps the type, the ingredients and the allergens when the rest of the form is invalid", async () => {

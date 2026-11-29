@@ -12,6 +12,8 @@ export interface TeaDraft {
   infusionTime: string;
   ingredientIds: string[];
   moreIndications: string;
+  /** «Sin alérgenos» ticked; a saved tea reads as ticked only when it was saved so, never when it was not declared. */
+  noAllergens: boolean;
   onlyMusic: boolean;
   reinfuseNumber: string;
   storeName: string;
@@ -55,6 +57,8 @@ export interface SavedTeaForDraft {
   ingredients: { id: string }[];
   moreIndications: null | string;
   name: string;
+  /** Null when the allergens were never declared, as on every tea saved before they were asked. */
+  noAllergens: boolean | null;
   reinfuseNumber: null | number;
   storeName: null | string;
   story: null | {
@@ -80,6 +84,7 @@ export const EMPTY_TEA_DRAFT: TeaDraft = {
   infusionTime: "",
   ingredientIds: [],
   moreIndications: "",
+  noAllergens: false,
   onlyMusic: false,
   reinfuseNumber: "",
   storeName: "",
@@ -110,6 +115,7 @@ export function toTeaDraft(tea: null | SavedTeaForDraft): TeaDraft {
     infusionTime: String(tea.infusionTime),
     ingredientIds: tea.ingredients.map((ingredient) => ingredient.id),
     moreIndications: tea.moreIndications ?? "",
+    noAllergens: tea.noAllergens === true,
     onlyMusic: story?.onlyMusic ?? false,
     reinfuseNumber: tea.reinfuseNumber === null ? "" : String(tea.reinfuseNumber),
     storeName: tea.storeName ?? "",
@@ -184,8 +190,12 @@ const ITEM_RULES: ItemRule[] = [
       // The count is kept but not submitted while re-infusion is off, so only then does it count.
       (saved.canReinfuse && current.canReinfuse && !isSameNumber(saved.reinfuseNumber, current.reinfuseNumber)) ||
       !isSameText(saved.moreIndications, current.moreIndications) ||
-      !isSameSet(saved.allergens, current.allergens),
-    isFilled: (draft) => isFilledText(draft.temperature) && isFilledText(draft.infusionTime),
+      !isSameSet(saved.allergens, current.allergens) ||
+      saved.noAllergens !== current.noAllergens,
+    isFilled: (draft) =>
+      isFilledText(draft.temperature) &&
+      isFilledText(draft.infusionTime) &&
+      (draft.allergens.length > 0 || draft.noAllergens),
     key: "informate",
     required: true,
   },

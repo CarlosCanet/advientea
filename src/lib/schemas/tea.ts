@@ -59,6 +59,7 @@ const teaFields = {
   keptImages: z.array(z.string()).optional(),
   keptImagesOrder: z.array(z.coerce.number()).optional(),
   moreIndications: z.string().optional(),
+  noAllergens: z.boolean(),
   onlyMusic: z.boolean(),
   reinfuseNumber: z.number().min(1, "Mínimo 1 vez").optional(),
   storeName: z.string().optional(),
@@ -88,5 +89,24 @@ function isReinfuseNumberConsistent(data: { canReinfuse: boolean; reinfuseNumber
 }
 const reinfuseNumberIssue = { error: "Si reinfusiona 0 veces, no reinfusiona.", path: ["reinfuseNumber"] };
 
+const allergenFields = z.object({ allergens: teaFields.allergens, noAllergens: teaFields.noAllergens });
+
+// Checked even when another field fails, so that the allergens' error shows with the rest.
+function hasValidAllergenFields(payload: z.core.ParsePayload): boolean {
+  return allergenFields.safeParse(payload.value).success;
+}
+
 /** The tea form of a participation that already exists: /my-tea, /invitado and the managers' editor. */
-export const teaFormSchema = z.object(teaFields).refine(isReinfuseNumberConsistent, reinfuseNumberIssue);
+export const teaFormSchema = z
+  .object(teaFields)
+  .refine(isReinfuseNumberConsistent, reinfuseNumberIssue)
+  .refine((data) => data.noAllergens || data.allergens.length > 0, {
+    error: "Marca los alérgenos o «Sin alérgenos».",
+    path: ["allergens"],
+    when: hasValidAllergenFields,
+  })
+  .refine((data) => !data.noAllergens || data.allergens.length === 0, {
+    error: '"Sin alérgenos" no se puede combinar con otros alérgenos.',
+    path: ["allergens"],
+    when: hasValidAllergenFields,
+  });

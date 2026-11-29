@@ -30,6 +30,7 @@ function toTeaFormInputs(formData: FormData): TeaFormInputs {
     infusionTime: getFormNumber(formData, "infusionTime"),
     ingredientIds: getFormStrings(formData, "ingredientIds"),
     moreIndications: getFormString(formData, "moreIndications") || undefined,
+    noAllergens: getFormBoolean(formData, "noAllergens"),
     onlyMusic: getFormBoolean(formData, "onlyMusic"),
     reinfuseNumber: getFormNumber(formData, "reinfuseNumber") || undefined,
     storeName: getFormString(formData, "storeName") || undefined,
@@ -74,7 +75,7 @@ function toTeaSubmission(data: z.infer<typeof teaFormSchema>): TeaSubmission {
   return {
     content: {
       addMilk: data.addMilk,
-      allergens: data.allergens,
+      allergens: data.noAllergens ? [] : data.allergens,
       canReinfuse: data.canReinfuse,
       description: data.description,
       hasTheine: data.hasTheine,
@@ -82,6 +83,7 @@ function toTeaSubmission(data: z.infer<typeof teaFormSchema>): TeaSubmission {
       ingredientIds: data.ingredientIds,
       moreIndications: data.moreIndications,
       name: data.teaName,
+      noAllergens: data.noAllergens,
       reinfuseNumber: data.reinfuseNumber,
       storeName: data.storeName,
       teaType: data.teaType,

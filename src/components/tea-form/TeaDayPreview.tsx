@@ -1,6 +1,7 @@
 import type { Tea, TeaIngredient } from "@/generated/prisma/client";
 import type { StoryTeaWithImages } from "@/lib/dal";
 
+import BrandText from "@/components/BrandText";
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import DayLayout, { DayTitle, toDayTabs } from "@/components/day/DayLayout";
 import DayStory, { hasStoryContent } from "@/components/day/DayStory";
@@ -40,8 +41,8 @@ export default function TeaDayPreview({
   bannerText = "Así verán los demás tu día, con todo desvelado. Solo se ve lo guardado.",
   bringerName,
   day,
-  guessText = "Aquí los demás adivinarán tu té y quién lo trae.",
-  noDayTitle = "Tu té",
+  guessText = "Aquí los demás adivinarán tu té y su ProponenTé.",
+  noDayTitle = "Tu Té",
   notice,
   tea,
 }: TeaDayPreviewProps) {
@@ -79,6 +80,7 @@ export default function TeaDayPreview({
                   hasTheine: tea.hasTheine,
                   infusionTime: tea.infusionTime,
                   moreIndications: tea.moreIndications,
+                  noAllergens: tea.noAllergens,
                   reinfuseNumber: tea.reinfuseNumber,
                   temperature: tea.temperature,
                 }}
@@ -94,7 +96,9 @@ export default function TeaDayPreview({
                   </>
                 }
               >
-                <p className="text-center text-base">{guessText}</p>
+                <p className="text-center text-base">
+                  <BrandText>{guessText}</BrandText>
+                </p>
               </SideCard>
             ),
             sideTab: "guess",
