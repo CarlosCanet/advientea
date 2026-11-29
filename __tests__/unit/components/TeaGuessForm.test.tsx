@@ -74,9 +74,9 @@ function renderForm(overrides: Partial<TeaGuessFormProps> = {}) {
   render(<TeaGuessForm {...props} />);
 }
 
-const personSelect = () => screen.getByRole("combobox", { name: "Persona proponenTé" });
-const teaNameInput = () => screen.getByRole("textbox", { name: "Nombre del té" });
-const teaTypeSelect = () => screen.getByRole("combobox", { name: "Tipo de té" });
+const personSelect = () => screen.getByRole("combobox", { name: "ProponenTé" });
+const teaNameInput = () => screen.getByRole("textbox", { name: "Nombre del Té" });
+const teaTypeSelect = () => screen.getByRole("combobox", { name: "Tipo de Té" });
 const submitButton = () => screen.getByRole("button", { name: "AdivinaTé" });
 
 async function choose(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, optionName: string) {
@@ -149,7 +149,7 @@ describe("TeaGuessForm", () => {
   it("hides the person select when the user cannot guess the person", () => {
     renderForm({ canUserGuessPerson: false });
 
-    expect(screen.queryByRole("combobox", { name: "Persona proponenTé" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "ProponenTé" })).not.toBeInTheDocument();
     expect(teaNameInput()).toBeInTheDocument();
     expect(teaTypeSelect()).toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe("TeaGuessForm", () => {
   it("hides the tea name and the tea type when the user cannot guess the tea", () => {
     renderForm({ canUserGuessTea: false });
 
-    expect(screen.queryByRole("textbox", { name: "Nombre del té" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Nombre del Té" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Tipo de Té" })).not.toBeInTheDocument();
     expect(personSelect()).toBeInTheDocument();
   });

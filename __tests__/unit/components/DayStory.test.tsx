@@ -92,7 +92,7 @@ function isReleased(flags: Flags, part: PartNumber): boolean {
 }
 
 function lockedLabel(part: PartNumber): string {
-  return `La parte ${part} se desvela a las ${PART_HOURS[part]}`;
+  return `La parte ${part} se desvela a las ${PART_HOURS[part]} h`;
 }
 
 const ALL_COMBINATIONS: Flags[] = [false, true].flatMap((isPart1Released) =>
@@ -136,8 +136,8 @@ describe("DayStory", () => {
         for (const part of PART_NUMBERS) {
           if (isReleased(flags, part)) {
             expect(text).toContain(PART_TEXTS[part]);
-            expect(text).toContain(PART_HOURS[part]);
-            expect(text.indexOf(PART_HOURS[part])).toBeLessThan(text.indexOf(PART_TEXTS[part]));
+            expect(text).toContain(`${PART_HOURS[part]} h`);
+            expect(text.indexOf(`${PART_HOURS[part]} h`)).toBeLessThan(text.indexOf(PART_TEXTS[part]));
           }
         }
       });
@@ -167,7 +167,7 @@ describe("DayStory", () => {
       it("does not show the «story opens» line, since parts have text", () => {
         const { text } = renderStory(flags);
 
-        expect(text).not.toContain("La historia se abre a las 07:00");
+        expect(text).not.toContain("La historia se abre a las 07:00 h");
       });
     },
   );
@@ -206,10 +206,10 @@ describe("DayStory", () => {
     it.each([
       { label: "null parts", parts: { storyPart1: null, storyPart2: null, storyPart3: null } },
       { label: "empty parts", parts: { storyPart1: "", storyPart2: "", storyPart3: "" } },
-    ])("shows «La historia se abre a las 07:00» ($label)", ({ parts }) => {
+    ])("shows «La historia se abre a las 07:00 h» ($label)", ({ parts }) => {
       const { text } = renderStory(NONE_RELEASED, buildStory(parts));
 
-      expect(text).toContain("La historia se abre a las 07:00");
+      expect(text).toContain("La historia se abre a las 07:00 h");
       for (const part of PART_NUMBERS) {
         expect(text).not.toContain(`La parte ${part} se desvela`);
       }

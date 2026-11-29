@@ -65,33 +65,26 @@ function Pill({ children }: Readonly<{ children: React.ReactNode }>) {
 
 /** The declared allergens, each one a honey pill so that it stands out from the brewing facts. */
 function Allergens({ allergens }: Readonly<{ allergens: Allergen[] }>) {
-  const labelId = useId();
+  const headingId = useId();
   // In the label's order, whatever order they were ticked in.
   const declared = Object.values(Allergen).filter((allergen) => allergens.includes(allergen));
+  // An empty list is saved only under «Sin alérgenos».
+  const chips = declared.length === 0 ? ["Sin alérgenos"] : declared.map((allergen) => ALLERGEN_LABELS[allergen]);
   return (
     <div className="flex flex-col gap-2 border-t border-popover/20 pt-4">
-      <h3 className="text-base font-semibold text-popover/80">Alérgenos</h3>
-      {declared.length === 0 ? (
-        <p className="text-base">
-          Le proponen<span className="italic">Té</span> no ha declarado alérgenos
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-base font-semibold" id={labelId}>
-            Contiene:
-          </span>
-          <ul aria-labelledby={labelId} className="flex flex-wrap gap-2">
-            {declared.map((allergen) => (
-              <li
-                className="flex min-h-8 items-center rounded-full bg-honey px-3 py-1 text-sm font-semibold text-honey-foreground"
-                key={allergen}
-              >
-                {ALLERGEN_LABELS[allergen]}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <h3 className="text-base font-semibold text-popover/80" id={headingId}>
+        Alérgenos
+      </h3>
+      <ul aria-labelledby={headingId} className="flex flex-wrap gap-2">
+        {chips.map((chip) => (
+          <li
+            className="flex min-h-8 items-center rounded-full bg-honey px-3 py-1 text-sm font-semibold text-honey-foreground"
+            key={chip}
+          >
+            {chip}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

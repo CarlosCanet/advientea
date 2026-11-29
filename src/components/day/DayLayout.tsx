@@ -2,6 +2,7 @@ import { cn } from "cn";
 
 import type { DayTab } from "@/components/day/day-sections";
 
+import BrandText from "@/components/BrandText";
 import { DayTabBar, DayTabPanel } from "@/components/day/DayTabs";
 import PageContainer from "@/components/PageContainer";
 import { Badge } from "@/components/ui/badge";
@@ -26,19 +27,25 @@ interface DayTitleProps {
 /** The left of the title band: the day in large display type, with its date beside it. */
 export function DayTitle({ className, date, isToday = false, title }: DayTitleProps) {
   return (
-    <div className={cn("flex shrink-0 items-center gap-4", className)}>
-      <h1 className="font-display text-6xl leading-none whitespace-nowrap sm:text-7xl">{title}</h1>
-      {(date || isToday) && (
-        <div className="flex flex-col items-start gap-1">
-          {isToday && <Badge className="h-7 bg-honey px-3 text-sm font-semibold text-honey-foreground">Hoy</Badge>}
-          {date && <p className="text-base leading-tight font-semibold sm:text-lg">{date}</p>}
-        </div>
-      )}
+    <div className={cn("flex shrink-0 flex-col items-center gap-2 text-center", className)}>
+      <div className="flex items-center gap-3">
+        <h1 className="font-display text-6xl leading-none whitespace-nowrap sm:text-7xl">
+          <BrandText>{title}</BrandText>
+        </h1>
+        {isToday && <Badge className="h-7 bg-honey px-3 text-sm font-semibold text-honey-foreground">Hoy</Badge>}
+      </div>
+      {/* The date label is lowercase for use mid-sentence; as a line of its own it starts with a capital. */}
+      {date && <p className="text-base leading-tight font-semibold first-letter:uppercase sm:text-lg">{date}</p>}
     </div>
   );
 }
 
 export interface DaySections {
+  /**
+   * A form's buttons, shown on phones at the end of every tab so that they are in reach from any of them. From `lg` the
+   * layout leaves them out: the form places them itself (the tea form, in its progress card).
+   */
+  actions?: React.ReactNode;
   informate: React.ReactNode;
   /**
    * From `lg`, InformaTé sticks beside the story and scrolls on its own when taller than the screen; a form turns it
@@ -52,6 +59,14 @@ export interface DaySections {
   sideTab: DaySideTab;
   /** Optional: without it the page has two columns at most. */
   story?: React.ReactNode;
+}
+
+function PanelActions({ actions }: Readonly<{ actions: React.ReactNode }>) {
+  return actions ? (
+    <div className="mt-5 rounded-2xl bg-card p-4 text-card-foreground shadow-sm ring-1 ring-foreground/10 lg:hidden">
+      {actions}
+    </div>
+  ) : null;
 }
 
 interface DayLayoutProps {
@@ -124,6 +139,7 @@ export default function DayLayout({
               tab="informate"
             >
               {sections.informate}
+              <PanelActions actions={sections.actions} />
             </DayTabPanel>
             {hasSide && (
               <DayTabPanel
@@ -137,6 +153,7 @@ export default function DayLayout({
                 tab={sections.sideTab}
               >
                 {sections.side}
+                <PanelActions actions={sections.actions} />
               </DayTabPanel>
             )}
             {hasStory && (
@@ -148,6 +165,7 @@ export default function DayLayout({
                 tab="story"
               >
                 {sections.story}
+                <PanelActions actions={sections.actions} />
               </DayTabPanel>
             )}
           </div>
