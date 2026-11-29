@@ -2,7 +2,7 @@
 import { Dispatch, SetStateAction, useState } from "react";
 import { FaImages } from "react-icons/fa";
 
-import { isImageTooLarge } from "@/lib/tea-image-limits";
+import { isImageTooLarge, MAX_IMAGE_MEGABYTES } from "@/lib/tea-image-limits";
 import { ALLOWED_IMAGE_TYPES, ImageStoryForm } from "@/lib/types";
 
 import TeaImageForm from "./TeaImageForm";
@@ -26,7 +26,7 @@ function TeaListImageForm({ images, setImages }: TeaListImageFormProps) {
       }
       if (isImageTooLarge(imageFile)) {
         event.currentTarget.value = "";
-        setImageErrorMsg("La imagen pesa más de 2 MB.");
+        setImageErrorMsg(`La imagen pesa más de ${MAX_IMAGE_MEGABYTES} MB.`);
         return;
       }
       const newImage: ImageStoryForm = {

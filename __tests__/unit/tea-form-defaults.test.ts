@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TeaFormDefaults, toTeaFormDefaults } from "@/lib/tea-form-defaults";
-import { TeaFormData } from "@/lib/types";
+import { TeaFormInputs } from "@/lib/types";
 
 type SavedTea = NonNullable<Parameters<typeof toTeaFormDefaults>[1]>;
 
@@ -40,7 +40,7 @@ function savedTea(overrides: Partial<SavedTea> = {}): SavedTea {
   } as SavedTea;
 }
 
-function refusedInputs(overrides: Partial<TeaFormData> = {}): TeaFormData {
+function refusedInputs(overrides: Partial<TeaFormInputs> = {}): TeaFormInputs {
   return {
     addMilk: false,
     canReinfuse: false,
@@ -293,7 +293,7 @@ describe("toTeaFormDefaults", () => {
     });
 
     it("gives an empty form when everything was cleared, whatever the tea holds", () => {
-      const inputs: TeaFormData = {
+      const inputs: TeaFormInputs = {
         addMilk: false,
         canReinfuse: false,
         hasTheine: false,

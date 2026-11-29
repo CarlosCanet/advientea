@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type { TeaFormData } from "@/lib/types";
+import type { TeaFormInputs } from "@/lib/types";
 
 type TeaWithStory = Prisma.TeaGetPayload<{ include: { story: true } }>;
 
@@ -27,7 +27,7 @@ export interface TeaFormDefaults {
  * save would bring the old value back.
  */
 export function toTeaFormDefaults(
-  inputs: TeaFormData | undefined,
+  inputs: TeaFormInputs | undefined,
   tea: null | TeaWithStory | undefined,
 ): TeaFormDefaults {
   if (inputs) {
