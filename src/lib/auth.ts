@@ -9,6 +9,7 @@ import { Role } from "@/generated/prisma/enums";
 import { LOCAL_ALLOWED_HOSTS, PREVIEW_ALLOWED_HOSTS, toAppUrl } from "@/lib/app-url";
 import { markEmailVerified } from "@/lib/dal/dal-user";
 import { prisma } from "@/lib/prisma";
+import { reportError } from "@/lib/report-error";
 import { sendExistingAccountEmail, sendVerificationEmail } from "@/lib/services/email-verification-service";
 import { sendResetPasswordEmail } from "@/lib/services/password-reset-service";
 
@@ -80,7 +81,7 @@ export const auth = betterAuth({
       try {
         await markEmailVerified(user.id);
       } catch (error) {
-        console.error("[onPasswordReset] could not mark the email verified", error);
+        reportError("[onPasswordReset] could not mark the email verified", error);
       }
     },
     requireEmailVerification: true,

@@ -3,12 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { sendExistingAccountEmail, sendVerificationEmail } from "@/lib/services/email-verification-service";
 
-const { sendEmail, toEmailVerificationEmail, toExistingAccountEmail } = vi.hoisted(() => ({
+const { captureException, flush, sendEmail, toEmailVerificationEmail, toExistingAccountEmail } = vi.hoisted(() => ({
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
   sendEmail: vi.fn(),
   toEmailVerificationEmail: vi.fn(),
   toExistingAccountEmail: vi.fn(),
 }));
 
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/email", () => ({ sendEmail }));
 vi.mock("@/lib/email-templates/verify-email", () => ({ toEmailVerificationEmail }));
 vi.mock("@/lib/email-templates/existing-account", () => ({ toExistingAccountEmail }));
@@ -63,6 +70,11 @@ function expectOneFailureLog(prefix: string, error: unknown) {
   expect(totalConsoleCalls()).toBe(1);
 }
 
+/** One Sentry report: the error itself, tagged with the prefix, and no other data. */
+function expectOneReport(prefix: string, error: unknown) {
+  expect(captureException.mock.calls).toEqual([[error, { tags: { where: prefix } }]]);
+}
+
 function expectNothingSensitiveLogged(...secrets: string[]) {
   const logged = allLoggedText();
   for (const secret of [ADDRESS, ...secrets]) {
@@ -72,6 +84,7 @@ function expectNothingSensitiveLogged(...secrets: string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  captureException.mockReset();
   toEmailVerificationEmail.mockReset().mockResolvedValue(VERIFY_EMAIL);
   toExistingAccountEmail.mockReset().mockResolvedValue(EXISTING_EMAIL);
   sendEmail.mockReset().mockResolvedValue(undefined);
@@ -147,6 +160,12 @@ describe("sendVerificationEmail", () => {
       expect(totalConsoleCalls()).toBe(0);
     });
 
+    it("reports nothing to Sentry", async () => {
+      await sendVerificationEmail({ url: VERIFY_URL, user: USER });
+
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
     it("sends no existing-account email", async () => {
       await sendVerificationEmail({ url: VERIFY_URL, user: USER });
 
@@ -197,6 +216,12 @@ describe("sendVerificationEmail", () => {
       expectOneFailureLog(PREFIX, expectedError);
     });
 
+    it("reports the error to Sentry once, tagged with the exact prefix", async () => {
+      await sendVerificationEmail({ url: VERIFY_URL, user: USER });
+
+      expectOneReport(PREFIX, expectedError);
+    });
+
     it("logs neither the url, nor the token, nor the address, nor the content", async () => {
       await sendVerificationEmail({ url: VERIFY_URL, user: USER });
 
@@ -243,6 +268,12 @@ describe("sendExistingAccountEmail", () => {
       expect(totalConsoleCalls()).toBe(0);
     });
 
+    it("reports nothing to Sentry", async () => {
+      await sendExistingAccountEmail({ appUrl: APP_URL, user: USER });
+
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
     it("sends no verification email", async () => {
       await sendExistingAccountEmail({ appUrl: APP_URL, user: USER });
 
@@ -283,6 +314,12 @@ describe("sendExistingAccountEmail", () => {
       await sendExistingAccountEmail({ appUrl: APP_URL, user: USER });
 
       expectOneFailureLog(PREFIX, expectedError);
+    });
+
+    it("reports the error to Sentry once, tagged with the exact prefix", async () => {
+      await sendExistingAccountEmail({ appUrl: APP_URL, user: USER });
+
+      expectOneReport(PREFIX, expectedError);
     });
 
     it("logs neither the address nor the content", async () => {

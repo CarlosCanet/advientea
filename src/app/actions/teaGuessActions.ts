@@ -11,6 +11,7 @@ import {
   requireSession,
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 import {
   canUserGuessPerson,
   canUserGuessTea,
@@ -101,7 +102,7 @@ export async function submitTeaGuess(
     if (isShownError) {
       console.warn(`[submitTeaGuess] rejected: ${error.name} — dayId=${dayId} — ${error.message}`);
     } else {
-      console.error("[submitTeaGuess] unexpected error", error);
+      reportError("[submitTeaGuess] unexpected error", error);
     }
     return {
       inputs: toTeaGuessInputs(formData),

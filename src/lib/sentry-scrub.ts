@@ -6,6 +6,9 @@ const GUEST_LINK_PATH = /\/invitado\/(?!\[token\])[^/?#\s"'<>]+/g;
 const RESET_LINK_PATH = /\/api\/auth\/reset-password\/(?!\[token\])[^/?#\s"'<>]+/g;
 // The start of the string counts too: request.query_string carries the query without its "?".
 const TOKEN_QUERY_PARAM = /((?:^|[?&])token=)(?!\[token\])[^&#\s"'<>]+/g;
+// Error messages and log breadcrumbs can quote a user's email. The top-level domain must be letters, so package
+// paths in stack frames (`@sentry+core@11.16.0`) are left alone.
+const EMAIL_ADDRESS = /[\w.%+-]+@(?:[a-z\d-]+\.)+[a-z]{2,}/gi;
 
 /** The URL with every secret token replaced by a placeholder. */
 export function toScrubbedUrl(url: string): string {
@@ -21,7 +24,7 @@ export function toScrubbedUrl(url: string): string {
  */
 export function toScrubbedEvent<T>(value: T): T {
   if (typeof value === "string") {
-    return toScrubbedUrl(value) as T;
+    return toScrubbedUrl(value).replace(EMAIL_ADDRESS, "[email]") as T;
   }
   if (Array.isArray(value)) {
     return value.map((item) => toScrubbedEvent(item)) as T;

@@ -1,6 +1,7 @@
 import { sendEmail } from "@/lib/email";
 import { toExistingAccountEmail } from "@/lib/email-templates/existing-account";
 import { toEmailVerificationEmail } from "@/lib/email-templates/verify-email";
+import { reportError } from "@/lib/report-error";
 
 interface EmailRecipient {
   email: string;
@@ -21,7 +22,7 @@ export async function sendVerificationEmail({ url, user }: { url: string; user: 
     const email = await toEmailVerificationEmail({ url, username: toGreetingName(user) });
     await sendEmail({ ...email, to: user.email });
   } catch (error) {
-    console.error("[sendVerificationEmail] failed", error);
+    reportError("[sendVerificationEmail] failed", error);
   }
 }
 
@@ -36,6 +37,6 @@ export async function sendExistingAccountEmail({
     const email = await toExistingAccountEmail({ appUrl, username: toGreetingName(user) });
     await sendEmail({ ...email, to: user.email });
   } catch (error) {
-    console.error("[sendExistingAccountEmail] failed", error);
+    reportError("[sendExistingAccountEmail] failed", error);
   }
 }

@@ -3,11 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { sendResetPasswordEmail } from "@/lib/services/password-reset-service";
 
-const { sendEmail, toResetPasswordEmail } = vi.hoisted(() => ({
+const { captureException, flush, sendEmail, toResetPasswordEmail } = vi.hoisted(() => ({
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
   sendEmail: vi.fn(),
   toResetPasswordEmail: vi.fn(),
 }));
 
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/email", () => ({ sendEmail }));
 vi.mock("@/lib/email-templates/reset-password", () => ({ toResetPasswordEmail }));
 
@@ -65,9 +72,15 @@ function expectOneFailureLog(error: unknown) {
   expect(totalConsoleCalls()).toBe(1);
 }
 
+/** One Sentry report: the error itself, tagged with the exact prefix, and no other data. */
+function expectOneReport(error: unknown) {
+  expect(captureException.mock.calls).toEqual([[error, { tags: { where: FAILURE_PREFIX } }]]);
+}
+
 describe("sendResetPasswordEmail", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    captureException.mockReset();
     toResetPasswordEmail.mockReturnValue(EMAIL);
     sendEmail.mockResolvedValue(undefined);
     consoleSpies = {} as Record<ConsoleMethod, MockInstance>;
@@ -139,6 +152,12 @@ describe("sendResetPasswordEmail", () => {
 
       expect(totalConsoleCalls()).toBe(0);
     });
+
+    it("reports nothing to Sentry", async () => {
+      await sendResetPasswordEmail({ url: URL_WITH_TOKEN, user: USER });
+
+      expect(captureException).not.toHaveBeenCalled();
+    });
   });
 
   describe("when the send rejects", () => {
@@ -157,6 +176,15 @@ describe("sendResetPasswordEmail", () => {
       expectOneFailureLog(error);
     });
 
+    it("reports the error to Sentry once, tagged with the failure prefix", async () => {
+      const error = new Error("Resend unavailable");
+      sendEmail.mockRejectedValue(error);
+
+      await sendResetPasswordEmail({ url: URL_WITH_TOKEN, user: USER });
+
+      expectOneReport(error);
+    });
+
     it("logs neither the url, nor the token, nor the user's email", async () => {
       sendEmail.mockRejectedValue(new Error("Resend unavailable"));
 
@@ -170,6 +198,7 @@ describe("sendResetPasswordEmail", () => {
 
       await expect(sendResetPasswordEmail({ url: URL_WITH_TOKEN, user: USER })).resolves.toBeUndefined();
       expectOneFailureLog("timeout");
+      expectOneReport("timeout");
       expectNothingSensitiveLogged();
     });
   });
@@ -197,6 +226,7 @@ describe("sendResetPasswordEmail", () => {
       await expect(sendResetPasswordEmail({ url: URL_WITH_TOKEN, user: USER })).resolves.toBeUndefined();
       expect(sendEmail).not.toHaveBeenCalled();
       expectOneFailureLog(error);
+      expectOneReport(error);
       expectNothingSensitiveLogged();
     });
   });

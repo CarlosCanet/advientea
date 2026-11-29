@@ -5,6 +5,7 @@ import PageContainer from "@/components/PageContainer";
 import ResendVerificationForm from "@/components/ResendVerificationForm";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSession } from "@/lib/dal";
+import { reportError } from "@/lib/report-error";
 import { getClientIP, getRateLimitRemaining } from "@/lib/services/rate-limit-service";
 import { readVerificationPending, toResendCooldownSeconds, toResendsLeft } from "@/lib/verification-pending";
 
@@ -24,7 +25,7 @@ async function readResendLimits(): Promise<undefined | { cooldownSeconds: number
     });
     resendsLeft = Math.min(resendsLeft, serverLeft);
   } catch (error) {
-    console.error("[check-email] could not read the resend limit", error);
+    reportError("[check-email] could not read the resend limit", error);
   }
   return { cooldownSeconds: toResendCooldownSeconds(pending, now), resendsLeft };
 }

@@ -30,6 +30,16 @@ import {
   writeVerificationPending,
 } from "@/lib/verification-pending";
 
+const { captureException, flush } = vi.hoisted(() => ({
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/services/rate-limit-service", () => ({
   assertWithinRateLimit: vi.fn(),
   getClientIP: vi.fn(),
@@ -248,6 +258,12 @@ describe("signin", () => {
       expect(redirect).not.toHaveBeenCalled();
     });
 
+    it("reports the failure to Sentry as the rate limit check failing", async () => {
+      await signin(null, signinForm());
+
+      expect(captureException.mock.calls).toEqual([[failure, { tags: { where: "[signin] rate limit check failed" } }]]);
+    });
+
     it("logs the failure with console.error, without the email or the ip", async () => {
       await signin(null, signinForm());
 
@@ -273,6 +289,79 @@ describe("signin", () => {
     });
     expect(redirect).not.toHaveBeenCalled();
     expect(writeVerificationPending).not.toHaveBeenCalled();
+  });
+
+  describe.each<[string, APIError]>([
+    [
+      "INVALID_EMAIL_OR_PASSWORD",
+      new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" }),
+    ],
+    ["INVALID_EMAIL", new APIError("BAD_REQUEST", { code: "INVALID_EMAIL", message: "Invalid email" })],
+    ["PASSWORD_TOO_LONG", new APIError("BAD_REQUEST", { code: "PASSWORD_TOO_LONG", message: "Password too long" })],
+  ])("when better-auth rejects the attempt with a 4xx %s", (code, rejection) => {
+    beforeEach(() => {
+      vi.mocked(auth.api.signInEmail).mockRejectedValue(rejection);
+    });
+
+    it("logs it as an expected rejection with console.warn and its code, not console.error", async () => {
+      await signin(null, signinForm());
+
+      expect(warn.mock.calls).toStrictEqual([[`[signin] rejected: ${code}`]]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing to Sentry", async () => {
+      await signin(null, signinForm());
+
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it("never redirects and keeps the email and the ip out of the logs", async () => {
+      const result = await signin(null, signinForm());
+
+      expect(result.success).toBe(false);
+      expect(redirect).not.toHaveBeenCalled();
+      const logged = loggedText(warn, error);
+      expect(logged).not.toContain(EMAIL);
+      expect(logged).not.toContain(IP);
+    });
+  });
+
+  describe.each<[string, unknown]>([
+    ["a 5xx better-auth error", new APIError("INTERNAL_SERVER_ERROR", { message: "Something went wrong" })],
+    [
+      "a 5xx better-auth error that carries a code",
+      new APIError("INTERNAL_SERVER_ERROR", { code: "FAILED_TO_CREATE_SESSION", message: "Failed to create session" }),
+    ],
+    ["an unexpected error", new Error("Can't reach database server")],
+    [
+      "an error that is not an APIError but carries the wrong-credentials code",
+      Object.assign(new Error("Invalid email or password"), { body: { code: "INVALID_EMAIL_OR_PASSWORD" } }),
+    ],
+  ])("when signing in fails with %s", (_reason, failure) => {
+    beforeEach(() => {
+      vi.mocked(auth.api.signInEmail).mockRejectedValue(failure);
+    });
+
+    it("logs it with console.error and the exact prefix, and no rejection warning", async () => {
+      await signin(null, signinForm());
+
+      expect(error.mock.calls).toStrictEqual([["[signin] unexpected error", failure]]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("reports it to Sentry, tagged with the exact prefix", async () => {
+      await signin(null, signinForm());
+
+      expect(captureException.mock.calls).toEqual([[failure, { tags: { where: "[signin] unexpected error" } }]]);
+    });
+
+    it("never redirects", async () => {
+      const result = await signin(null, signinForm());
+
+      expect(result.success).toBe(false);
+      expect(redirect).not.toHaveBeenCalled();
+    });
   });
 
   it("keeps the email and the ip out of the logs on wrong credentials", async () => {
@@ -347,6 +436,7 @@ describe("signin", () => {
 
       expect(warn.mock.calls).toStrictEqual([["[signin] rejected: email not verified"]]);
       expect(error).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
     });
 
     it("keeps the email and the ip out of the logs", async () => {
@@ -381,6 +471,14 @@ describe("signin", () => {
         await signin(null, signinForm());
 
         expect(error).toHaveBeenCalledWith("[signin] could not save the pending verification", failure);
+      });
+
+      it("reports the failure to Sentry, tagged with the exact prefix", async () => {
+        await signin(null, signinForm());
+
+        expect(captureException).toHaveBeenCalledWith(failure, {
+          tags: { where: "[signin] could not save the pending verification" },
+        });
       });
 
       it("keeps the email and the ip out of the logs", async () => {
@@ -926,6 +1024,26 @@ describe("signup", () => {
       const logged = loggedText(warn, error);
       expect(logged).not.toContain(EMAIL);
       expect(logged).not.toContain(IP);
+    });
+  });
+
+  describe("when creating the account fails unexpectedly", () => {
+    const failure = new Error("Can't reach database server");
+
+    beforeEach(() => {
+      vi.mocked(createUser).mockRejectedValue(failure);
+    });
+
+    it("logs it with console.error and the exact prefix", async () => {
+      await signup(null, signupForm());
+
+      expect(error).toHaveBeenCalledWith("[signup] unexpected error", failure);
+    });
+
+    it("reports it to Sentry, tagged with the exact prefix", async () => {
+      await signup(null, signupForm());
+
+      expect(captureException.mock.calls).toEqual([[failure, { tags: { where: "[signup] unexpected error" } }]]);
     });
   });
 

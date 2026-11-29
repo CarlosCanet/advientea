@@ -12,6 +12,7 @@ import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { changeUserRole, editUser, isUsernameTaken, requireRole, requireSession } from "@/lib/dal";
 import { ForbiddenError, RateLimitError, UnauthenticatedError } from "@/lib/errors";
 import { toNormalizedPassword } from "@/lib/password";
+import { reportError } from "@/lib/report-error";
 import {
   requestPasswordResetFormSchema,
   resetPasswordFormSchema,
@@ -94,7 +95,7 @@ export async function signup(
     if (isRateLimited) {
       console.warn("[signup] rejected: rate limit");
     } else {
-      console.error("[signup] unexpected error", error);
+      reportError("[signup] unexpected error", error);
     }
     const message = isRateLimited ? error.message : "No se pudo crear la cuenta. Inténtalo de nuevo.";
     return {
@@ -128,7 +129,7 @@ export async function signin(
     if (isRateLimited) {
       console.warn("[signin] rejected: rate limit");
     } else {
-      console.error("[signin] rate limit check failed", error);
+      reportError("[signin] rate limit check failed", error);
     }
     const message = isRateLimited ? error.message : SIGNIN_FAILED_MESSAGE;
     return { errors: { password: [message] }, inputs: { email: rawData.email }, message, success: false };
@@ -152,7 +153,12 @@ export async function signin(
       console.warn("[signin] rejected: email not verified");
       isEmailNotVerified = true;
     } else {
-      console.error(error);
+      // A 4xx is better-auth refusing the attempt (wrong credentials, malformed email…), not a failure.
+      if (error instanceof APIError && error.statusCode < 500) {
+        console.warn(`[signin] rejected: ${error.body?.code}`);
+      } else {
+        reportError("[signin] unexpected error", error);
+      }
       return {
         errors: {
           password: ["Usuario o contraseña incorrectos"],
@@ -169,7 +175,7 @@ export async function signin(
       const now = Date.now();
       await writeVerificationPending(toNewVerificationPending(rawData.email, now), now);
     } catch (error) {
-      console.error("[signin] could not save the pending verification", error);
+      reportError("[signin] could not save the pending verification", error);
       return {
         errors: { password: [SIGNIN_FAILED_MESSAGE] },
         inputs: { email: rawData.email },
@@ -215,7 +221,7 @@ export async function resendVerificationEmailAction(
       ip: await getClientIP(),
     });
   } catch (error) {
-    console.error("[resendVerificationEmailAction] could not read the resend limit", error);
+    reportError("[resendVerificationEmailAction] could not read the resend limit", error);
   }
   const resendsLeft = serverLeft === undefined ? toResendsLeft(pending) : Math.min(toResendsLeft(pending), serverLeft);
   // The cookie's counters and the shared limit are only read up to here, so a refused click consumes no row.
@@ -257,7 +263,7 @@ export async function resendVerificationEmailAction(
       console.warn("[resendVerificationEmailAction] rejected: rate limit");
       return { cooldownSeconds: 0, message: error.message, resendsLeft: 0, success: false };
     }
-    console.error("[resendVerificationEmailAction] unexpected error", error);
+    reportError("[resendVerificationEmailAction] unexpected error", error);
     // Once the limit has let the attempt through it has counted it, even though no email went out.
     const resendsLeftAfterFailure =
       limitConsumed && serverLeft !== undefined
@@ -311,7 +317,7 @@ export async function requestPasswordResetAction(
       console.warn("[requestPasswordResetAction] rejected: rate limit");
       return { inputs: rawData, message: error.message, success: false };
     }
-    console.error("[requestPasswordResetAction] unexpected error", error);
+    reportError("[requestPasswordResetAction] unexpected error", error);
     return { inputs: rawData, message: "No se pudo enviar el enlace. Inténtalo de nuevo.", success: false };
   }
 
@@ -355,7 +361,7 @@ export async function resetPasswordAction(
       console.warn("[resetPasswordAction] rejected: invalid token");
       return { errors: { token: [INVALID_RESET_LINK] }, message: INVALID_RESET_LINK, success: false };
     }
-    console.error("[resetPasswordAction] unexpected error", error);
+    reportError("[resetPasswordAction] unexpected error", error);
     return { message: "No se pudo cambiar la contraseña. Inténtalo de nuevo.", success: false };
   }
 
@@ -390,7 +396,7 @@ export async function changeRoleAction(id: string, role: Role): Promise<ActionRe
         `[changeRoleAction] rejected: ${error.name} — target=${JSON.stringify(id)} role=${JSON.stringify(role)} — ${error.message}`,
       );
     } else {
-      console.error("[changeRoleAction] unexpected error", error);
+      reportError("[changeRoleAction] unexpected error", error);
     }
     return {
       message: isGuardError ? error.message : "No se pudo cambiar el rol. Inténtalo de nuevo.",
@@ -485,7 +491,7 @@ export async function updateUserProfile(
     if (isGuardError || isWrongPassword || isDuplicateUsername || isRateLimited) {
       console.warn(`[updateUserProfile] rejected: ${error.name} — ${error.message}`);
     } else {
-      console.error("[updateUserProfile] unexpected error", error);
+      reportError("[updateUserProfile] unexpected error", error);
     }
     if (newImageId && !profilePersisted) {
       await deleteAsset(newImageId);

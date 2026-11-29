@@ -19,6 +19,7 @@ import {
   unplaceParticipant,
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 import {
   deleteDaySchema,
   editionFormSchema,
@@ -43,7 +44,7 @@ function failure(action: string, error: unknown, fallback: string): ActionRespon
     console.warn(`[${action}] rejected: ${error.name} — ${error.message}`);
     return { message: error.message, success: false };
   }
-  console.error(`[${action}] unexpected error`, error);
+  reportError(`[${action}] unexpected error`, error);
   return { message: fallback, success: false };
 }
 
@@ -239,11 +240,12 @@ export async function unenrolParticipantAction(participationId: string, deleteTe
 
     // Best effort, after the transaction has committed: the participation is gone whatever happens to its assets.
     const deletions = await Promise.allSettled(storyImagePublicIds.map(async (publicId) => deleteAsset(publicId)));
+    // A deletion that resolved to undefined was already reported or warned about by deleteAsset.
     deletions.forEach((deletion, index) => {
       if (deletion.status === "rejected") {
-        console.error(`[unenrolParticipantAction] asset ${storyImagePublicIds[index]} not deleted`, deletion.reason);
-      } else if (deletion.value === undefined) {
-        console.error(`[unenrolParticipantAction] asset ${storyImagePublicIds[index]} not deleted`);
+        reportError("[unenrolParticipantAction] asset not deleted", deletion.reason, {
+          publicId: storyImagePublicIds[index],
+        });
       }
     });
 
