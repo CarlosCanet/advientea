@@ -1,5 +1,6 @@
-# Only the dev database keeps its data: the tests reset theirs on every run.
-# Host ports default to 5432 and 5433; DB_PORT and DB_TEST_PORT move them (see README).
+# Only the dev database keeps its data: the tests reset theirs on every run, and Mailpit (the local mail catcher,
+# where development sends every email) loses its caught mail with the container.
+# Host ports default to 5432, 5433 and 8025; DB_PORT, DB_TEST_PORT and MAILPIT_PORT move them (see README).
 name: advientea
 
 x-postgres: &postgres
@@ -34,6 +35,14 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: tests
+
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    container_name: advientea-mailpit
+    restart: unless-stopped
+    ports:
+      # Web UI and HTTP send API. SMTP stays unpublished: nothing sends through it.
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
 
 volumes:
   advientea-db:
