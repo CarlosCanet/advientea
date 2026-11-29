@@ -7,6 +7,7 @@ import EditionActionsMenu from "@/components/editions/EditionActionsMenu";
 import EditionStatusBadge from "@/components/editions/EditionStatusBadge";
 import EditionStatusSelect from "@/components/editions/EditionStatusSelect";
 import PageContainer from "@/components/PageContainer";
+import PageHeader from "@/components/PageHeader";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Item, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -30,12 +31,14 @@ export default async function EditionsPage() {
   const canDelete = (status: EditionStatus) => isAdmin && status === EditionStatus.PREPARING;
 
   return (
-    <PageContainer width="wide">
+    <PageContainer className="flex flex-col gap-4" width="wide">
+      <PageHeader title="Ediciones" />
       <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
-        <CardHeader className="flex flex-wrap items-center justify-center gap-4">
-          <h1 className="font-display text-2xl sm:text-3xl">Ediciones</h1>
-          {isAdmin && <CreateEditionDialog suggestedYear={suggestedYear} />}
-        </CardHeader>
+        {isAdmin && (
+          <CardHeader className="flex justify-end">
+            <CreateEditionDialog suggestedYear={suggestedYear} />
+          </CardHeader>
+        )}
         <CardContent>
           {editions.length === 0 ? (
             <p className="text-center text-base">Todavía no hay ninguna edición.</p>
