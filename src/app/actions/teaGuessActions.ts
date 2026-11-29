@@ -29,9 +29,9 @@ export async function submitTeaGuess(
   prevState: null | TeaGuessActionResponse,
   formData: FormData,
 ): Promise<TeaGuessActionResponse> {
-  const inputs = toTeaGuessInputs(formData);
   try {
     const { role, userId } = await requireSession();
+    const inputs = toTeaGuessInputs(formData);
     const validatedFields = await validateTeaGuess(formData);
     if (!validatedFields.success) {
       return {
@@ -70,7 +70,7 @@ export async function submitTeaGuess(
       console.error("[submitTeaGuess] unexpected error", error);
     }
     return {
-      inputs,
+      inputs: toTeaGuessInputs(formData),
       message: isGuardError ? error.message : "No se pudo guardar tu respuesta. Inténtalo de nuevo.",
       success: false,
     };

@@ -5,7 +5,7 @@ import { BsFillPatchQuestionFill } from "react-icons/bs";
 import { TeaType } from "@/generated/prisma/enums";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getAllIngredients, getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
-import { isEditionInsider } from "@/lib/services/edition-access-service";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { SelectOption } from "@/lib/types";
 import { TEA_TYPE_LABELS, toParticipantName } from "@/lib/utils";
@@ -16,11 +16,10 @@ interface TeaGuessCardProps {
   dayId: string;
 }
 export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
-  const session = await getSession();
-  if (!session) {
+  const viewer = toViewer(await getSession());
+  if (!viewer) {
     return null;
   }
-  const viewer = { role: session.user.role, userId: session.user.id };
 
   const teaTypeOptions: SelectOption[] = Object.values(TeaType)
     .map((val) => ({
@@ -51,13 +50,8 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
   const canGuessTea = await canUserGuessTea(dayId, viewer);
   const canGuessPerson = await canUserGuessPerson(dayId, viewer);
-  const advienteaDayState = getAdvienteaDayState(
-    day.dayNumber,
-    await getEditionInfo(day.year),
-    session.user.role,
-    false,
-  );
-  const isAssignee = dayForGuessing?.participation?.user?.id === session.user.id;
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), viewer.role, false);
+  const isAssignee = dayForGuessing?.participation?.user?.id === viewer.userId;
 
   return (
     <div className="card w-full max-w-xl bg-base-200 card-xl shadow-md border border-primary/20 mb-5">

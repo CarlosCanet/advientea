@@ -54,25 +54,37 @@ export function validateTeaGuess(formData: FormData) {
 
 export async function canUserGuessTea(dayId: string, viewer: Viewer): Promise<boolean> {
   const dayRecord = await getDayForGuessing(dayId);
-  if (!dayRecord?.participation?.tea) return false;
-  if (dayRecord.participation.user?.id === viewer.userId) return false;
+  if (!dayRecord?.participation?.tea) {
+    return false;
+  }
+  if (dayRecord.participation.user?.id === viewer.userId) {
+    return false;
+  }
   if (!(await isEditionInsider(viewer, dayRecord.year))) {
     return false;
   }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) return false;
+  if (!dayState.isReleased) {
+    return false;
+  }
   return !dayState.isTeaReleased;
 }
 
 export async function canUserGuessPerson(dayId: string, viewer: Viewer): Promise<boolean> {
   const dayRecord = await getDayForGuessing(dayId);
-  if (!dayRecord?.participation?.tea) return false;
-  if (dayRecord.participation.user?.id === viewer.userId) return false;
+  if (!dayRecord?.participation?.tea) {
+    return false;
+  }
+  if (dayRecord.participation.user?.id === viewer.userId) {
+    return false;
+  }
   if (!(await isEditionInsider(viewer, dayRecord.year))) {
     return false;
   }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) return false;
+  if (!dayState.isReleased) {
+    return false;
+  }
   return !dayState.isPersonNameReleased;
 }
 
