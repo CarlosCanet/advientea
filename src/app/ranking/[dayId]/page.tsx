@@ -3,10 +3,13 @@ import { FaAward } from "react-icons/fa6";
 
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
+import ProvisionalRankingNotice from "@/components/ui/ProvisionalRankingNotice";
+import RankingForParticipantsOnly from "@/components/ui/RankingForParticipantsOnly";
 import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
 interface RankingPageProps {
@@ -21,9 +24,10 @@ export default async function RankingPage({ params }: RankingPageProps) {
   if (!day || !session) {
     notFound();
   }
+  const isInsider = await isEditionInsider(toViewer(session), day.year);
   const editionInfo = await getEditionInfo(day.year);
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session.user.role, false, now);
-  const ranking = await getDailyRanking(dayId);
+  const ranking = isInsider ? await getDailyRanking(dayId) : [];
   if (!ranking) {
     notFound();
   }
@@ -42,8 +46,13 @@ export default async function RankingPage({ params }: RankingPageProps) {
           <h2 className="card-title text-lg">Ranking diario</h2>
         </div>
       </div>
-      {advienteaDayState.isTeaReleased ? (
-        <RankingList currentUserId={session.user.id} ranking={ranking} />
+      {!isInsider ? (
+        <RankingForParticipantsOnly />
+      ) : advienteaDayState.isTeaReleased ? (
+        <>
+          {!advienteaDayState.isPersonNameReleased && <ProvisionalRankingNotice />}
+          <RankingList currentUserId={session.user.id} ranking={ranking} />
+        </>
       ) : (
         <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center text-xl font-[Griffy]">
           <div className="skeleton skeleton-text text-base-200">El ranking aún no está disponible.</div>

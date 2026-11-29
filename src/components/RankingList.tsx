@@ -26,7 +26,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
               key={user.userId}
             >
               <div className="text-4xl font-medium opacity-40 tabular-nums">
-                {user.rank.toString().padStart(2, "0")}
+                {user.rank === null ? "—" : user.rank.toString().padStart(2, "0")}
               </div>
               <div>
                 <ProfileImage image={user.avatar} name={user.username} />
@@ -34,9 +34,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
               <div className="list-col-grow">
                 <div className="font-semibold opacity-75">{user.username}</div>
               </div>
-              <div className="text-xs uppercase font-bold opacity-80">
-                {user.points < 0 ? "Próximamente" : `${user.points} puntos`}
-              </div>
+              <div className="text-xs uppercase font-bold opacity-80">{user.points} puntos</div>
             </li>
           );
         })}

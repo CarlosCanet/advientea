@@ -8,6 +8,7 @@ import { EditionStatus, Role } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, getDaySchedule, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getAllDays, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 import { toParticipantName } from "@/lib/utils";
 
 export default async function DaysList() {
@@ -21,6 +22,8 @@ export default async function DaysList() {
 
   let days = await getAllDays(edition.year);
   const editionInfo = await getEditionInfo(edition.year);
+  const viewer = toViewer(session);
+  const viewerRole = toViewerRole(viewer, await isEditionInsider(viewer, edition.year));
   if (session?.user.role !== Role.ADMIN && session?.user.role !== Role.EXECUTEAVE) {
     days = days.filter((day) => getDaySchedule(day.dayNumber, editionInfo, now).isReleased);
   }
@@ -37,7 +40,7 @@ export default async function DaysList() {
         {days
           .toSorted((day1, day2) => day2.dayNumber - day1.dayNumber)
           .map((day) => {
-            const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false, now);
+            const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewerRole, false, now);
             const assigneeName = day.participation ? toParticipantName(day.participation) : null;
             const tea = day.participation?.tea ?? null;
             const teaTitle = tea?.name ?? "Falta el té";

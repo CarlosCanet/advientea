@@ -15,6 +15,7 @@ import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
+import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 interface TeaDayPageProps {
   params: Promise<{ dayId: string }>;
@@ -31,8 +32,16 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   const simulated = Boolean((await searchParams).simulated);
   const tea = day.participation?.tea ?? null;
   const session = await getSession();
+  const viewer = toViewer(session);
+  const isInsider = await isEditionInsider(viewer, day.year);
   const editionInfo = await getEditionInfo(day.year);
-  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, simulated, now);
+  const advienteaDayState = getAdvienteaDayState(
+    day.dayNumber,
+    editionInfo,
+    toViewerRole(viewer, isInsider),
+    simulated,
+    now,
+  );
   const revealRefresh = editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
     <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
   );
@@ -58,7 +67,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
           ) : (
             <div className="skeleton skeleton-text font-[Griffy] text-2xl">Té desconocido</div>
           )}
-          {session && advienteaDayState.isPersonNameReleased && <AuthorName name={userName} />}
+          {isInsider && advienteaDayState.isPersonNameReleased && <AuthorName name={userName} />}
         </div>
       </div>
 

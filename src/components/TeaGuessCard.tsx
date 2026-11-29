@@ -4,9 +4,10 @@ import { BsFillPatchQuestionFill } from "react-icons/bs";
 
 import { TeaType } from "@/generated/prisma/enums";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getAllIngredients, getAssignees, getDayById, getDayForGuessing, getEditionInfo, getSession } from "@/lib/dal";
+import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getLastGuess, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
-import { SelectOption } from "@/lib/types";
+import { PreviousGuessValues, SelectOption } from "@/lib/types";
 import { TEA_TYPE_LABELS, toParticipantName } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
@@ -15,8 +16,8 @@ interface TeaGuessCardProps {
   dayId: string;
 }
 export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
-  const session = await getSession();
-  if (!session) {
+  const viewer = toViewer(await getSession());
+  if (!viewer) {
     return null;
   }
 
@@ -31,28 +32,28 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   if (!day) {
     notFound();
   }
+  if (!(await isEditionInsider(viewer, day.year))) {
+    return null;
+  }
 
-  const [ingredients, dayForGuessing, users] = await Promise.all([
-    getAllIngredients(),
+  const [dayForGuessing, users, lastGuess] = await Promise.all([
     getDayForGuessing(dayId),
     getAssignees(day.year),
+    getLastGuess(viewer.userId, dayId),
   ]);
+  const previousGuess: null | PreviousGuessValues = lastGuess && {
+    personName: lastGuess.guessedPersonName ?? undefined,
+    teaName: lastGuess.guessedTeaName ?? undefined,
+    teaType: lastGuess.guessedTeaType ?? undefined,
+  };
 
-  const ingredientList: Array<SelectOption> =
-    ingredients?.map((ingredient) => ({ id: ingredient.id, name: ingredient.name })) ?? [];
-  const teaHasIngredients: boolean = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
   const userList: Array<SelectOption> = users
     .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
     .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
-  const canGuessTea = await canUserGuessTea(dayId, session.user.id);
-  const canGuessPerson = await canUserGuessPerson(dayId, session.user.id);
-  const advienteaDayState = getAdvienteaDayState(
-    day.dayNumber,
-    await getEditionInfo(day.year),
-    session.user.role,
-    false,
-  );
-  const isAssignee = dayForGuessing?.participation?.user?.id === session.user.id;
+  const canGuessTea = await canUserGuessTea(dayId, viewer);
+  const canGuessPerson = await canUserGuessPerson(dayId, viewer);
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), viewer.role, false);
+  const isAssignee = dayForGuessing?.participation?.user?.id === viewer.userId;
 
   return (
     <div className="card w-full max-w-xl bg-base-200 card-xl shadow-md border border-primary/20 mb-5">
@@ -79,8 +80,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
               canUserGuessPerson={canGuessPerson}
               canUserGuessTea={canGuessTea}
               dayId={dayId}
-              ingredients={ingredientList}
-              teaHasIngredients={teaHasIngredients}
+              previousGuess={previousGuess}
               teaTypeOptions={teaTypeOptions}
               users={userList}
             />

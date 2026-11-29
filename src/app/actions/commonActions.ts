@@ -1,3 +1,5 @@
+import { TeaGuessInputs } from "@/lib/types";
+
 export function getFormString(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value : "";
@@ -37,4 +39,15 @@ export function getFormStringsByPrefix(formData: FormData, prefix: string): Arra
     }
   }
   return strings;
+}
+
+// The guess as typed, before validation: a refused answer sends it back so the form keeps it.
+export function toTeaGuessInputs(formData: FormData): TeaGuessInputs {
+  const ingredients = getFormStringsByPrefix(formData, "ingredient");
+  return {
+    ingredients: ingredients.length > 0 ? ingredients : undefined,
+    personName: getFormString(formData, "personName"),
+    teaName: getFormString(formData, "teaName"),
+    teaType: getFormString(formData, "teaType"),
+  };
 }

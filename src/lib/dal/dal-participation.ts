@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { cache } from "react";
 
 import { EditionStatus, Participation, Prisma } from "@/generated/prisma/client";
 import { getNow } from "@/lib/advientea-time";
@@ -53,6 +54,14 @@ export async function getParticipationByUserId(
   }
 }
 
+export const hasParticipation = cache(async function hasParticipation(userId: string, year: number): Promise<boolean> {
+  const participation = await prisma.participation.findUnique({
+    select: { id: true },
+    where: { userId_year: { userId, year } },
+  });
+  return participation !== null;
+});
+
 export async function getAllParticipations(year: number): Promise<Array<ParticipationWithDayAndTeaAndUser>> {
   try {
     const participations = await prisma.participation.findMany({
@@ -72,6 +81,15 @@ export async function getAssignees(year: number): Promise<Array<Assignee>> {
     where: { year },
   });
   return result;
+}
+
+/** The accounts enrolled in an edition; guests have no account and are left out. */
+export async function getParticipantUserIds(year: number): Promise<Array<string>> {
+  const participations = await prisma.participation.findMany({
+    select: { userId: true },
+    where: { userId: { not: null }, year },
+  });
+  return participations.flatMap((participation) => (participation.userId ? [participation.userId] : []));
 }
 
 export async function getParticipationsForEdition(year: number): Promise<Array<ParticipationForEdition>> {
