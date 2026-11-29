@@ -187,7 +187,8 @@ export interface TeaGuessActionResponse {
   errors?: {
     errors: Array<string>;
     properties?: {
-      [K in keyof TeaGuessFormData]?: {
+      // `root` holds the schema's refusal of the whole guess.
+      [K in "root" | keyof TeaGuessFormData]?: {
         errors: Array<string>;
       };
     };

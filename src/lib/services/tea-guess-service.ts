@@ -5,19 +5,19 @@ import { Role, TeaType } from "@/generated/prisma/enums";
 
 import { getAdvienteaDayState } from "../advientea-rules";
 import { getDayForGuessing, getEditionInfo } from "../dal";
+import { MAX_GUESSED_INGREDIENTS, MAX_TEA_NAME_LENGTH } from "../guess-limits";
 import { GuessAnswers, TeaAnswer } from "../tea-guess-scoring";
 import { TeaGuessFormData } from "../types";
 import { isEditionInsider, Viewer } from "./edition-access-service";
-
-const MAX_TEA_NAME_LENGTH = 100;
-const MAX_GUESSED_INGREDIENTS = 10;
 
 const TeaGuessFormSchema = z
   .object({
     ingredientIds: z
       .preprocess(
         (val) => (Array.isArray(val) ? [...new Set(val)] : val),
-        z.array(z.string()).max(MAX_GUESSED_INGREDIENTS, { error: "Puedes elegir como mucho 10 ingredientes." }),
+        z.array(z.string()).max(MAX_GUESSED_INGREDIENTS, {
+          error: `Puedes elegir como mucho ${MAX_GUESSED_INGREDIENTS} ingredientes.`,
+        }),
       )
       .optional()
       .transform((val) => (val && val.length > 0 ? val : undefined)),

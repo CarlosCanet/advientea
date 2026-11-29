@@ -19,9 +19,9 @@ export async function getExistingIngredientIds(ids: Array<string>): Promise<Arra
 /** The names of a tea's ingredients, alphabetical; the day page asks only once the tea is revealed. */
 export async function getIngredientNamesOfTea(teaId: string): Promise<Array<string>> {
   const result = await prisma.teaIngredient.findMany({
-    orderBy: { name: "asc" },
     select: { name: true },
     where: { teas: { some: { id: teaId } } },
   });
-  return result.map((ingredient) => ingredient.name);
+  // Sorted here, in Spanish, rather than by the database's collation, which may not be a Spanish one.
+  return result.map((ingredient) => ingredient.name).sort((a, b) => a.localeCompare(b, "es"));
 }

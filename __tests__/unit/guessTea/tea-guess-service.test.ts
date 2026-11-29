@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { getDayForGuessing, getEditionInfo, hasParticipation } from "@/lib/dal";
+import { MAX_GUESSED_INGREDIENTS, MAX_TEA_NAME_LENGTH } from "@/lib/guess-limits";
 import { canUserGuessPerson, canUserGuessTea, toNextGuess, validateTeaGuess } from "@/lib/services/tea-guess-service";
 import { TeaGuessFormData } from "@/lib/types";
 
@@ -44,7 +45,7 @@ function messagesOf(validation: Validation): Array<string> {
   );
 }
 
-/** The ten ids `ingredient-0` … `ingredient-9`, or as many as asked. */
+/** As many distinct ids `ingredient-id-0`, `ingredient-id-1`, … as asked. */
 function ingredientIdsUpTo(count: number): Array<string> {
   return Array.from({ length: count }, (_, index) => `ingredient-id-${index}`);
 }
@@ -131,26 +132,42 @@ describe("Tea service", () => {
       expect(validation.data?.ingredientIds?.toSorted()).toEqual(["apple-id", "lemon-id"]);
     });
 
-    it("accepts ten ingredients", () => {
-      const validation = validateTeaGuess(toForm({ ingredientIds: ingredientIdsUpTo(10) }));
+    it("accepts as many ingredients as the limit, twenty", () => {
+      expect(MAX_GUESSED_INGREDIENTS).toBe(20);
+      const validation = validateTeaGuess(toForm({ ingredientIds: ingredientIdsUpTo(MAX_GUESSED_INGREDIENTS) }));
 
       expect(validation.success).toBe(true);
-      expect(validation.data?.ingredientIds).toHaveLength(10);
+      expect(validation.data?.ingredientIds).toHaveLength(20);
     });
 
-    it("refuses eleven different ingredients", () => {
-      const validation = validateTeaGuess(toForm({ ingredientIds: ingredientIdsUpTo(11) }));
+    it("refuses twenty-one different ingredients with a message that names the limit", () => {
+      const validation = validateTeaGuess(toForm({ ingredientIds: ingredientIdsUpTo(MAX_GUESSED_INGREDIENTS + 1) }));
 
       expect(validation.success).toBe(false);
-      expect(messagesOf(validation)).toContain("Puedes elegir como mucho 10 ingredientes.");
+      expect(messagesOf(validation)).toContain("Puedes elegir como mucho 20 ingredientes.");
+      expect(messagesOf(validation)).toContain(`Puedes elegir como mucho ${MAX_GUESSED_INGREDIENTS} ingredientes.`);
+    });
+
+    it("no longer refuses eleven ingredients, the old limit", () => {
+      const validation = validateTeaGuess(toForm({ ingredientIds: ingredientIdsUpTo(11) }));
+
+      expect(validation.success).toBe(true);
+      expect(validation.data?.ingredientIds).toHaveLength(11);
     });
 
     it("counts the ingredients once the repeated ones are gone", () => {
-      const ids = ingredientIdsUpTo(10);
+      const ids = ingredientIdsUpTo(MAX_GUESSED_INGREDIENTS);
       const validation = validateTeaGuess(toForm({ ingredientIds: [...ids, ids[0], ids[1]] }));
 
       expect(validation.success).toBe(true);
-      expect(validation.data?.ingredientIds).toHaveLength(10);
+      expect(validation.data?.ingredientIds).toHaveLength(MAX_GUESSED_INGREDIENTS);
+    });
+
+    it("refuses a tea name one character longer than the shared limit", () => {
+      const validation = validateTeaGuess(toForm({ teaName: "a".repeat(MAX_TEA_NAME_LENGTH + 1) }));
+
+      expect(validation.success).toBe(false);
+      expect(messagesOf(validation)).toContain(`El nombre del té no puede pasar de ${MAX_TEA_NAME_LENGTH} caracteres.`);
     });
 
     it.each([
@@ -164,6 +181,14 @@ describe("Tea service", () => {
 
       expect(validation.success).toBe(false);
       expect(messagesOf(validation)).toContain("Debes intentar adivinar al menos una opción");
+    });
+
+    it("puts the at-least-one message under the root of the error tree, where the form reads it", () => {
+      const validation = validateTeaGuess(toForm({}));
+
+      expect(validation.success).toBe(false);
+      const tree = validation.error as undefined | { properties?: { root?: { errors?: Array<string> } } };
+      expect(tree?.properties?.root?.errors).toContain("Debes intentar adivinar al menos una opción");
     });
   });
 

@@ -45,9 +45,17 @@ const TEA_TYPES: SelectOption[] = [
   { id: "GREEN", name: "Verde" },
   { id: "BLACK", name: "Negro" },
 ];
-const SUCCESS: TeaGuessActionResponse = { message: "Adivinación guardada", success: true };
+const SUCCESS: TeaGuessActionResponse = { message: "Respuesta guardada", success: true };
 const FAILURE: TeaGuessActionResponse = {
   errors: { errors: [], properties: { teaName: { errors: ["Escribe un nombre"] } } },
+  message: "Hay errores en el formulario",
+  success: false,
+};
+
+const ROOT_ERROR = "Debes intentar adivinar al menos una opción";
+/** The refusal of an empty guess as the schema's error tree gives it: the message sits under `properties.root`. */
+const ROOT_FAILURE: TeaGuessActionResponse = {
+  errors: { errors: [], properties: { root: { errors: [ROOT_ERROR] } } },
   message: "Hay errores en el formulario",
   success: false,
 };
@@ -96,6 +104,31 @@ function submittedFormData(call = 0) {
 function describedByText(control: HTMLElement) {
   const ids = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
   return ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+}
+
+/** The elements with that role whose text includes the message. */
+function withRoleAndText(role: "alert" | "status", message: string) {
+  return screen.queryAllByRole(role).filter((element) => element.textContent?.includes(message));
+}
+
+const alertsWith = (message: string) => withRoleAndText("alert", message);
+const statusesWith = (message: string) => withRoleAndText("status", message);
+
+async function findWithRoleAndText(role: "alert" | "status", message: string) {
+  let found: HTMLElement | undefined;
+  await waitFor(() => {
+    found = withRoleAndText(role, message)[0];
+    expect(found).toBeDefined();
+  });
+  return found!;
+}
+
+const findAlertWith = (message: string) => findWithRoleAndText("alert", message);
+const findStatusWith = (message: string) => findWithRoleAndText("status", message);
+
+/** Whether the element, one of its ancestors or one of its descendants carries the class. */
+function hasClassAround(element: HTMLElement, className: string) {
+  return element.closest(`.${className}`) !== null || element.querySelector(`.${className}`) !== null;
 }
 
 beforeEach(() => {
@@ -147,55 +180,16 @@ describe("TeaGuessForm", () => {
     expect(formData.get("teaType")).toBe("GREEN");
   });
 
-  it("shows a toast with the response once when the guess is saved", async () => {
-    const user = userEvent.setup();
-    renderForm();
-
-    await fillAndSubmit(user);
-
-    await waitFor(() => {
-      expect(showActionToast).toHaveBeenCalledWith(SUCCESS);
-    });
-    expect(showActionToast).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a toast and the field error, and marks the tea name invalid, when the action rejects the form", async () => {
+  it("shows the field error next to the tea name and marks it invalid when the action rejects the form", async () => {
     const user = userEvent.setup();
     vi.mocked(submitTeaGuess).mockResolvedValue(FAILURE);
     renderForm();
 
     await fillAndSubmit(user);
 
-    await waitFor(() => {
-      expect(showActionToast).toHaveBeenCalledWith(FAILURE);
-    });
     expect(await screen.findByText("Escribe un nombre")).toBeVisible();
     expect(teaNameInput()).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("shows no toast when the form is first rendered", async () => {
-    renderForm();
-
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(showActionToast).not.toHaveBeenCalled();
-  });
-
-  it("shows a general error in the form as well as in a toast", async () => {
-    const user = userEvent.setup();
-    const generalFailure: TeaGuessActionResponse = {
-      errors: { errors: ["Debes intentar adivinar al menos una opción"] },
-      message: "Hay errores en el formulario",
-      success: false,
-    };
-    vi.mocked(submitTeaGuess).mockResolvedValue(generalFailure);
-    renderForm();
-
-    await fillAndSubmit(user);
-
-    await waitFor(() => {
-      expect(showActionToast).toHaveBeenCalledWith(generalFailure);
-    });
-    expect(await screen.findByText("Debes intentar adivinar al menos una opción")).toBeVisible();
+    expect(describedByText(teaNameInput())).toContain("Escribe un nombre");
   });
 
   it("shows every field error, marks each control invalid and describes it with its message", async () => {
@@ -217,9 +211,6 @@ describe("TeaGuessForm", () => {
 
     await fillAndSubmit(user);
 
-    await waitFor(() => {
-      expect(showActionToast).toHaveBeenCalledWith(fieldsFailure);
-    });
     for (const [control, message] of [
       [personSelect(), "Elige una persona"],
       [teaNameInput(), "Escribe un nombre"],
@@ -237,9 +228,7 @@ describe("TeaGuessForm", () => {
     renderForm();
 
     await fillAndSubmit(user);
-    await waitFor(() => {
-      expect(showActionToast).toHaveBeenCalledWith(FAILURE);
-    });
+    await findAlertWith(FAILURE.message);
 
     expect(personSelect()).toHaveTextContent("Bruno");
     expect(teaNameInput()).toHaveValue("Sencha Kyoto");
@@ -255,6 +244,152 @@ describe("TeaGuessForm", () => {
     expect(formData.has("personName")).toBe(false);
     expect(formData.get("teaName")).toBe("Sencha Kyoto");
     expect(formData.get("teaType")).toBe("GREEN");
+  });
+
+  describe("the response message", () => {
+    it("never shows a toast: not on first render, not on a success, not on a refusal", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess)
+        .mockResolvedValueOnce({ ...FAILURE })
+        .mockResolvedValueOnce({ ...SUCCESS });
+      renderForm();
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(showActionToast).not.toHaveBeenCalled();
+
+      await fillAndSubmit(user);
+      await findAlertWith(FAILURE.message);
+      await user.click(submitButton());
+      await findStatusWith(SUCCESS.message);
+
+      expect(showActionToast).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing before the first response", () => {
+      renderForm();
+
+      expect(alertsWith(FAILURE.message)).toHaveLength(0);
+      expect(statusesWith(SUCCESS.message)).toHaveLength(0);
+    });
+
+    it("shows the saved message inline as a status, not as an error", async () => {
+      const user = userEvent.setup();
+      renderForm();
+
+      await fillAndSubmit(user);
+
+      const status = await findStatusWith("Respuesta guardada");
+      expect(status).toBeVisible();
+      expect(hasClassAround(status, "text-destructive")).toBe(false);
+      expect(alertsWith("Respuesta guardada")).toHaveLength(0);
+    });
+
+    it("shows the refusal message inline as an alert styled as an error", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess).mockResolvedValue(FAILURE);
+      renderForm();
+
+      await fillAndSubmit(user);
+
+      const alert = await findAlertWith("Hay errores en el formulario");
+      expect(alert).toBeVisible();
+      expect(hasClassAround(alert, "text-destructive")).toBe(true);
+      expect(statusesWith("Hay errores en el formulario")).toHaveLength(0);
+    });
+
+    it("shows a refusal without form errors, such as an unchanged guess, inline as an alert", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess).mockResolvedValue({ message: "No has cambiado nada.", success: false });
+      renderForm();
+
+      await fillAndSubmit(user);
+
+      const alert = await findAlertWith("No has cambiado nada.");
+      expect(hasClassAround(alert, "text-destructive")).toBe(true);
+    });
+
+    it("shows the form-level errors inline with the refusal message", async () => {
+      const user = userEvent.setup();
+      const generalFailure: TeaGuessActionResponse = {
+        errors: { errors: ["Algún ingrediente no está en el catálogo."] },
+        message: "Hay errores en el formulario",
+        success: false,
+      };
+      vi.mocked(submitTeaGuess).mockResolvedValue(generalFailure);
+      renderForm();
+
+      await fillAndSubmit(user);
+
+      expect(await findAlertWith("Hay errores en el formulario")).toBeVisible();
+      const alert = await findAlertWith("Algún ingrediente no está en el catálogo.");
+      expect(alert).toBeVisible();
+      expect(hasClassAround(alert, "text-destructive")).toBe(true);
+    });
+
+    it("shows the root-level error the schema puts under properties.root inline with the refusal message", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess).mockResolvedValue(ROOT_FAILURE);
+      renderForm();
+
+      await fillAndSubmit(user);
+
+      expect(await findAlertWith("Hay errores en el formulario")).toBeVisible();
+      const alert = await findAlertWith("Debes intentar adivinar al menos una opción");
+      expect(alert).toBeVisible();
+      expect(hasClassAround(alert, "text-destructive")).toBe(true);
+    });
+
+    it("clears the saved message as soon as a field changes, and shows it again with the next response", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess).mockImplementation(async () => ({ ...SUCCESS }));
+      renderForm();
+
+      await fillAndSubmit(user);
+      await findStatusWith(SUCCESS.message);
+
+      await user.type(teaNameInput(), "!");
+      await waitFor(() => {
+        expect(statusesWith(SUCCESS.message)).toHaveLength(0);
+      });
+
+      await user.click(submitButton());
+      expect(await findStatusWith(SUCCESS.message)).toBeVisible();
+    });
+
+    it("clears the refusal message and the form-level errors when a select changes, and shows them again with the next response", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess).mockImplementation(async () => ({ ...ROOT_FAILURE }));
+      renderForm();
+
+      await fillAndSubmit(user);
+      await findAlertWith(ROOT_FAILURE.message);
+      await findAlertWith(ROOT_ERROR);
+
+      await choose(user, personSelect(), "Ana");
+      await waitFor(() => {
+        expect(alertsWith(ROOT_FAILURE.message)).toHaveLength(0);
+      });
+      expect(alertsWith(ROOT_ERROR)).toHaveLength(0);
+
+      await user.click(submitButton());
+      expect(await findAlertWith(ROOT_FAILURE.message)).toBeVisible();
+      expect(await findAlertWith(ROOT_ERROR)).toBeVisible();
+    });
+
+    it("replaces a refusal message with the saved message on the next response", async () => {
+      const user = userEvent.setup();
+      vi.mocked(submitTeaGuess)
+        .mockResolvedValueOnce({ ...FAILURE })
+        .mockResolvedValueOnce({ ...SUCCESS });
+      renderForm();
+
+      await fillAndSubmit(user);
+      await findAlertWith(FAILURE.message);
+      await user.click(submitButton());
+
+      await findStatusWith(SUCCESS.message);
+      expect(alertsWith(FAILURE.message)).toHaveLength(0);
+    });
   });
 
   it("does not submit the form when arrow keys are pressed on the focused, closed person select", async () => {

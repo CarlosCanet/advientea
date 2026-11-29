@@ -1,7 +1,7 @@
 "use client";
 import { cn } from "cn";
 import Form from "next/form";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useActionState, useId, useState } from "react";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
 import IngredientPicker, { IngredientCounter } from "@/components/tea/IngredientPicker";
@@ -10,7 +10,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { showActionToast } from "@/lib/action-toast";
+import { MAX_GUESSED_INGREDIENTS, MAX_TEA_NAME_LENGTH } from "@/lib/guess-limits";
 import { IngredientOption, initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
 
 interface TeaGuessFormProps {
@@ -33,10 +33,6 @@ type GuessEdits = {
   teaName?: string;
   teaType?: null | string;
 };
-
-/** The server's own limits: `MAX_TEA_NAME_LENGTH` and `MAX_GUESSED_INGREDIENTS` in tea-guess-service. */
-const MAX_TEA_NAME_LENGTH = 100;
-const MAX_GUESSED_INGREDIENTS = 10;
 
 // An empty field keeps the previous value, so it changes nothing, as on the server.
 function isKept(value: null | string, previousValue: string | undefined): boolean {
@@ -84,18 +80,20 @@ export default function TeaGuessForm({
   // Controlled, because React resets the form after the action and a failed guess must keep what was typed. After a
   // saved one the edits go, and the fields follow the previous attempt again, which the page now sends as the new one.
   const [edits, setEdits] = useState<GuessEdits>({});
+  // The answer's message speaks of what was sent: it goes with the first change and returns with the next answer.
+  const [isMessageHidden, setIsMessageHidden] = useState(false);
   const [lastState, setLastState] = useState(state);
   if (state !== lastState) {
     setLastState(state);
+    setIsMessageHidden(false);
     if (state.success) {
       setEdits({});
     }
   }
-  useEffect(() => {
-    if (state.message) {
-      showActionToast(state);
-    }
-  }, [state]);
+  function edit(change: GuessEdits) {
+    setEdits((current) => ({ ...current, ...change }));
+    setIsMessageHidden(true);
+  }
 
   // An author who left the edition is no longer an option: the select starts empty rather than on someone else.
   const previousParticipant = participants.find((participant) => participant.id === previousGuess?.participationId);
@@ -134,12 +132,12 @@ export default function TeaGuessForm({
   const teaNameErrors = errors?.teaName?.errors;
   const teaTypeErrors = errors?.teaType?.errors;
   const ingredientIdsErrors = errors?.ingredientIds?.errors;
-  // A refusal of the whole attempt («No has cambiado nada.») comes as the message, without field errors.
-  const generalError = state.errors
-    ? state.errors.errors.join(" ")
-    : !state.success && state.message
-      ? state.message
-      : "";
+  // A refusal shows its message with the errors of the whole form: the schema puts «at least one guess» under root.
+  const generalErrors =
+    !state.success && !isMessageHidden
+      ? [...new Set([state.message, ...(state.errors?.errors ?? []), ...(errors?.root?.errors ?? [])])].filter(Boolean)
+      : [];
+  const successMessage = state.success && !isMessageHidden ? state.message : "";
 
   const ingredientsLabelId = `${fieldId}-ingredientIds-label`;
   const ingredientsCounterId = `${fieldId}-ingredientIds-counter`;
@@ -156,7 +154,7 @@ export default function TeaGuessForm({
             <Select
               items={teaTypeOptions.map((type) => ({ label: type.name, value: type.id }))}
               name="teaType"
-              onValueChange={(value) => setEdits((current) => ({ ...current, teaType: value }))}
+              onValueChange={(value) => edit({ teaType: value })}
               value={teaType}
             >
               <SelectTrigger
@@ -191,7 +189,7 @@ export default function TeaGuessForm({
             <Select
               items={participants.map((participant) => ({ label: participant.name, value: participant.id }))}
               name="participationId"
-              onValueChange={(value) => setEdits((current) => ({ ...current, participationId: value }))}
+              onValueChange={(value) => edit({ participationId: value })}
               value={participationId}
             >
               <SelectTrigger
@@ -238,7 +236,7 @@ export default function TeaGuessForm({
             id={`${fieldId}-teaName`}
             maxLength={MAX_TEA_NAME_LENGTH}
             name="teaName"
-            onChange={(event) => setEdits((current) => ({ ...current, teaName: event.target.value }))}
+            onChange={(event) => edit({ teaName: event.target.value })}
             placeholder="Nombre del té"
             type="text"
             value={teaName}
@@ -276,7 +274,7 @@ export default function TeaGuessForm({
             id={`${fieldId}-ingredientIds`}
             max={MAX_GUESSED_INGREDIENTS}
             name="ingredientIds"
-            onValueChange={(ids) => setEdits((current) => ({ ...current, ingredientIds: ids }))}
+            onValueChange={(ids) => edit({ ingredientIds: ids })}
             value={ingredientIds}
           />
           <FieldError id={ingredientsErrorId}>{ingredientIdsErrors?.join(" ")}</FieldError>
@@ -290,9 +288,16 @@ export default function TeaGuessForm({
           <ReadOnlyIngredients labelId={ingredientsLabelId} names={readOnlyIngredientNames} />
         </div>
       )}
-      {generalError && (
-        <p className="text-center text-sm text-destructive" role="alert">
-          {generalError}
+      {generalErrors.length > 0 && (
+        <div className="text-center text-sm text-destructive" role="alert">
+          {generalErrors.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </div>
+      )}
+      {successMessage && (
+        <p className="text-center text-sm text-foreground" role="status">
+          {successMessage}
         </p>
       )}
       <div className="mt-1">

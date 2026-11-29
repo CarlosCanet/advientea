@@ -97,6 +97,17 @@ describe("dal Tea", () => {
       expect(result).toEqual(names.toSorted((a, b) => a.localeCompare(b, "es")));
     });
 
+    it("puts «Té negro» before «Tomillo», which a byte order would swap", async () => {
+      // Byte order compares "é" (0xC3…) after "o" and "i"; Spanish order compares it as "e".
+      const names = ["Tomillo", "Turrón", "Té verde", "Tila", "Té negro", "Toffee"];
+      const tea = await addTea(teaData, await ingredientIds(names), (await participationOfDay(3)).id);
+
+      const result = await getIngredientNamesOfTea(tea.id);
+
+      expect(result).toEqual(["Té negro", "Té verde", "Tila", "Toffee", "Tomillo", "Turrón"]);
+      expect(result).not.toEqual(names.toSorted());
+    });
+
     it("returns only the ingredients of that tea, not those of other teas", async () => {
       const seeded = await prisma.tea.findUniqueOrThrow({
         include: { ingredients: true },

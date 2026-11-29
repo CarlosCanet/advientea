@@ -72,7 +72,9 @@ function Allergens({ allergens }: Readonly<{ allergens: Allergen[] }>) {
     <div className="flex flex-col gap-2 border-t border-popover/20 pt-4">
       <h3 className="text-base font-semibold text-popover/80">Alérgenos</h3>
       {declared.length === 0 ? (
-        <p className="text-base">Sin alérgenos declarados</p>
+        <p className="text-base">
+          Le proponen<span className="italic">Té</span> no ha declarado alérgenos
+        </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-base font-semibold" id={labelId}>

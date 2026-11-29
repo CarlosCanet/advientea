@@ -937,9 +937,9 @@ describe("submitTeaGuess", () => {
         typed: { teaName: "a".repeat(101) },
       },
       {
-        message: "Puedes elegir como mucho 10 ingredientes.",
-        name: "more than 10 ingredients",
-        typed: { ingredientIds: Array.from({ length: 11 }, (_, index) => `ingredient-${index}`) },
+        message: "Puedes elegir como mucho 20 ingredientes.",
+        name: "more than 20 ingredients",
+        typed: { ingredientIds: Array.from({ length: 21 }, (_, index) => `ingredient-${index}`) },
       },
     ])("on $name, with the field's message", async ({ message, typed }) => {
       const result = await submit(typed);
