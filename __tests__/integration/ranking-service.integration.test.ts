@@ -15,7 +15,8 @@ describe("Ranking service", () => {
   let lemon: TeaIngredient;
   let cinnamon: TeaIngredient;
   beforeEach(async () => {
-    user1 = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
+    // The seed's manager (Deinos) and admin (CarlosC) always go last, so the ranked players are three of its USERs.
+    user1 = await prisma.user.findFirstOrThrow({ where: { username: "Sony" } });
     user2 = await prisma.user.findFirstOrThrow({ where: { username: "mikoalilla" } });
     user3 = await prisma.user.findFirstOrThrow({ where: { username: "Ñita" } });
     day1 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 1, year: 2025 } });
@@ -262,14 +263,79 @@ describe("Ranking service", () => {
       expect(ranking![1].userId).toBe(user1.id);
     });
   });
+  // The seed enrols Deinos (EXECUTEAVE), Ñita, Sony and mikoalilla (USER) and a guest in 2025; CarlosC (ADMIN) has no
+  // participation. Outside the "names hidden" block the real clock is long past the 2025 reveal.
+  describe("who appears, and in which group", () => {
+    let admin: User;
+    let manager: User;
+    let outsider: User;
+    beforeEach(async () => {
+      admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
+      manager = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
+      outsider = await prisma.user.create({ data: { email: "fuera@example.com", username: "Fuera" } });
+    });
+
+    it("ranks the participants, puts the managers last with no rank and leaves anyone else out of the daily ranking", async () => {
+      await createTeaGuess(user3.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 500);
+      await createTeaGuess(user2.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 300);
+      await createTeaGuess(
+        manager.id,
+        day2.id,
+        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
+        1000,
+      );
+      await createTeaGuess(admin.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 900);
+      await createTeaGuess(
+        outsider.id,
+        day2.id,
+        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
+        800,
+      );
+
+      const ranking = await getDailyRanking(day2.id);
+
+      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
+        { points: 500, rank: 1, userId: user3.id },
+        { points: 300, rank: 2, userId: user2.id },
+        { points: 1000, rank: null, userId: manager.id },
+        { points: 900, rank: null, userId: admin.id },
+      ]);
+    });
+
+    it("does the same in the overall ranking, with competition ranks among the participants", async () => {
+      await createTeaGuess(user3.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 400);
+      await createTeaGuess(user3.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 200);
+      await createTeaGuess(user1.id, day2.id, { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK }, 600);
+      await createTeaGuess(user2.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 200);
+      await createTeaGuess(
+        manager.id,
+        day2.id,
+        { ingredients: [], teaName: "Pakistaní", teaType: TeaType.BLACK },
+        2000,
+      );
+      await createTeaGuess(admin.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 100);
+      await createTeaGuess(outsider.id, day1.id, { ingredients: [], teaName: "Ruta", teaType: TeaType.ROOIBOS }, 5000);
+
+      const ranking = await getOverallRanking(2025);
+
+      // Ñita and Sony tie at 600: Ñ sorts after N and before S in Spanish.
+      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
+        { points: 600, rank: 1, userId: user3.id },
+        { points: 600, rank: 1, userId: user1.id },
+        { points: 200, rank: 3, userId: user2.id },
+        { points: 2000, rank: null, userId: manager.id },
+        { points: 100, rank: null, userId: admin.id },
+      ]);
+    });
+  });
   // The seed's 2025 edition is active with five days, so its names come out on 5 December at 20:00. Only Date is
   // faked: the database driver keeps its real timers.
   describe("while the names are hidden", () => {
     let admin: User;
-    let sony: User;
+    let manager: User;
     beforeEach(async () => {
       admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
-      sony = await prisma.user.findFirstOrThrow({ where: { username: "Sony" } });
+      manager = await prisma.user.findFirstOrThrow({ where: { username: "Deinos" } });
       vi.stubEnv("ADVIENTEA_FAKE_NOW", "");
       vi.useFakeTimers({ now: new Date("2025-12-03T12:00:00+01:00"), toFake: ["Date"] });
     });
@@ -278,8 +344,8 @@ describe("Ranking service", () => {
       vi.unstubAllEnvs();
     });
 
-    it("shows the daily points without the person score and keeps person-only guesses hidden", async () => {
-      // Day 1 belongs to Deinos: naming him exactly is worth 200.
+    it("shows the stored daily points and keeps person-only guesses «Próximamente», the managers' included", async () => {
+      // Day 1 belongs to Deinos: Ñita names him and the tea, and keeps every point she was given.
       await createTeaGuess(
         user3.id,
         day1.id,
@@ -292,34 +358,22 @@ describe("Ranking service", () => {
         { ingredients: [apple.id], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
         900,
       );
-      await createTeaGuess(sony.id, day1.id, { ingredients: [], personName: "Deinos" }, 400);
+      await createTeaGuess(user1.id, day1.id, { ingredients: [], personName: "Deinos" }, 400);
+      await createTeaGuess(manager.id, day1.id, { ingredients: [], personName: "Anónimo" }, 0);
+      await createTeaGuess(admin.id, day1.id, { ingredients: [], teaName: "Rooibos", teaType: TeaType.ROOIBOS }, 300);
 
       const ranking = await getDailyRanking(day1.id);
 
       expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 900, rank: 1, userId: user2.id },
-        { points: 800, rank: 2, userId: user3.id },
-        { points: -1, rank: null, userId: sony.id },
+        { points: 1000, rank: 1, userId: user3.id },
+        { points: 900, rank: 2, userId: user2.id },
+        { points: -1, rank: null, userId: user1.id },
+        { points: 300, rank: null, userId: admin.id },
+        { points: -1, rank: null, userId: manager.id },
       ]);
     });
 
-    it("takes the person score against the guest author of a day", async () => {
-      await createTeaGuess(
-        user3.id,
-        day2.id,
-        { ingredients: [cinnamon.id], personName: "Anónimo", teaName: "Pakistaní", teaType: TeaType.BLACK },
-        700,
-      );
-
-      const ranking = await getDailyRanking(day2.id);
-
-      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 500, rank: 1, userId: user3.id },
-      ]);
-    });
-
-    it("adds up the overall points without the person scores, with competition ranks", async () => {
-      // Ñita and CarlosC name both authors (Deinos on day 1, the guest Anónimo on day 2): 1600 - 400 each.
+    it("adds up the stored overall points, person scores included, the managers last", async () => {
       for (const player of [user3, admin]) {
         await createTeaGuess(
           player.id,
@@ -327,12 +381,7 @@ describe("Ranking service", () => {
           { ingredients: [apple.id], personName: "Deinos", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
           1000,
         );
-        await createTeaGuess(
-          player.id,
-          day2.id,
-          { ingredients: [cinnamon.id], personName: "Anónimo", teaName: "Pakistaní", teaType: TeaType.BLACK },
-          600,
-        );
+        await createTeaGuess(player.id, day2.id, { ingredients: [], personName: "Anónimo" }, 600);
       }
       await createTeaGuess(
         user2.id,
@@ -345,9 +394,9 @@ describe("Ranking service", () => {
       const ranking = await getOverallRanking(2025);
 
       expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
-        { points: 1250, rank: 1, userId: user2.id },
-        { points: 1200, rank: 2, userId: admin.id },
-        { points: 1200, rank: 2, userId: user3.id },
+        { points: 1600, rank: 1, userId: user3.id },
+        { points: 1250, rank: 2, userId: user2.id },
+        { points: 1600, rank: null, userId: admin.id },
       ]);
     });
   });

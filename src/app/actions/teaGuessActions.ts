@@ -9,20 +9,9 @@ import {
   canUserGuessTea,
   validateTeaGuess,
 } from "@/lib/services/tea-guess-service";
-import { TeaGuessActionResponse, TeaGuessInputs } from "@/lib/types";
+import { TeaGuessActionResponse } from "@/lib/types";
 
-import { getFormString, getFormStringsByPrefix } from "./commonActions";
-
-// The guess as typed, the same values validateTeaGuess parses: a refused answer sends them back so the form keeps them.
-function toTeaGuessInputs(formData: FormData): TeaGuessInputs {
-  const ingredients = getFormStringsByPrefix(formData, "ingredient");
-  return {
-    ingredients: ingredients.length > 0 ? ingredients : undefined,
-    personName: getFormString(formData, "personName"),
-    teaName: getFormString(formData, "teaName"),
-    teaType: getFormString(formData, "teaType"),
-  };
-}
+import { toTeaGuessInputs } from "./commonActions";
 
 export async function submitTeaGuess(
   dayId: string,

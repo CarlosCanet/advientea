@@ -83,6 +83,15 @@ export async function getAssignees(year: number): Promise<Array<Assignee>> {
   return result;
 }
 
+/** The accounts enrolled in an edition; guests have no account and are left out. */
+export async function getParticipantUserIds(year: number): Promise<Array<string>> {
+  const participations = await prisma.participation.findMany({
+    select: { userId: true },
+    where: { userId: { not: null }, year },
+  });
+  return participations.flatMap((participation) => (participation.userId ? [participation.userId] : []));
+}
+
 export async function getParticipationsForEdition(year: number): Promise<Array<ParticipationForEdition>> {
   return prisma.participation.findMany({
     select: {

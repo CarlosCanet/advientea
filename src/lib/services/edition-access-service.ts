@@ -4,7 +4,6 @@ import { hasParticipation } from "../dal";
 
 export type Viewer = { role: Role; userId: string };
 
-/** The viewer as the access rules take it, from the request's session. */
 export function toViewer(session: null | undefined | { user: { id: string; role: Role } }): null | Viewer {
   return session ? { role: session.user.role, userId: session.user.id } : null;
 }

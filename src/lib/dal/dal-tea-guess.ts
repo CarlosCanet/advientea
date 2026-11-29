@@ -5,7 +5,7 @@ import { TeaGuessFormData } from "../types";
 
 export type TeaGuessWithGuessedIngredients = Prisma.TeaGuessGetPayload<{ include: { guessedIngredients: true } }>;
 export type TeaGuessWithGuessedIngredientsAndUser = Prisma.TeaGuessGetPayload<{
-  include: { guessedIngredients: true; user: { select: { image: true; username: true } } };
+  include: { guessedIngredients: true; user: { select: { image: true; role: true; username: true } } };
 }>;
 
 export async function getLastGuess(userId: string, dayId: string): Promise<null | TeaGuessWithGuessedIngredients> {
@@ -19,7 +19,7 @@ export async function getLastGuess(userId: string, dayId: string): Promise<null 
 
 export async function getGuessesByDayId(dayId: string): Promise<Array<TeaGuessWithGuessedIngredientsAndUser>> {
   const result = await prisma.teaGuess.findMany({
-    include: { guessedIngredients: true, user: { select: { image: true, username: true } } },
+    include: { guessedIngredients: true, user: { select: { image: true, role: true, username: true } } },
     orderBy: { createdAt: "desc" },
     where: { dayId },
   });
@@ -28,7 +28,7 @@ export async function getGuessesByDayId(dayId: string): Promise<Array<TeaGuessWi
 
 export async function getGuessesByYear(year: number): Promise<Array<TeaGuessWithGuessedIngredientsAndUser>> {
   const result = await prisma.teaGuess.findMany({
-    include: { guessedIngredients: true, user: { select: { image: true, username: true } } },
+    include: { guessedIngredients: true, user: { select: { image: true, role: true, username: true } } },
     orderBy: { createdAt: "desc" },
     where: { day: { year } },
   });

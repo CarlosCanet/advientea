@@ -1,6 +1,6 @@
 import z from "zod";
 
-import { getFormString, getFormStringsByPrefix } from "@/app/actions/commonActions";
+import { toTeaGuessInputs } from "@/app/actions/commonActions";
 import { Role, TeaType } from "@/generated/prisma/enums";
 
 import { getAdvienteaDayState } from "../advientea-rules";
@@ -41,13 +41,7 @@ const TeaGuessFormSchema = z
   );
 
 export function validateTeaGuess(formData: FormData) {
-  const ingredients = getFormStringsByPrefix(formData, "ingredient");
-  const rawData = {
-    ingredients: ingredients.length > 0 ? ingredients : undefined,
-    personName: getFormString(formData, "personName"),
-    teaName: getFormString(formData, "teaName"),
-    teaType: getFormString(formData, "teaType"),
-  };
+  const rawData = toTeaGuessInputs(formData);
   const result = TeaGuessFormSchema.safeParse(rawData);
   return result.success ? result : { ...result, error: z.treeifyError(result.error), inputs: rawData };
 }
