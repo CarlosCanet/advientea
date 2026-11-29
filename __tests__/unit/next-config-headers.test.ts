@@ -49,6 +49,19 @@ describe("next.config.ts headers()", () => {
     expect(entries[index]).toEqual({ headers: NO_REFERRER, source: "/api/auth/reset-password/:token" });
   });
 
+  it("sends no Referer from the email verification link", async () => {
+    const entries = await toHeaderEntries();
+    const index = toEntryIndex(entries, "/api/auth/verify-email");
+
+    expect(entries[index]).toEqual({ headers: NO_REFERRER, source: "/api/auth/verify-email" });
+  });
+
+  it("puts the verification link entry after the global one, so its policy wins", async () => {
+    const entries = await toHeaderEntries();
+
+    expect(toEntryIndex(entries, "/api/auth/verify-email")).toBeGreaterThan(toEntryIndex(entries, "/:path*"));
+  });
+
   it("puts both reset entries after the global and the guest entries, in that order", async () => {
     const entries = await toHeaderEntries();
     const globalIndex = toEntryIndex(entries, "/:path*");

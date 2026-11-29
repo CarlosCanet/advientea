@@ -4,12 +4,18 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RateLimitError } from "@/lib/errors";
-import { assertWithinRateLimit, getClientIP, toRateLimitIP } from "@/lib/services/rate-limit-service";
+import {
+  assertWithinRateLimit,
+  getClientIP,
+  getRateLimitRemaining,
+  toRateLimitIP,
+} from "@/lib/services/rate-limit-service";
+import { MAX_RESENDS } from "@/lib/verification-resend";
 
-const { consumeRateLimit } = vi.hoisted(() => ({ consumeRateLimit: vi.fn() }));
+const { consumeRateLimit, peekRateLimit } = vi.hoisted(() => ({ consumeRateLimit: vi.fn(), peekRateLimit: vi.fn() }));
 
-vi.mock("@/lib/dal", () => ({ consumeRateLimit }));
-vi.mock("@/lib/dal/dal-rate-limit", () => ({ consumeRateLimit }));
+vi.mock("@/lib/dal", () => ({ consumeRateLimit, peekRateLimit }));
+vi.mock("@/lib/dal/dal-rate-limit", () => ({ consumeRateLimit, peekRateLimit }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 
@@ -273,11 +279,48 @@ describe("assertWithinRateLimit", () => {
   });
 
   describe("signup", () => {
-    it("consumes only the ip rule (20 in 3600 s), even when an email is given", async () => {
+    it("consumes the ip rule (20 in 3600 s) and then the email rule (3 in 3600 s), with hashed keys", async () => {
+      await assertWithinRateLimit("signup", { email: " Ana@Example.com", ip: IP });
+
+      expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(1, `signup:ip:${hmac(IP)}`, 20, 3600);
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(2, `signup:email:${hmac("ana@example.com")}`, 3, 3600);
+    });
+
+    it("keeps the email out of the key", async () => {
       await assertWithinRateLimit("signup", { email: "ana@example.com", ip: IP });
 
+      for (const [key] of consumeRateLimit.mock.calls) {
+        expect(key).not.toContain("ana@example.com");
+      }
+    });
+
+    it("throws RateLimitError with the one-hour message when the email rule is exceeded", async () => {
+      rulesAnswer(true, false);
+
+      const attempt = assertWithinRateLimit("signup", { email: "ana@example.com", ip: IP });
+
+      await expect(attempt).rejects.toBeInstanceOf(RateLimitError);
+      await expect(attempt).rejects.toThrow(TOO_MANY_HOUR);
+      expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+    });
+
+    it("throws RateLimitError with the one-hour message when the ip rule is exceeded, without consuming the email rule", async () => {
+      rulesAnswer(false, true);
+
+      const attempt = assertWithinRateLimit("signup", { email: "ana@example.com", ip: IP });
+
+      await expect(attempt).rejects.toBeInstanceOf(RateLimitError);
+      await expect(attempt).rejects.toThrow(TOO_MANY_HOUR);
       expect(consumeRateLimit).toHaveBeenCalledOnce();
       expect(consumeRateLimit).toHaveBeenCalledWith(`signup:ip:${hmac(IP)}`, 20, 3600);
+    });
+
+    it("still applies the email rule when there is no ip", async () => {
+      await assertWithinRateLimit("signup", { email: "ana@example.com", ip: null });
+
+      expect(consumeRateLimit).toHaveBeenCalledOnce();
+      expect(consumeRateLimit).toHaveBeenCalledWith(`signup:email:${hmac("ana@example.com")}`, 3, 3600);
     });
 
     it("throws RateLimitError with the one-hour message when the ip rule is exceeded", async () => {
@@ -324,6 +367,93 @@ describe("assertWithinRateLimit", () => {
       await expect(attempt).rejects.toThrow(TOO_MANY_HOUR);
       expect(consumeRateLimit).toHaveBeenCalledOnce();
       expect(consumeRateLimit).toHaveBeenCalledWith(`passwordReset:ip:${hmac(IP)}`, 10, 3600);
+    });
+  });
+
+  describe("verificationResend", () => {
+    it("consumes the ip rule (10 in 3600 s) and then the email rule (3 in 3600 s), with hashed keys", async () => {
+      await assertWithinRateLimit("verificationResend", { email: " Ana@Example.com", ip: IP });
+
+      expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(1, `verificationResend:ip:${hmac(IP)}`, 10, 3600);
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(
+        2,
+        `verificationResend:email:${hmac("ana@example.com")}`,
+        3,
+        3600,
+      );
+    });
+
+    it("allows per email exactly the resends the page allows", async () => {
+      await assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: null });
+
+      expect(MAX_RESENDS).toBe(3);
+      expect(consumeRateLimit).toHaveBeenCalledWith(
+        `verificationResend:email:${hmac("ana@example.com")}`,
+        MAX_RESENDS,
+        3600,
+      );
+    });
+
+    it("resolves when every rule lets the attempt through", async () => {
+      await expect(
+        assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("keeps the email and the ip out of the keys", async () => {
+      await assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP });
+
+      for (const [key] of consumeRateLimit.mock.calls) {
+        expect(key).not.toContain("ana@example.com");
+        expect(key).not.toContain(IP);
+      }
+    });
+
+    it("throws RateLimitError with the one-hour message when the email rule is exceeded", async () => {
+      rulesAnswer(true, false);
+
+      const attempt = assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP });
+
+      await expect(attempt).rejects.toBeInstanceOf(RateLimitError);
+      await expect(attempt).rejects.toThrow(TOO_MANY_HOUR);
+      expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+    });
+
+    it("throws RateLimitError with the one-hour message when the ip rule is exceeded, without consuming the email rule", async () => {
+      rulesAnswer(false, true);
+
+      const attempt = assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP });
+
+      await expect(attempt).rejects.toBeInstanceOf(RateLimitError);
+      await expect(attempt).rejects.toThrow(TOO_MANY_HOUR);
+      expect(consumeRateLimit).toHaveBeenCalledOnce();
+      expect(consumeRateLimit).toHaveBeenCalledWith(`verificationResend:ip:${hmac(IP)}`, 10, 3600);
+    });
+
+    it("still applies the email rule when there is no ip", async () => {
+      await assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: null });
+
+      expect(consumeRateLimit).toHaveBeenCalledOnce();
+      expect(consumeRateLimit).toHaveBeenCalledWith(`verificationResend:email:${hmac("ana@example.com")}`, 3, 3600);
+    });
+
+    it("never applies the user rule", async () => {
+      await assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP, userId: "user-1" });
+
+      expect(consumeRateLimit.mock.calls.map(([key]) => key)).toEqual([
+        `verificationResend:ip:${hmac(IP)}`,
+        `verificationResend:email:${hmac("ana@example.com")}`,
+      ]);
+    });
+
+    it("counts apart from the other actions: the same email and ip get other keys", async () => {
+      await assertWithinRateLimit("verificationResend", { email: "ana@example.com", ip: IP });
+      await assertWithinRateLimit("signin", { email: "ana@example.com", ip: IP });
+      await assertWithinRateLimit("passwordReset", { email: "ana@example.com", ip: IP });
+
+      const keys = consumeRateLimit.mock.calls.map(([key]) => key as string);
+      expect(new Set(keys).size).toBe(keys.length);
     });
   });
 
@@ -525,6 +655,233 @@ describe("assertWithinRateLimit", () => {
 
       await expect(assertWithinRateLimit("signup", { ip: IP })).rejects.not.toBeInstanceOf(RateLimitError);
       expect(consumeRateLimit).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe("getRateLimitRemaining", () => {
+  type Action = Parameters<typeof assertWithinRateLimit>[0];
+  type Subject = Parameters<typeof assertWithinRateLimit>[1];
+
+  const EMAIL = "ana@example.com";
+
+  /** Each peeked key answers the count given for its rule ("ip", "email" or "user"); any other rule counts 0. */
+  function countsPerRule(counts: Partial<Record<"email" | "ip" | "user", number>>) {
+    peekRateLimit.mockImplementation(async (key: string) => {
+      const rule = key.split(":")[1] as "email" | "ip" | "user";
+      return counts[rule] ?? 0;
+    });
+  }
+
+  function sortedPairs(pairs: Array<[unknown, unknown]>) {
+    return pairs.map(([key, windowSeconds]) => `${String(key)} ${String(windowSeconds)}`).toSorted();
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    consumeRateLimit.mockReset();
+    peekRateLimit.mockReset();
+    vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
+    consumeRateLimit.mockResolvedValue(true);
+    peekRateLimit.mockResolvedValue(0);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe("reads exactly the keys and windows assertWithinRateLimit counts", () => {
+    it.each<[string, Action, Subject]>([
+      ["signin with an email and an ip", "signin", { email: EMAIL, ip: IP }],
+      ["signin with an email to normalise", "signin", { email: "  Ana@Example.COM ", ip: IP }],
+      ["signin without an ip", "signin", { email: EMAIL, ip: null }],
+      ["signin with a blank email", "signin", { email: "   ", ip: IP }],
+      ["signin with a user id, which has no rule", "signin", { email: EMAIL, ip: IP, userId: "user-1" }],
+      ["signup with an email and an ip", "signup", { email: " Ana@Example.com", ip: IP }],
+      ["signup with an ip only", "signup", { ip: IP }],
+      ["signup with an email only", "signup", { email: EMAIL }],
+      ["passwordReset with an email and an ip", "passwordReset", { email: EMAIL, ip: IP }],
+      ["verificationResend with an email and an ip", "verificationResend", { email: " Ana@Example.com", ip: IP }],
+      [
+        "verificationResend with a user id, which has no rule",
+        "verificationResend",
+        { email: EMAIL, ip: IP, userId: "u" },
+      ],
+      ["an IPv6 address, grouped by its /64", "signup", { ip: "2001:db8:abcd:12:1:2:3:4" }],
+      ["an IPv4-mapped address", "passwordReset", { email: EMAIL, ip: `::ffff:${IP}` }],
+      ["an ip with a zone index", "signup", { ip: "fe80::1%eth0" }],
+      ["an ip it cannot parse", "signup", { ip: " unknown " }],
+      ["a blank ip", "signin", { email: EMAIL, ip: "  " }],
+      ["changePassword with a user id to trim", "changePassword", { userId: "  user-1 " }],
+      [
+        "changePassword with an ip and an email, which have no rule",
+        "changePassword",
+        { email: EMAIL, ip: IP, userId: "user-1" },
+      ],
+    ])("for %s", async (_label, action, subject) => {
+      await assertWithinRateLimit(action, subject);
+      const consumed = consumeRateLimit.mock.calls.map(
+        ([key, , windowSeconds]) => [key, windowSeconds] as [unknown, unknown],
+      );
+
+      await getRateLimitRemaining(action, subject);
+      const peeked = peekRateLimit.mock.calls.map(([key, windowSeconds]) => [key, windowSeconds] as [unknown, unknown]);
+
+      expect(consumed.length).toBeGreaterThan(0);
+      expect(sortedPairs(peeked)).toEqual(sortedPairs(consumed));
+      for (const call of peekRateLimit.mock.calls) {
+        expect(call).toHaveLength(2);
+      }
+    });
+
+    it("hashes the subjects with BETTER_AUTH_SECRET, keeping the email and the ip out of the keys", async () => {
+      await getRateLimitRemaining("verificationResend", { email: " Ana@Example.com", ip: IP });
+
+      expect(sortedPairs(peekRateLimit.mock.calls as Array<[unknown, unknown]>)).toEqual(
+        sortedPairs([
+          [`verificationResend:email:${hmac(EMAIL)}`, 3600],
+          [`verificationResend:ip:${hmac(IP)}`, 3600],
+        ]),
+      );
+      for (const [key] of peekRateLimit.mock.calls) {
+        expect(key).not.toContain(EMAIL);
+        expect(key).not.toContain(IP);
+      }
+    });
+
+    it("reads the changePassword user rule with its own window", async () => {
+      await getRateLimitRemaining("changePassword", { userId: "user-1" });
+
+      expect(peekRateLimit.mock.calls).toEqual([[`changePassword:user:${hmac("user-1")}`, 900]]);
+    });
+  });
+
+  describe("with nothing counted yet", () => {
+    it.each<[string, Action, Subject, number]>([
+      ["signin, the email rule (5) under the ip rule (30)", "signin", { email: EMAIL, ip: IP }, 5],
+      ["signin with an ip only", "signin", { ip: IP }, 30],
+      ["signup, the email rule (3) under the ip rule (20)", "signup", { email: EMAIL, ip: IP }, 3],
+      ["signup with an ip only", "signup", { ip: IP }, 20],
+      ["passwordReset with an ip only", "passwordReset", { ip: IP }, 10],
+      [
+        "verificationResend, the email rule under the ip rule",
+        "verificationResend",
+        { email: EMAIL, ip: IP },
+        MAX_RESENDS,
+      ],
+      ["verificationResend with an ip only", "verificationResend", { ip: IP }, 10],
+      ["changePassword", "changePassword", { userId: "user-1" }, 5],
+    ])("answers the whole budget for %s", async (_label, action, subject, expected) => {
+      await expect(getRateLimitRemaining(action, subject)).resolves.toBe(expected);
+    });
+  });
+
+  describe("with attempts already counted", () => {
+    it("answers each rule's max minus its count, and the smallest of them", async () => {
+      countsPerRule({ email: 1, ip: 28 });
+
+      await expect(getRateLimitRemaining("signin", { email: EMAIL, ip: IP })).resolves.toBe(2);
+    });
+
+    it("answers the email rule when it is the tighter one", async () => {
+      countsPerRule({ email: 2, ip: 5 });
+
+      await expect(getRateLimitRemaining("verificationResend", { email: EMAIL, ip: IP })).resolves.toBe(1);
+    });
+
+    it("answers 0 when a rule is used up, without throwing", async () => {
+      countsPerRule({ email: 3, ip: 0 });
+
+      await expect(getRateLimitRemaining("verificationResend", { email: EMAIL, ip: IP })).resolves.toBe(0);
+    });
+
+    it("never answers below 0, however far past its max a rule was counted", async () => {
+      countsPerRule({ email: 9, ip: 50 });
+
+      await expect(getRateLimitRemaining("signin", { email: EMAIL, ip: IP })).resolves.toBe(0);
+    });
+
+    it("floors each rule at 0 before taking the smallest", async () => {
+      countsPerRule({ ip: 45 });
+
+      await expect(getRateLimitRemaining("signup", { ip: IP })).resolves.toBe(0);
+    });
+
+    it("answers the user rule's remainder for changePassword", async () => {
+      countsPerRule({ user: 4 });
+
+      await expect(getRateLimitRemaining("changePassword", { userId: "user-1" })).resolves.toBe(1);
+    });
+  });
+
+  describe("when no rule applies", () => {
+    it.each<[string, Action, Subject]>([
+      ["signin with neither an ip nor an email", "signin", { email: " ", ip: null }],
+      ["signup without an ip or an email", "signup", {}],
+      ["signin with only a user id", "signin", { userId: "user-1" }],
+      ["changePassword without a user id", "changePassword", { ip: IP, userId: "   " }],
+      ["verificationResend with a blank email and no ip", "verificationResend", { email: "", ip: "" }],
+    ])("answers infinity and reads nothing, for %s", async (_label, action, subject) => {
+      await expect(getRateLimitRemaining(action, subject)).resolves.toBe(Number.POSITIVE_INFINITY);
+      expect(peekRateLimit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("consumes nothing", () => {
+    it("never consumes a rule, whatever the counts", async () => {
+      await getRateLimitRemaining("signin", { email: EMAIL, ip: IP });
+      countsPerRule({ email: 99, ip: 99 });
+      await getRateLimitRemaining("verificationResend", { email: EMAIL, ip: IP });
+      await getRateLimitRemaining("changePassword", { userId: "user-1" });
+
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+    });
+
+    it("answers the same however many times it is asked", async () => {
+      countsPerRule({ email: 1 });
+
+      const answers = [
+        await getRateLimitRemaining("signup", { email: EMAIL, ip: IP }),
+        await getRateLimitRemaining("signup", { email: EMAIL, ip: IP }),
+        await getRateLimitRemaining("signup", { email: EMAIL, ip: IP }),
+      ];
+
+      expect(answers).toEqual([2, 2, 2]);
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("without BETTER_AUTH_SECRET", () => {
+    it.each([
+      ["unset", undefined],
+      ["empty", ""],
+    ])("fails with a plain Error and reads nothing when the secret is %s", async (_label, secret) => {
+      vi.stubEnv("BETTER_AUTH_SECRET", secret);
+
+      const lookup = getRateLimitRemaining("verificationResend", { email: EMAIL, ip: IP });
+
+      await expect(lookup).rejects.toBeInstanceOf(Error);
+      await expect(lookup).rejects.not.toBeInstanceOf(RateLimitError);
+      expect(peekRateLimit).not.toHaveBeenCalled();
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+    });
+
+    it("fails with the very error assertWithinRateLimit throws", async () => {
+      vi.stubEnv("BETTER_AUTH_SECRET", undefined);
+
+      const asserted = await assertWithinRateLimit("signin", { email: EMAIL, ip: IP }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      const looked = await getRateLimitRemaining("signin", { email: EMAIL, ip: IP }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+      expect(asserted).toBeInstanceOf(Error);
+      expect(looked).toBeInstanceOf(Error);
+      expect((looked as Error).constructor).toBe((asserted as Error).constructor);
+      expect((looked as Error).message).toBe((asserted as Error).message);
     });
   });
 });

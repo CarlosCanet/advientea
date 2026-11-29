@@ -163,12 +163,12 @@ pnpm install
 4. Set up the database (needs Docker running)
 
 ```bash
-pnpm docker:up                   # dev database on localhost:5432, test database on localhost:5433 (see below to change them)
+pnpm docker:up                   # dev database on localhost:5432, test database on localhost:5433, Mailpit on localhost:8025 (see below to change them)
 pnpm exec prisma migrate deploy  # create the schema in the dev database
 pnpm db:seed                     # optional: synthetic data and sign-in accounts
 ```
 
-The dev database keeps its data in a Docker volume; `pnpm docker:down` stops the containers without losing it. To load a `pg_dump` custom-format file instead of the seed, run `pnpm db:restore <file>` (it recreates the database first), then `pnpm cloudinary:clone --apply` so the restored rows get local copies of their images instead of pointing at production's.
+The dev database keeps its data in a Docker volume; `pnpm docker:down` stops the containers without losing it. Every email the app sends locally lands in Mailpit (open http://localhost:8025, or your `MAILPIT_PORT`), never in a real inbox: Resend is only used on Vercel. To load a `pg_dump` custom-format file instead of the seed, run `pnpm db:restore <file>` (it recreates the database first), then `pnpm cloudinary:clone --apply` so the restored rows get local copies of their images instead of pointing at production's.
 
 If you ran the integration tests before the dev database moved to Docker, remove the old test container once, or it keeps port 5433: `docker rm -f integration-tests`.
 
@@ -186,13 +186,14 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 #### Other projects on the same ports
 
-If another project already uses 3000, 5432 or 5433 on your machine, move this one with a `mise.local.toml` in the repository root (gitignored, so it only affects your machine):
+If another project already uses 3000, 5432, 5433 or 8025 on your machine, move this one with a `mise.local.toml` in the repository root (gitignored, so it only affects your machine):
 
 ```toml
 [env]
 PORT = "3100"         # next dev
 DB_PORT = "5442"      # dev database
 DB_TEST_PORT = "5443" # test database
+MAILPIT_PORT = "8035" # Mailpit (web UI and send API)
 ```
 
 mise exports these variables when you enter the folder. `docker-compose.yml`, `.env.test` and the `.env.example` URLs read them with the usual port as default, so nothing changes for anyone who does not set them. If your `.env` predates this, write its `DATABASE_URL` and `BETTER_AUTH_URL` ports as in `.env.example`. Containers created on the old ports keep them until you recreate them: `pnpm docker:down && pnpm docker:up`. Start and stop the databases with `pnpm docker:up` and `pnpm docker:down` rather than a bare `docker compose`: mise passes its variables to the `pnpm` it manages even outside an activated shell (an editor, a script), while `docker` run there would recreate the containers on the default ports.
@@ -206,7 +207,7 @@ npm run start     # Start production server
 npm run lint      # Run ESLint
 npm run test      # Run tests with Vitest
 pnpm test:i       # Integration tests (starts the test database in Docker)
-pnpm docker:up    # Start the dev and test databases
+pnpm docker:up    # Start the dev and test databases and Mailpit
 pnpm docker:down  # Stop them (data is kept)
 npx prisma studio # Open Prisma Studio (DB GUI)
 ```

@@ -141,6 +141,58 @@ describe("toScrubbedUrl", () => {
     });
   });
 
+  describe("email verification link", () => {
+    // better-auth's verification token is a JWT: three base64url parts joined by dots.
+    const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJlbWFpbCI6ImFuYUBleGFtcGxlLmNvbSIsInVzZXJJZCI6IngifQ.Zq-81_SiGnAtUrE";
+    const CALLBACK = "callbackURL=%2Fsign-in%3Femail-verified%3Dok";
+
+    it("hides the whole JWT of an absolute link, dots included, and keeps the callbackURL", () => {
+      expect(toScrubbedUrl(`https://adviente.example/api/auth/verify-email?token=${JWT}&${CALLBACK}`)).toBe(
+        `https://adviente.example/api/auth/verify-email?token=[token]&${CALLBACK}`,
+      );
+    });
+
+    it("hides the JWT of a relative link and in a transaction name", () => {
+      expect(toScrubbedUrl(`/api/auth/verify-email?token=${JWT}&${CALLBACK}`)).toBe(
+        `/api/auth/verify-email?token=[token]&${CALLBACK}`,
+      );
+      expect(toScrubbedUrl(`GET /api/auth/verify-email?token=${JWT}&${CALLBACK}`)).toBe(
+        `GET /api/auth/verify-email?token=[token]&${CALLBACK}`,
+      );
+    });
+
+    it("hides the JWT when it comes after the callbackURL, or ends the url", () => {
+      expect(toScrubbedUrl(`/api/auth/verify-email?${CALLBACK}&token=${JWT}`)).toBe(
+        `/api/auth/verify-email?${CALLBACK}&token=[token]`,
+      );
+      expect(toScrubbedUrl(`/api/auth/verify-email?token=${JWT}`)).toBe("/api/auth/verify-email?token=[token]");
+    });
+
+    it("leaves no part of the JWT behind", () => {
+      const scrubbed = toScrubbedUrl(`https://adviente.example/api/auth/verify-email?token=${JWT}&${CALLBACK}`);
+
+      for (const part of JWT.split(".")) {
+        expect(scrubbed).not.toContain(part);
+      }
+    });
+
+    it("leaves the sign-in page the link redirects to as it is", () => {
+      for (const url of [
+        "/sign-in?email-verified=ok",
+        "/sign-in?email-verified=ok&error=TOKEN_EXPIRED",
+        "https://adviente.example/sign-in?email-verified=ok&error=INVALID_TOKEN",
+      ]) {
+        expect(toScrubbedUrl(url), url).toBe(url);
+      }
+    });
+
+    it("gives the same result when applied again", () => {
+      const once = toScrubbedUrl(`https://adviente.example/api/auth/verify-email?token=${JWT}&${CALLBACK}`);
+
+      expect(toScrubbedUrl(once)).toBe(once);
+    });
+  });
+
   describe("bare query string", () => {
     it("hides a token at the very start of the string", () => {
       expect(toScrubbedUrl("token=AbC123xyz")).toBe("token=[token]");
@@ -325,6 +377,30 @@ describe("toScrubbedEvent", () => {
         query_string: "token=[token]&callbackURL=%2Freset-password",
         url: "https://adviente.example/reset-password",
       },
+    });
+  });
+
+  it("hides the verification JWT in the request url, its query string and a breadcrumb", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJlbWFpbCI6ImEifQ.c2lnbmF0dXJl";
+    const callback = "callbackURL=%2Fsign-in%3Femail-verified%3Dok";
+    const event = {
+      breadcrumbs: [{ data: { url: `https://adviente.example/api/auth/verify-email?token=${jwt}&${callback}` } }],
+      request: {
+        method: "GET",
+        query_string: `token=${jwt}&${callback}`,
+        url: `https://adviente.example/api/auth/verify-email?token=${jwt}&${callback}`,
+      },
+      transaction: "GET /api/auth/verify-email",
+    };
+
+    expect(toScrubbedEvent(event)).toEqual({
+      breadcrumbs: [{ data: { url: `https://adviente.example/api/auth/verify-email?token=[token]&${callback}` } }],
+      request: {
+        method: "GET",
+        query_string: `token=[token]&${callback}`,
+        url: `https://adviente.example/api/auth/verify-email?token=[token]&${callback}`,
+      },
+      transaction: "GET /api/auth/verify-email",
     });
   });
 

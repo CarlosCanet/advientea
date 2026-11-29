@@ -15,6 +15,7 @@ import {
   type RequestPasswordResetFormData,
   type ResetPasswordActionResponse,
   type ResetPasswordFormData,
+  type SignUpFormData,
 } from "@/lib/types";
 
 const EMAIL_ERROR = "Introduce un email correcto.";
@@ -269,6 +270,25 @@ describe("signupFormSchema email", () => {
 
     expect(result.success).toBe(false);
     expect(messagesAt(result, "email")).toContain(EMAIL_ERROR);
+  });
+});
+
+describe("signupFormSchema without an avatar", () => {
+  it("leaves out an image sent with the form", () => {
+    const image = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "avatar.png", { type: "image/png" });
+
+    const result = signupFormSchema.safeParse(toSignupInput({ image }));
+
+    expect(result.success && Object.hasOwn(result.data, "image")).toBe(false);
+  });
+
+  it("accepts a form without an image", () => {
+    expect(signupFormSchema.safeParse(toSignupInput()).success).toBe(true);
+  });
+
+  it("has no image in the form data type", () => {
+    expectTypeOf<SignUpFormData>().not.toHaveProperty("image");
+    expectTypeOf<z.output<typeof signupFormSchema>>().not.toHaveProperty("image");
   });
 });
 

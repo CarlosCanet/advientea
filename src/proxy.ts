@@ -8,6 +8,7 @@ const PUBLIC_EXACT_PATHS: Array<string> = ["/"];
 // Each prefix covers the path itself and everything below it, never a longer name: /timer, not /timers.
 const PUBLIC_PATH_PREFIXES: Array<string> = [
   "/api/health",
+  "/check-email",
   "/invitado",
   "/reset-password",
   "/sign-in",
