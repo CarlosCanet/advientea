@@ -1,4 +1,4 @@
-import { EditionStatus } from "@/generated/prisma/enums";
+import { EditionStatus, IngredientCategory } from "@/generated/prisma/enums";
 
 export function getYouTubeId(url: string): null | string {
   if (!url) return null;
@@ -38,6 +38,17 @@ export const EDITION_STATUS_LABELS: Record<EditionStatus, string> = {
   [EditionStatus.ACTIVE]: "Activa",
   [EditionStatus.ARCHIVED]: "Archivada",
   [EditionStatus.PREPARING]: "En preparación",
+};
+
+export const INGREDIENT_CATEGORY_LABELS: Record<IngredientCategory, string> = {
+  [IngredientCategory.BASE]: "Bases",
+  [IngredientCategory.FLOWER]: "Flores",
+  [IngredientCategory.FRUIT]: "Frutas y cítricos",
+  [IngredientCategory.HERB]: "Hierbas, hojas y raíces",
+  [IngredientCategory.NUT_SEED_GRAIN]: "Frutos secos, semillas y cereales",
+  [IngredientCategory.SPICE]: "Especias",
+  [IngredientCategory.SWEET]: "Dulces y otros",
+  [IngredientCategory.VEGETABLE]: "Verduras y algas",
 };
 
 export type ParticipantNameSource = { guestName: null | string; user: null | { username: string } };

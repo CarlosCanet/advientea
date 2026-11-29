@@ -78,9 +78,21 @@ model Tea {
   ingredients   TeaIngredient[] @relation("TeaIngredients")
 }
 
+enum IngredientCategory {
+  BASE
+  SPICE
+  HERB
+  FLOWER
+  FRUIT
+  VEGETABLE
+  NUT_SEED_GRAIN
+  SWEET
+}
+
 model TeaIngredient {
-  id   String @id @default(cuid())
-  name String @unique
+  id       String             @id @default(cuid())
+  name     String             @unique
+  category IngredientCategory
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Day, Participation, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
+import { IngredientCategory } from "@/generated/prisma/enums";
 import { createTeaGuess, getAllGuesses, getLastGuess } from "@/lib/dal";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -150,7 +151,9 @@ describe("Dal tea guess", () => {
     });
 
     it("refuses with a conflict when an ingredient no longer exists, and stores nothing", async () => {
-      const gone = await prisma.teaIngredient.create({ data: { name: "Ingrediente efímero" } });
+      const gone = await prisma.teaIngredient.create({
+        data: { category: IngredientCategory.SWEET, name: "Ingrediente efímero" },
+      });
       await prisma.teaIngredient.delete({ where: { id: gone.id } });
 
       const call = createTeaGuess(
