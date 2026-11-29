@@ -83,6 +83,7 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "getParticipationById",
     "getParticipationByUserId",
     "getTeaById",
+    "hasParticipation",
     "isParticipationDayPlayed",
     "placeParticipant",
     "regenerateGuestToken",

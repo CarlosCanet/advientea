@@ -12,6 +12,7 @@ import TeaInfusionInfo from "@/components/ui/TeaInfusionInfo";
 import WaitForDayToCome from "@/components/ui/WaitForDayToCome";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
+import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 interface TeaDayPageProps {
   params: Promise<{ dayId: string }>;
@@ -27,10 +28,12 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   const simulated = Boolean((await searchParams).simulated);
   const tea = day.participation?.tea ?? null;
   const session = await getSession();
+  const viewer = toViewer(session);
+  const isInsider = await isEditionInsider(viewer, day.year);
   const advienteaDayState = getAdvienteaDayState(
     day.dayNumber,
     await getEditionInfo(day.year),
-    session?.user.role,
+    toViewerRole(viewer, isInsider),
     simulated,
   );
   if (!advienteaDayState.isReleased) {
@@ -49,7 +52,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
           ) : (
             <div className="skeleton skeleton-text font-[Griffy] text-2xl">Té desconocido</div>
           )}
-          {session && advienteaDayState.isPersonNameReleased && <AuthorName name={userName} />}
+          {isInsider && advienteaDayState.isPersonNameReleased && <AuthorName name={userName} />}
         </div>
       </div>
 

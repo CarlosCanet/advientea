@@ -5,6 +5,7 @@ import { RxHamburgerMenu } from "react-icons/rx";
 import { signout } from "@/app/actions/authActions";
 import { Role } from "@/generated/prisma/enums";
 import { getActiveEdition, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { DEFAULT_IMAGE_PROFILE } from "@/lib/types";
 
 import ProfileImage from "./ui/ProfileImage";
@@ -12,6 +13,9 @@ import ProfileImage from "./ui/ProfileImage";
 async function Navbar() {
   const session = await getSession();
   const edition = await getActiveEdition();
+  const viewer = toViewer(session);
+  const isManager = viewer?.role === Role.ADMIN || viewer?.role === Role.EXECUTEAVE;
+  const canSeeRanking = edition ? await isEditionInsider(viewer, edition.year) : isManager;
 
   return (
     <nav className="navbar bg-neutral shadow-sm fixed z-50 h-16">
@@ -61,7 +65,7 @@ async function Navbar() {
                 <Link href="/sign-up">Registro</Link>
               </li>
             )}
-            {session && (
+            {canSeeRanking && (
               <li>
                 <Link href="/ranking">Ranking</Link>
               </li>

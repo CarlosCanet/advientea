@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import { FaAward } from "react-icons/fa6";
 
 import RankingList from "@/components/RankingList";
+import RankingForParticipantsOnly from "@/components/ui/RankingForParticipantsOnly";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
 import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
 interface RankingPageProps {
@@ -17,13 +19,14 @@ export default async function RankingPage({ params }: RankingPageProps) {
   if (!day || !session) {
     notFound();
   }
+  const isInsider = await isEditionInsider(toViewer(session), day.year);
   const advienteaDayState = getAdvienteaDayState(
     day.dayNumber,
     await getEditionInfo(day.year),
     session.user.role,
     false,
   );
-  const ranking = await getDailyRanking(dayId);
+  const ranking = isInsider ? await getDailyRanking(dayId) : [];
   if (!ranking) {
     notFound();
   }
@@ -39,7 +42,9 @@ export default async function RankingPage({ params }: RankingPageProps) {
           <h2 className="card-title text-lg">Ranking diario</h2>
         </div>
       </div>
-      {advienteaDayState.isTeaReleased ? (
+      {!isInsider ? (
+        <RankingForParticipantsOnly />
+      ) : advienteaDayState.isTeaReleased ? (
         <RankingList currentUserId={session.user.id} ranking={ranking} />
       ) : (
         <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center text-xl font-[Griffy]">

@@ -35,7 +35,11 @@ export default function TeaGuessForm({
           <label className="floating-label flex items-center gap-2 mb-2 w-full">
             <span className="floating-label bg-base-200">Persona proponenTé</span>
             {/* <FaUser /> */}
-            <select className="select select-bordered bg-base-200 w-full" defaultValue="" name="personName">
+            <select
+              className="select select-bordered bg-base-200 w-full"
+              defaultValue={state.inputs?.personName ?? ""}
+              name="personName"
+            >
               <option disabled={true} value="">
                 Elige un nombre
               </option>
@@ -77,7 +81,11 @@ export default function TeaGuessForm({
           <label className="floating-label flex items-center gap-2 mb-2 w-full">
             <span className="floating-label bg-base-200">Tipo de Té</span>
             {/* <FaUser /> */}
-            <select className="select select-bordered bg-base-200 w-full" defaultValue="" name="teaType">
+            <select
+              className="select select-bordered bg-base-200 w-full"
+              defaultValue={state.inputs?.teaType ?? ""}
+              name="teaType"
+            >
               <option disabled={true} value="">
                 Elige un tipo
               </option>

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { cache } from "react";
 
 import { EditionStatus, Participation, Prisma } from "@/generated/prisma/client";
 import { getNow } from "@/lib/advientea-time";
@@ -52,6 +53,14 @@ export async function getParticipationByUserId(
     throw error;
   }
 }
+
+export const hasParticipation = cache(async function hasParticipation(userId: string, year: number): Promise<boolean> {
+  const participation = await prisma.participation.findUnique({
+    select: { id: true },
+    where: { userId_year: { userId, year } },
+  });
+  return participation !== null;
+});
 
 export async function getAllParticipations(year: number): Promise<Array<ParticipationWithDayAndTeaAndUser>> {
   try {

@@ -9,6 +9,7 @@ import { getDayForGuessing, getEditionInfo } from "../dal";
 import { calculateDailyScore } from "../tea-guess-scoring";
 import { TeaGuessFormData } from "../types";
 import { toParticipantName } from "../utils";
+import { isEditionInsider, Viewer } from "./edition-access-service";
 
 const TeaGuessFormSchema = z
   .object({
@@ -51,19 +52,25 @@ export function validateTeaGuess(formData: FormData) {
   return result.success ? result : { ...result, error: z.treeifyError(result.error), inputs: rawData };
 }
 
-export async function canUserGuessTea(dayId: string, currentUserId: string): Promise<boolean> {
+export async function canUserGuessTea(dayId: string, viewer: Viewer): Promise<boolean> {
   const dayRecord = await getDayForGuessing(dayId);
   if (!dayRecord?.participation?.tea) return false;
-  if (dayRecord.participation.user?.id === currentUserId) return false;
+  if (dayRecord.participation.user?.id === viewer.userId) return false;
+  if (!(await isEditionInsider(viewer, dayRecord.year))) {
+    return false;
+  }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
   if (!dayState.isReleased) return false;
   return !dayState.isTeaReleased;
 }
 
-export async function canUserGuessPerson(dayId: string, currentUserId: string): Promise<boolean> {
+export async function canUserGuessPerson(dayId: string, viewer: Viewer): Promise<boolean> {
   const dayRecord = await getDayForGuessing(dayId);
   if (!dayRecord?.participation?.tea) return false;
-  if (dayRecord.participation.user?.id === currentUserId) return false;
+  if (dayRecord.participation.user?.id === viewer.userId) return false;
+  if (!(await isEditionInsider(viewer, dayRecord.year))) {
+    return false;
+  }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
   if (!dayState.isReleased) return false;
   return !dayState.isPersonNameReleased;

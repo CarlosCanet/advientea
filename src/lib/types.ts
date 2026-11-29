@@ -148,6 +148,9 @@ export interface TeaGuessFormData {
   teaType?: TeaType;
 }
 
+/** The guess form's values as typed: the tea type is still a plain string, not yet a `TeaType`. */
+export type TeaGuessInputs = Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
+
 export interface TeaGuessActionResponse {
   errors?: {
     errors: Array<string>;
@@ -157,7 +160,7 @@ export interface TeaGuessActionResponse {
       };
     };
   };
-  inputs?: Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
+  inputs?: TeaGuessInputs;
   message: string;
   success: boolean;
 }
@@ -175,7 +178,8 @@ export type SelectOption = {
 export interface RankingEntry {
   avatar: string;
   points: number;
-  rank: number;
+  /** `null` for an entry whose points are still hidden: it goes after the scored ones, unranked. */
+  rank: null | number;
   userId: string;
   username: string;
 }
