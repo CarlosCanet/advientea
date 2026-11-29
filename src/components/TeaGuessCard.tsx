@@ -1,5 +1,16 @@
 import { cn } from "cn";
-import { ChevronDown, LogIn, Trophy, UserPlus } from "lucide-react";
+import {
+  AlarmClock,
+  ChevronDown,
+  Flower2,
+  Leaf,
+  LogIn,
+  type LucideIcon,
+  Repeat,
+  Sprout,
+  Trophy,
+  UserRound,
+} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -50,6 +61,56 @@ function GuessCardNote({ children }: Readonly<{ children: React.ReactNode }>) {
 }
 
 // Written from `src/lib/tea-guess-scoring.ts` as it scores today; change both together.
+
+/** The scoring help: one honey bullet per way to score, with «té» always in italics as everywhere in the brand. */
+const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?: string; title: React.ReactNode }> = [
+  {
+    detail: "cuenta cada palabra acertada y perdona alguna errata",
+    icon: Leaf,
+    points: "0-250 puntos",
+    title: (
+      <>
+        Nombre del <span className="italic">té</span>
+      </>
+    ),
+  },
+  {
+    icon: Sprout,
+    points: "0-100 puntos",
+    title: (
+      <>
+        Tipo de <span className="italic">té</span>
+      </>
+    ),
+  },
+  {
+    detail: "suman los aciertos y restan los que sobran",
+    icon: Flower2,
+    points: "0-250 puntos",
+    title: "Ingredientes",
+  },
+  {
+    detail: "se suman el último día",
+    icon: UserRound,
+    points: "0-200 puntos",
+    title: (
+      <>
+        Proponen<span className="italic">Té</span>
+      </>
+    ),
+  },
+  {
+    detail: "cuanto antes aciertes, más",
+    icon: AlarmClock,
+    points: "0-200 puntos",
+    title: "Bonus de hora",
+  },
+  {
+    icon: Repeat,
+    title: "Puedes adivinar tantas veces como quieras: solo cuenta tu último intento.",
+  },
+];
+
 function GuessScoringHelp() {
   return (
     <Collapsible className="-mt-1">
@@ -60,15 +121,25 @@ function GuessScoringHelp() {
           className="size-4 shrink-0 transition-transform group-data-panel-open/trigger:rotate-180 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
-        <p>Nombre del té, hasta 250 puntos: cuenta cada palabra acertada, y se perdona alguna errata.</p>
-        <p>Tipo, 100. Ingredientes, hasta 250: cuentan los aciertos y restan los que sobran.</p>
-        <p>Autor, 200; se suman el último día, cuando se revelan los nombres.</p>
-        <p>
-          Si aciertas pronto, sumas más: hasta 200 extra antes de las 13:00, 140 hasta las 18:00 y 80 hasta las{" "}
-          {toHourLabel(HOURS.TEA)}, en proporción a lo que aciertes del té.
-        </p>
-        <p>Cuenta tu último intento. Lo que no cambies conserva la hora a la que lo respondiste.</p>
+      <CollapsibleContent className="rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
+        <p className="mb-3 text-center font-display text-xl">0-1000 puntos</p>
+        <ul className="flex flex-col gap-2.5">
+          {SCORING_LINES.map(({ detail, icon: Icon, points, title }, i) => (
+            <li className="flex items-start gap-2.5" key={i}>
+              <span
+                aria-hidden="true"
+                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-honey text-honey-foreground"
+              >
+                <Icon className="size-3.5" />
+              </span>
+              <span>
+                <span className="font-semibold">{title}</span>
+                {points && <span className="tabular-nums">: {points}</span>}
+                {detail && <span className="text-muted-foreground"> ({detail})</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -88,16 +159,13 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
     return (
       <GuessCardFrame>
         <p className="text-center text-lg font-medium">
-          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Entra para jugar"}
+          {isGuessingOver ? "Ya no se puede adivinar en este día." : "Juegan quienes participan en esta edición."}
         </p>
+        {/* No sign-up here: a new account plays only once a manager enrols it in the edition. */}
         <div className="flex flex-wrap justify-center gap-3">
           <Link className={buttonVariants()} href="/sign-in">
             <LogIn data-icon="inline-start" />
             Entrar
-          </Link>
-          <Link className={buttonVariants({ variant: "outline" })} href="/sign-up">
-            <UserPlus data-icon="inline-start" />
-            Crear cuenta
           </Link>
         </div>
       </GuessCardFrame>
