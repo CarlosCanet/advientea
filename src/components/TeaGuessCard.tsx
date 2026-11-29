@@ -193,7 +193,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
 
   const participantOptions: Array<SelectOption> = participations
     .filter((participation) => participation.userId !== viewer.userId)
-    .map((participation) => ({ id: participation.id, name: toParticipantName(participation) ?? "" }))
+    .map((participation) => ({ id: participation.id, name: toParticipantName(participation) ?? "Cuenta borrada" }))
     .toSorted((participant1, participant2) => participant1.name.localeCompare(participant2.name));
   const canGuessTea = await canUserGuessTea(dayId, viewer);
   const canGuessPerson = await canUserGuessPerson(dayId, viewer);
