@@ -67,10 +67,10 @@ export default function TeaGuessForm({
   const teaName = edits.teaName ?? previousGuess?.teaName ?? "";
   const teaType = edits.teaType !== undefined ? edits.teaType : (previousGuess?.teaType ?? null);
 
+  // With no previous attempt an empty form counts as unchanged too: the server refuses it either way.
   const isUnchanged =
-    previousGuess !== null &&
-    (!canUserGuessPerson || isKept(personName, previousGuess.personName)) &&
-    (!canUserGuessTea || (isKept(teaName, previousGuess.teaName) && isKept(teaType, previousGuess.teaType)));
+    (!canUserGuessPerson || isKept(personName, previousGuess?.personName)) &&
+    (!canUserGuessTea || (isKept(teaName, previousGuess?.teaName) && isKept(teaType, previousGuess?.teaType)));
 
   // What can no longer change still shows, read-only and without a name, so it is never sent.
   const previousTeaTypeName = teaTypeOptions.find((type) => type.id === previousGuess?.teaType)?.name;
