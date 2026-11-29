@@ -37,7 +37,7 @@ export default function StoryTeaComponent({
                 <TimelineIcon />
               </div>
               <div className="timeline-start mb-10 md:text-end">
-                <time className="font-mono italic">08:00 h</time>
+                <time className="font-mono italic">07:00 h</time>
                 {<div className="font-[Griffy] text-justify whitespace-pre-wrap mt-1">{story.storyPart1}</div>}
               </div>
               <hr />
@@ -58,7 +58,7 @@ export default function StoryTeaComponent({
           )}
           {story.storyPart3 && isPart3Released && (
             <li>
-              {story.storyPart3 && <hr />}
+              {(story.storyPart1 || story.storyPart2) && <hr />}
               <div className="timeline-middle">
                 <TimelineIcon />
               </div>
