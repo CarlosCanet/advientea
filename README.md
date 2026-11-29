@@ -16,7 +16,7 @@ On each day, the cycle unfolds as follows (Madrid time):
 - **Afternoon (13:00 and 18:00)**: The second and third parts of the story are revealed.
 - **Evening (20:00)**: The tea's name and where to buy it are finally unveiled.
 
-Participants can also play **Adivina*Té*** (Guess the Tea). Registered users earn points by guessing any or all of the following: tea name, ingredients, type, and/or the contributor. You can guess just one field or all of them. Points for each correct guess are calculated immediately and stored, and revealed at the same time as tea name but if you only guess the contributor the points remain hidden until the final revelation day.
+Participants can also play **Adivina*Té*** (Guess the Tea). Registered users earn points by guessing any or all of the following: tea name, type and/or the contributor. You can guess just one field or all of them. Points for each correct guess are calculated immediately and stored, and revealed at the same time as tea name but if you only guess the contributor the points remain hidden until the final revelation day.
 
 ### ✨ Features
 
