@@ -92,7 +92,7 @@ function GuessScoringHelp() {
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
-        <p className="mb-3 text-center font-display text-xl">0-800 puntos (diarios)</p>
+        <p className="mb-3 text-center font-display text-xl">0-800 puntos</p>
         <ul className="flex flex-col gap-2.5">
           {SCORING_LINES.map(({ detail, icon: Icon, points, title }, i) => (
             <li className="flex items-start gap-2.5" key={i}>
