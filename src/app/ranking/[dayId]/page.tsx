@@ -1,12 +1,19 @@
+import { cn } from "cn";
+import { ArrowLeft, Award } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FaAward } from "react-icons/fa6";
 
+import PageContainer from "@/components/PageContainer";
+import PageHeader from "@/components/PageHeader";
+import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
-import ProvisionalRankingNotice from "@/components/ui/ProvisionalRankingNotice";
-import RankingForParticipantsOnly from "@/components/ui/RankingForParticipantsOnly";
+import RankingForParticipantsOnly from "@/components/states/RankingForParticipantsOnly";
+import RevealLock from "@/components/tea/RevealLock";
+import { buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { EditionStatus } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
@@ -32,20 +39,15 @@ export default async function RankingPage({ params }: RankingPageProps) {
     notFound();
   }
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
+    <PageContainer className="flex flex-col gap-4" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
-        <div className="card-body items-center">
-          <h2 className="card-title text-4xl">
-            <FaAward />
-            Día {day.dayNumber}
-            <FaAward />
-          </h2>
-          <h2 className="card-title text-lg">Ranking diario</h2>
-        </div>
-      </div>
+      <PageHeader icon={<Award />} subtitle="Ranking diario" title={`Día ${day.dayNumber}`} />
+      <Link className={cn(buttonVariants({ variant: "outline" }), "self-start bg-card")} href={`/teaDay/${day.id}`}>
+        <ArrowLeft data-icon="inline-start" />
+        Volver al día {day.dayNumber}
+      </Link>
       {!isInsider ? (
         <RankingForParticipantsOnly />
       ) : advienteaDayState.isTeaReleased ? (
@@ -54,11 +56,17 @@ export default async function RankingPage({ params }: RankingPageProps) {
           <RankingList currentUserId={session.user.id} ranking={ranking} />
         </>
       ) : (
-        <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center text-xl font-[Griffy]">
-          <div className="skeleton skeleton-text text-base-200">El ranking aún no está disponible.</div>
-          <div className="skeleton skeleton-text text-base-200">Ten paciencia y vuelve pronto.</div>
-        </div>
+        <Card className="px-5 text-base">
+          {/* An opened day whose tea is still hidden can only be today; any other is still to come. */}
+          <RevealLock
+            label={
+              advienteaDayState.isReleased
+                ? `El ranking de hoy se desvela a las ${toHourLabel(HOURS.TEA)}`
+                : `El ranking de este día se desvela a las ${toHourLabel(HOURS.TEA)} de ese día`
+            }
+          />
+        </Card>
       )}
-    </div>
+    </PageContainer>
   );
 }

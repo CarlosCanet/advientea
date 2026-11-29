@@ -1,177 +1,206 @@
 "use client";
+import { cn } from "cn";
 import Form from "next/form";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useId, useState } from "react";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { showActionToast } from "@/lib/action-toast";
 import { initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
 
 interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
-  previousGuess: null | PreviousGuessValues;
+  previousGuess?: null | PreviousGuessValues;
   teaTypeOptions: Array<SelectOption>;
   users: Array<SelectOption>;
 }
 
-type GuessFieldValues = { personName: string; teaName: string; teaType: string };
+/** What the user changed since the form was filled from the previous attempt; a missing key still shows that attempt. */
+type GuessEdits = { personName?: null | string; teaName?: string; teaType?: null | string };
 
 // An empty field keeps the previous value, so it changes nothing, as on the server.
-function isKept(value: string, previousValue: string | undefined): boolean {
-  const trimmed = value.trim();
+function isKept(value: null | string, previousValue: string | undefined): boolean {
+  const trimmed = (value ?? "").trim();
   return trimmed === "" || trimmed === (previousValue ?? "");
 }
 
-function toGuessFieldValues(form: HTMLFormElement): GuessFieldValues {
-  const formData = new FormData(form);
-  const toValue = (name: string) => {
-    const value = formData.get(name);
-    return typeof value === "string" ? value : "";
-  };
-  return { personName: toValue("personName"), teaName: toValue("teaName"), teaType: toValue("teaType") };
-}
+const READ_ONLY_INPUT = "bg-muted text-foreground";
 
 export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
-  previousGuess,
+  previousGuess = null,
   teaTypeOptions,
   users,
 }: TeaGuessFormProps) {
   const [state, action, isPending] = useActionState(submitTeaGuess.bind(null, dayId), initialTeaGuessActionResponse);
-  // React resets the form after every action, and a reset selects the option marked defaultSelected, which a select
-  // gets from defaultValue only when it mounts: a new key per answer remounts the selects with the typed value first.
-  const [answerCount, setAnswerCount] = useState(0);
-  const [answeredState, setAnsweredState] = useState(state);
-  const [typedValues, setTypedValues] = useState<GuessFieldValues | null>(null);
-
-  if (state !== answeredState) {
-    setAnsweredState(state);
-    setAnswerCount(answerCount + 1);
-    setTypedValues(null);
+  const fieldId = useId();
+  // Controlled, because React resets the form after the action and a failed guess must keep what was typed. After a
+  // saved one the edits go, and the fields follow the previous attempt again, which the page now sends as the new one.
+  const [edits, setEdits] = useState<GuessEdits>({});
+  const [lastState, setLastState] = useState(state);
+  if (state !== lastState) {
+    setLastState(state);
+    if (state.success) {
+      setEdits({});
+    }
   }
+  useEffect(() => {
+    if (state.message) {
+      showActionToast(state);
+    }
+  }, [state]);
 
-  const defaultValues: GuessFieldValues = {
-    personName: state.inputs?.personName ?? previousGuess?.personName ?? "",
-    teaName: state.inputs?.teaName ?? previousGuess?.teaName ?? "",
-    teaType: state.inputs?.teaType ?? previousGuess?.teaType ?? "",
-  };
-  const currentValues = typedValues ?? defaultValues;
+  // An author who left or was renamed is no longer an option: the select starts empty rather than on someone else.
+  const previousPersonName =
+    previousGuess?.personName && users.some((user) => user.name === previousGuess.personName)
+      ? previousGuess.personName
+      : null;
+  const personName = edits.personName !== undefined ? edits.personName : previousPersonName;
+  const teaName = edits.teaName ?? previousGuess?.teaName ?? "";
+  const teaType = edits.teaType !== undefined ? edits.teaType : (previousGuess?.teaType ?? null);
+
+  // With no previous attempt an empty form counts as unchanged too: the server refuses it either way.
   const isUnchanged =
-    previousGuess !== null &&
-    (!canUserGuessPerson || isKept(currentValues.personName, previousGuess.personName)) &&
-    (!canUserGuessTea ||
-      (isKept(currentValues.teaName, previousGuess.teaName) && isKept(currentValues.teaType, previousGuess.teaType)));
+    (!canUserGuessPerson || isKept(personName, previousGuess?.personName)) &&
+    (!canUserGuessTea || (isKept(teaName, previousGuess?.teaName) && isKept(teaType, previousGuess?.teaType)));
+
+  // What can no longer change still shows, read-only and without a name, so it is never sent.
   const previousTeaTypeName = teaTypeOptions.find((type) => type.id === previousGuess?.teaType)?.name;
+  const readOnlyTeaType = !canUserGuessTea ? previousTeaTypeName : undefined;
+  const readOnlyTeaName = !canUserGuessTea ? previousGuess?.teaName : undefined;
+  const readOnlyPersonName = !canUserGuessPerson ? previousGuess?.personName : undefined;
+  const hasTeaTypeColumn = canUserGuessTea || Boolean(readOnlyTeaType);
+  const hasPersonColumn = canUserGuessPerson || Boolean(readOnlyPersonName);
+
+  const personNameErrors = state?.errors?.properties?.personName?.errors;
+  const teaNameErrors = state?.errors?.properties?.teaName?.errors;
+  const teaTypeErrors = state?.errors?.properties?.teaType?.errors;
+  const formErrors = state?.errors?.errors;
 
   return (
-    <Form
-      action={action}
-      className="w-full flex flex-col gap-2"
-      onChange={(event) => setTypedValues(toGuessFieldValues(event.currentTarget))}
-    >
-      {/* personName */}
-      {canUserGuessPerson && (
-        <>
-          <label className="floating-label flex items-center gap-2 mb-2 w-full">
-            <span className="floating-label bg-base-200">Persona proponenTé</span>
-            {/* <FaUser /> */}
-            <select
-              className="select select-bordered bg-base-200 w-full"
-              defaultValue={defaultValues.personName}
-              key={answerCount}
-              name="personName"
+    <Form action={action} className="@container flex w-full flex-col gap-4">
+      {/* Side by side once the card is wide enough; alone, a field keeps the whole width. */}
+      <div className={cn("grid gap-4", hasTeaTypeColumn && hasPersonColumn && "@md:grid-cols-2")}>
+        {/* teaType */}
+        {canUserGuessTea && (
+          <Field data-invalid={teaTypeErrors ? true : undefined}>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
+            <Select
+              items={teaTypeOptions.map((type) => ({ label: type.name, value: type.id }))}
+              name="teaType"
+              onValueChange={(value) => setEdits((current) => ({ ...current, teaType: value }))}
+              value={teaType}
             >
-              <option disabled={true} value="">
-                Elige un nombre
-              </option>
-              {users.map((user, index) => (
-                <option key={index} value={user.name}>
-                  {user.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state?.errors?.properties?.personName && (
-            <p className="text-xs text-error font-bold -mt-2 mb-2">
-              {state.errors.properties.personName.errors.join(" ")}
-            </p>
-          )}
-        </>
-      )}
-      {!canUserGuessPerson && previousGuess?.personName && (
-        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
-          <span className="floating-label bg-base-200">Persona proponenTé</span>
-          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousGuess.personName} />
-        </label>
-      )}
+              <SelectTrigger
+                aria-describedby={teaTypeErrors ? `${fieldId}-teaType-error` : undefined}
+                aria-invalid={teaTypeErrors ? true : undefined}
+                className="w-full bg-popover"
+                id={`${fieldId}-teaType`}
+              >
+                <SelectValue placeholder="Elige un tipo" />
+              </SelectTrigger>
+              <SelectContent>
+                {teaTypeOptions.map((type) => (
+                  <SelectItem key={type.id} value={type.id}>
+                    {type.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id={`${fieldId}-teaType-error`}>{teaTypeErrors?.join(" ")}</FieldError>
+          </Field>
+        )}
+        {readOnlyTeaType && (
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
+            <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaType`} readOnly type="text" value={readOnlyTeaType} />
+          </Field>
+        )}
+        {/* personName */}
+        {canUserGuessPerson && (
+          <Field data-invalid={personNameErrors ? true : undefined}>
+            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+            <Select
+              items={users.map((user) => ({ label: user.name, value: user.name }))}
+              name="personName"
+              onValueChange={(value) => setEdits((current) => ({ ...current, personName: value }))}
+              value={personName}
+            >
+              <SelectTrigger
+                aria-describedby={personNameErrors ? `${fieldId}-personName-error` : undefined}
+                aria-invalid={personNameErrors ? true : undefined}
+                className="w-full bg-popover"
+                id={`${fieldId}-personName`}
+              >
+                <SelectValue placeholder="Elige un nombre" />
+              </SelectTrigger>
+              <SelectContent>
+                {users.map((user, index) => (
+                  <SelectItem key={index} value={user.name}>
+                    {user.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id={`${fieldId}-personName-error`}>{personNameErrors?.join(" ")}</FieldError>
+          </Field>
+        )}
+        {readOnlyPersonName && (
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+            <Input
+              className={READ_ONLY_INPUT}
+              id={`${fieldId}-personName`}
+              readOnly
+              type="text"
+              value={readOnlyPersonName}
+            />
+          </Field>
+        )}
+      </div>
       {/* teaName */}
       {canUserGuessTea && (
-        <>
-          <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
-            <span className="floating-label bg-base-200">Nombre del té</span>
-            {/* <FaUser /> */}
-            <input
-              autoComplete="additional-name"
-              className="w-full"
-              defaultValue={defaultValues.teaName}
-              name="teaName"
-              placeholder="Nombre del té"
-              type="text"
-            />
-          </label>
-          {state?.errors?.properties?.teaName && (
-            <p className="text-xs text-error font-bold -mt-2 mb-2">
-              {state.errors.properties.teaName.errors.join(" ")}
-            </p>
-          )}
-          {/* teaType */}
-          <label className="floating-label flex items-center gap-2 mb-2 w-full">
-            <span className="floating-label bg-base-200">Tipo de Té</span>
-            {/* <FaUser /> */}
-            <select
-              className="select select-bordered bg-base-200 w-full"
-              defaultValue={defaultValues.teaType}
-              key={answerCount}
-              name="teaType"
-            >
-              <option disabled={true} value="">
-                Elige un tipo
-              </option>
-              {teaTypeOptions.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state?.errors?.properties?.teaType && (
-            <p className="text-xs text-error font-bold -mt-2 mb-2">
-              {state.errors.properties.teaType.errors.join(" ")}
-            </p>
-          )}
-        </>
+        <Field data-invalid={teaNameErrors ? true : undefined}>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <Input
+            aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
+            aria-invalid={teaNameErrors ? true : undefined}
+            autoComplete="off"
+            className="bg-popover"
+            id={`${fieldId}-teaName`}
+            name="teaName"
+            onChange={(event) => setEdits((current) => ({ ...current, teaName: event.target.value }))}
+            placeholder="Nombre del té"
+            type="text"
+            value={teaName}
+          />
+          <FieldError id={`${fieldId}-teaName-error`}>{teaNameErrors?.join(" ")}</FieldError>
+        </Field>
       )}
-      {!canUserGuessTea && previousGuess?.teaName && (
-        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
-          <span className="floating-label bg-base-200">Nombre del té</span>
-          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousGuess.teaName} />
-        </label>
+      {readOnlyTeaName && (
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaName`} readOnly type="text" value={readOnlyTeaName} />
+        </Field>
       )}
-      {!canUserGuessTea && previousTeaTypeName && (
-        <label className="input input-bordered bg-base-200 floating-label flex items-center gap-2 mb-2 w-full">
-          <span className="floating-label bg-base-200">Tipo de Té</span>
-          <input className="w-full" disabled={true} readOnly={true} type="text" value={previousTeaTypeName} />
-        </label>
+      {formErrors && formErrors.length > 0 && (
+        <p className="text-center text-sm text-destructive" role="alert">
+          {formErrors.join(" ")}
+        </p>
       )}
-      {!state.success && state.message && (
-        <p className="text-xs text-error font-bold text-center mb-2">{state.message}</p>
-      )}
-      <div className="card-actions justify-center mt-4 gap-2">
-        <button className="btn btn-primary" disabled={isPending || isUnchanged} type="submit">
-          {isPending ? <span className="loading loading-spinner"></span> : "AdivinaTé"}
-        </button>
+      <div className="mt-1">
+        <Button className="w-full" disabled={isPending || isUnchanged} size="lg" type="submit">
+          {isPending && <Spinner data-icon="inline-start" />}
+          AdivinaTé
+        </Button>
       </div>
     </Form>
   );

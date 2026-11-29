@@ -1,5 +1,5 @@
 ---
-description: "Adviente - Next.js 16 + Tailwind CSS v4 + daisyUI 5 development standards"
+description: "Adviente - Next.js 16 + Tailwind CSS v4 + shadcn/ui development standards"
 applyTo: "**/*.tsx, **/*.ts, **/*.jsx, **/*.js, **/*.css"
 ---
 
@@ -9,7 +9,7 @@ applyTo: "**/*.tsx, **/*.ts, **/*.jsx, **/*.js, **/*.css"
 
 ## Project Architecture
 
-This is a Next.js 16 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and daisyUI 5 components.
+This is a Next.js 16 project using the App Router pattern with TypeScript, featuring a modern CSS stack with Tailwind CSS v4 and shadcn/ui (Base UI) components.
 
 **Project Type:** Advent Tea Calendar with gamification, user authentication, and daily challenges. Each edition has one day per participant from 1 December, so the calendar length varies: never assume 25 days.
 
@@ -17,9 +17,9 @@ This is a Next.js 16 project using the App Router pattern with TypeScript, featu
 
 - Next.js 16 with App Router (`src/app/` structure)
 - React 19 with TypeScript 5
-- Tailwind CSS v4 + daisyUI 5
+- Tailwind CSS v4 + shadcn/ui (Base UI)
 - Turbopack for development and builds
-- Geist fonts (Sans & Mono) from Next.js font optimization, Griffy from Google Fonts in `globals.css`
+- Figtree and Griffy from `next/font/google` (self-hosted)
 - Prisma 7 with `@prisma/adapter-pg` on PostgreSQL (Docker locally, Neon on Vercel)
 - BetterAuth for authentication
 - Resend for email delivery on Vercel, Mailpit locally
@@ -58,32 +58,28 @@ The full command list is in AGENTS.md.
 
 ## CSS & Styling Conventions
 
-### Tailwind CSS v4 Syntax
+The UI is built with **shadcn/ui** (Base UI primitives, `base-maia` style, lucide icons). **Use shadcn components and Tailwind utilities only.**
 
-The project uses **Tailwind CSS v4** with new syntax in `globals.css`:
+### Components
 
-```css
-@import "tailwindcss";          /* New v4 import syntax */
-@plugin "daisyui" { ... }       /* New v4 plugin syntax, with the theme list */
-@plugin "daisyui/theme" { ... } /* Custom daisyUI themes */
-@theme inline { ... }           /* New v4 theme definition */
-```
+- shadcn components live in `src/components/ui/` (lowercase files, added with `pnpm dlx shadcn@latest add <name>`; you own the code after that). App components do not go there: they live in domain folders under `src/components/` (step P1.1 moves the existing ones).
+- Links styled as buttons stay real links: `<Link className={buttonVariants({ variant, size })} href="…">`; to add or override classes, wrap it in `cn(buttonVariants({ variant, size }), "…")` (cva concatenates, `cn` resolves the conflicts). Never `<Button render={<Link />} nativeButton={false}>`: Base UI then puts `role="button"` on the `<a>`. Menu items that navigate are `<DropdownMenuLinkItem closeOnClick render={<Link href="…" />}>` (Base UI `Menu.LinkItem`): an `<a>` with the menu item role, so the browser treats it as a link, and `closeOnClick` because a link item leaves the menu open by default. Base UI uses `render`, not Radix's `asChild`.
+- Base UI form controls (`Select`, `Checkbox`, `Switch`) submit through a hidden input when given `name`; keep the field names Server Actions read. `required` blocks the submit but marks nothing: set `aria-invalid` and show a `FieldError` yourself.
+- Every control has a visible label or an `aria-label`; icon buttons always have `aria-label`.
+- `Alert` keeps the registry's `role="alert"`, which screen readers announce as soon as it renders: an alert that is part of the page passes `role={undefined}`; only one that appears after something the user did keeps the role. Warnings use its `warning` variant (honey), not a raw yellow.
+- Cancel, back and close actions are `variant="outline"`, never filled and never red; `destructive` is only for the action that deletes or removes.
+- Touch targets: shadcn sizes carry `pointer-coarse:h-11` / `pointer-coarse:size-11` (44 px on touch). Keep them when adding or editing components.
+- `--input` is grass 12, the field border colour: use it as `border-input`, never as a tint (`bg-input/30` from the registry turns a field dark green; use `bg-transparent` or `bg-popover`).
+- Focus: `focus-visible:focus-ring`, a 2 px outline set 2 px apart in `--focus` (grass 12; `brand-foreground` inside `bg-brand` surfaces, set in `globals.css`). Never a translucent halo: it fails 3:1 on these greens.
 
-**Important:** Use daisyUI component classes following the v5 conventions as defined in `.github/instructions/daisyui.instructions.md`.
+### Colour and type
 
-### Color System
-
-- Two custom daisyUI themes in `globals.css`: `advientea-light` (default) and `advientea-dark` (used when the system prefers dark)
-- Use the daisyUI semantic colours (`primary`, `secondary`, `accent`, `neutral`, `base-100`...) rather than raw colours
-- The email templates copy these colours in `src/lib/email-templates/theme.ts`: change both together
-- `--background` / `--foreground` CSS variables also switch with `prefers-color-scheme`
-- Font variables: `--font-geist-sans`, `--font-geist-mono`
-
-### Component Patterns
-
-- Use daisyUI component classes (e.g., `btn`, `card`, `modal`) as primary styling approach
-- Combine with Tailwind utilities for customization: `btn px-10`
-- Use `!` suffix for CSS specificity override when needed: `btn bg-red-500!`
+- Tokens are CSS variables in `globals.css`, from Radix Colors `grass` and `amber`: `background` (`#9fd7a2`, under the leaf illustration), `card` (grass 5), `foreground` (grass 12), `brand` (`#6ba16f`, a fill for the navbar and headers) with `brand-foreground` (`#112416`, dark text on it at any size, 5.4:1), `primary` ("té verde" `#55724e`, buttons and green icons on light surfaces), `honey` (amber 6: "today", the running brew countdown, and the main action on a dark surface), `destructive`. Use the utilities (`bg-card`, `text-foreground`, `bg-brand`, `bg-honey`…), never raw colours.
+- `brand` and `primary` are fills, not text colours: on a card `brand` is 2.3:1 and `primary` 4.1:1. Text and links on cards use `text-foreground`; links are underlined. Green icons and strokes on light surfaces use `primary` (3:1 or more), never `brand`.
+- Form controls, tables, lists and badges go on light surfaces (`bg-card`, `bg-popover`). A `bg-brand` surface is dark on green: its text and icons are `text-brand-foreground` at any size (white would be 3.0:1), hover veils are light (`bg-white/25`), the focus outline is `brand-foreground`, and its main action is honey. On it, placeholders, muted text and `bg-primary` fills are unreadable or invisible. In the navbar the current section is a `bg-card` pill that slides between sections (a shared motion `layoutId`).
+- Light only: there is no dark mode.
+- The email templates copy these colours as hex in `src/lib/email-templates/theme.ts`: change both together.
+- Fonts: Figtree for everything (`font-sans`, the default); Griffy (`font-display`) only for the wordmark, page titles, day numbers, the "…Té" puns in headings and the home welcome text.
 
 ## File Structure Patterns
 
@@ -91,7 +87,7 @@ The project uses **Tailwind CSS v4** with new syntax in `globals.css`:
 src/app/
 ├── layout.tsx        # Root layout: fonts, Navbar, sonner <Toaster />
 ├── page.tsx          # Home page component
-├── globals.css       # Global styles with Tailwind v4 and the daisyUI themes
+├── globals.css       # Global styles with Tailwind v4 and the shadcn tokens
 ├── actions/          # Server Actions
 └── <feature>/        # Routes
 src/components/       # Shared components (ui/ for the small ones)
@@ -101,7 +97,7 @@ src/proxy.ts          # Deny-by-default session check
 
 **Layout Requirements:**
 
-- Always include Geist font variables in className: `${geistSans.variable} ${geistMono.variable}`
+- The root layout puts the font variables on `<html>`: `${figtree.variable} ${griffy.variable}`
 - Root layout handles global font loading and CSS imports
 
 ## Development Standards & Architecture
@@ -189,7 +185,7 @@ src/proxy.ts          # Deny-by-default session check
 - Store the Cloudinary `publicId` in the database; it is also used to delete the asset
 - One folder per environment (`assetRoot()`); `deleteAsset` refuses assets outside the environment's folder
 - Multiple images per StoryTea supported via the `StoryImage` model
-- Image size limits in `src/lib/tea-image-limits.ts`
+- Image size limits in `src/lib/image-budget.ts`
 
 ### Security Considerations
 
@@ -209,13 +205,12 @@ src/proxy.ts          # Deny-by-default session check
 - Grid/flex layouts should be responsive: `flex-col sm:flex-row`
 - Maintain semantic HTML structure for accessibility
 - Follow container queries best practices
-- Dark mode support via the `advientea-dark` daisyUI theme and `prefers-color-scheme`
 
 ## External Dependencies & Integration
 
 ### Key Dependencies
 
-- **daisyUI 5**: Component library with specific v5 syntax rules
+- **shadcn/ui**: Base UI components copied into `src/components/ui/`, styled with Tailwind utilities
 - **@tailwindcss/postcss**: Required for Tailwind v4 processing
 - **eslint-config-next**: Integrated linting with TypeScript support, plus `eslint-plugin-perfectionist` and Prettier
 
@@ -245,7 +240,7 @@ Minimal setup in `postcss.config.mjs` using only `@tailwindcss/postcss` plugin f
 3. **Implement server-side logic** - Build Server Components and data fetching
 4. **Build client components** - Add interactivity with "use client" components
 5. **Add proper error handling** - Implement error boundaries and loading states
-6. **Implement responsive styling** - Apply daisyUI components with Tailwind utilities
+6. **Implement responsive styling** - Apply shadcn components with Tailwind utilities
 7. **Add loading states** - Use `loading.tsx` files and Suspense boundaries
 8. **Optimize performance** - Check bundle size and implement code splitting
 

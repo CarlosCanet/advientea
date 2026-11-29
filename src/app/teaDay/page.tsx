@@ -1,15 +1,16 @@
-import Link from "next/link";
-import { BsCupHot, BsCupHotFill } from "react-icons/bs";
+import type { CalendarDoorContent } from "@/components/tea/CalendarDoor";
 
+import PageContainer from "@/components/PageContainer";
+import PageHeader from "@/components/PageHeader";
 import RevealRefresh from "@/components/RevealRefresh";
-import NoActiveEdition from "@/components/ui/NoActiveEdition";
-import TeaInfusionInfo from "@/components/ui/TeaInfusionInfo";
-import { EditionStatus, Role } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, getDaySchedule, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import NoActiveEdition from "@/components/states/NoActiveEdition";
+import CalendarDoor from "@/components/tea/CalendarDoor";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getAllDays, getEditionInfo, getSession } from "@/lib/dal";
+import { getTodayDayNumber, toDayOpeningLabel } from "@/lib/day-view";
 import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
-import { toParticipantName } from "@/lib/utils";
 
 export default async function DaysList() {
   const now = getNow();
@@ -20,62 +21,58 @@ export default async function DaysList() {
     return <NoActiveEdition />;
   }
 
-  let days = await getAllDays(edition.year);
+  const days = await getAllDays(edition.year);
   const editionInfo = await getEditionInfo(edition.year);
   const viewer = toViewer(session);
   const viewerRole = toViewerRole(viewer, await isEditionInsider(viewer, edition.year));
-  if (session?.user.role !== Role.ADMIN && session?.user.role !== Role.EXECUTEAVE) {
-    days = days.filter((day) => getDaySchedule(day.dayNumber, editionInfo, now).isReleased);
-  }
+  const todayDayNumber = getTodayDayNumber(editionInfo, now);
+  const revealTime = toHourLabel(HOURS.TEA);
+  const daysByNumber = new Map(days.map((day) => [day.dayNumber, day]));
+  // Every day of the calendar is a door, the ones not open yet too: they show only their number, and stay shut for
+  // everyone, managers included (they preview a day from its edition, with `?simulated=true`). Doors run to the
+  // edition's length, and past it only to a day someone still holds: unenrolling can leave a holder beyond the length
+  // (`holdersOutsideCalendar`), while a row nobody holds there is a leftover (see getEditionInfo).
+  const lastDayNumber = Math.max(
+    editionInfo.lastDayNumber,
+    ...days.filter((day) => day.participation !== null).map((day) => day.dayNumber),
+  );
 
   return (
-    <div className="place-self-center flex flex-col justify-center items-center mt-5 p-5 w-full max-w-xl">
+    <PageContainer className="flex flex-col items-center gap-3 lg:max-w-wide" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <ul className="list bg-base-200 rounded-box shadow-md">
-        <li className="p-4 pb-2 text-xl font-bold opacity-60 tracking-wide text-center rounded-none border-b border-b-secondary/70">
-          Calendario de Advienté{" "}
-        </li>
-        {days
-          .toSorted((day1, day2) => day2.dayNumber - day1.dayNumber)
-          .map((day) => {
-            const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewerRole, false, now);
-            const assigneeName = day.participation ? toParticipantName(day.participation) : null;
-            const tea = day.participation?.tea ?? null;
-            const teaTitle = tea?.name ?? "Falta el té";
-            const advienteaDayTitle =
-              advienteaDayState.isPersonNameReleased && assigneeName ? `${teaTitle} - ${assigneeName}` : teaTitle;
+      <PageHeader title="Calendario de Advienté" />
+      <ol className="grid w-full grid-cols-3 gap-2 rounded-2xl bg-card p-2 text-card-foreground shadow-sm ring-1 ring-foreground/10 sm:grid-cols-4 sm:gap-3 sm:p-3 lg:grid-cols-5">
+        {Array.from({ length: lastDayNumber }, (_, index) => index + 1).map((dayNumber) => {
+          const isToday = dayNumber === todayDayNumber;
+          const day = daysByNumber.get(dayNumber);
+          const hasOpened = getDaySchedule(dayNumber, editionInfo, now).isReleased;
+          if (!day || !hasOpened) {
+            const lockedMessage = hasOpened
+              ? `El día ${dayNumber} no tiene té.`
+              : `El día ${dayNumber} ${toLowerFirst(toDayOpeningLabel(edition.year, dayNumber))}.`;
             return (
-              <li className="rounded-none border-b border-b-secondary/70" key={day.id}>
-                <Link className="list-row items-center justify-center text-center gap-1 " href={`/teaDay/${day.id}`}>
-                  <div className="flex flex-col items-center rounded-lg shadow-md overflow-hidden border border-base-200">
-                    {/* Calendar header */}
-                    <div className="w-full h-2 bg-secondary"></div>
-
-                    {/* Calendar day */}
-                    <div className="flex items-center justify-center px-2 py-2 ">
-                      <span className="text-lg font-bold text-base-content tabular-nums leading-none">
-                        {day.dayNumber.toString().padStart(2, "0")}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="list-col-grow">
-                    {advienteaDayState.isTeaReleased ? (
-                      <div className="font-[Griffy] text-md">{advienteaDayTitle}</div>
-                    ) : (
-                      <div className="skeleton skeleton-text font-[Griffy] text-lg">Té desconocido</div>
-                    )}
-                    {tea && advienteaDayState.isPart1Released && (
-                      <TeaInfusionInfo hasMoreIndication={false} tea={tea} xs={true} />
-                    )}
-                  </div>
-                  <div className="text-2xl">{day.dayNumber % 2 === 0 ? <BsCupHot /> : <BsCupHotFill />}</div>
-                </Link>
+              <li key={dayNumber}>
+                <CalendarDoor dayNumber={dayNumber} href={null} isToday={isToday} lockedMessage={lockedMessage} />
               </li>
             );
-          })}
-      </ul>
-    </div>
+          }
+          const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewerRole, false, now);
+          const content: CalendarDoorContent = advienteaDayState.isTeaReleased
+            ? { kind: "tea", name: day.participation?.tea?.name ?? "Falta el té" }
+            : { kind: "teaAt", time: revealTime };
+          return (
+            <li key={dayNumber}>
+              <CalendarDoor content={content} dayNumber={dayNumber} href={`/teaDay/${day.id}`} isToday={isToday} />
+            </li>
+          );
+        })}
+      </ol>
+    </PageContainer>
   );
+}
+
+function toLowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }

@@ -58,7 +58,7 @@ export async function canUserGuessTea(dayId: string, viewer: Viewer): Promise<bo
     return false;
   }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) {
+  if (!dayState.isPart1Released) {
     return false;
   }
   return !dayState.isTeaReleased;
@@ -76,7 +76,7 @@ export async function canUserGuessPerson(dayId: string, viewer: Viewer): Promise
     return false;
   }
   const dayState = getAdvienteaDayState(dayRecord.dayNumber, await getEditionInfo(dayRecord.year), Role.USER);
-  if (!dayState.isReleased) {
+  if (!dayState.isPart1Released) {
     return false;
   }
   return !dayState.isPersonNameReleased;

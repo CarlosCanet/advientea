@@ -69,7 +69,7 @@ export function EmailLayout({ children, origin, preview, username }: EmailLayout
             <Img alt="" height="64" src={logoUrl} style={{ display: "inline-block" }} width="64" />
             <Text
               style={{
-                color: EMAIL_THEME.brand,
+                color: EMAIL_THEME.foreground,
                 fontFamily: EMAIL_THEME.displayFont,
                 fontSize: "32px",
                 lineHeight: "40px",
@@ -83,14 +83,14 @@ export function EmailLayout({ children, origin, preview, username }: EmailLayout
           <Section
             style={{
               backgroundColor: EMAIL_THEME.card,
-              border: `1px solid ${EMAIL_THEME.border}`,
+              border: `1px solid ${EMAIL_THEME.cardBorder}`,
               borderRadius: "16px",
               padding: "32px 28px",
             }}
           >
             <Heading
               as="h1"
-              style={{ color: EMAIL_THEME.brand, fontSize: "24px", lineHeight: "32px", margin: "0 0 16px" }}
+              style={{ color: EMAIL_THEME.foreground, fontSize: "24px", lineHeight: "32px", margin: "0 0 16px" }}
             >
               ¡Hola, {username}!
             </Heading>
@@ -113,9 +113,9 @@ export function EmailButton({ children, href }: { children: ReactNode; href: str
       <Button
         href={href}
         style={{
-          backgroundColor: EMAIL_THEME.brand,
+          backgroundColor: EMAIL_THEME.primary,
           borderRadius: "10px",
-          color: EMAIL_THEME.brandForeground,
+          color: EMAIL_THEME.primaryForeground,
           fontSize: "16px",
           fontWeight: 600,
           padding: "14px 28px",
@@ -130,7 +130,7 @@ export function EmailButton({ children, href }: { children: ReactNode; href: str
 
 export function EmailLink({ href }: { href: string }) {
   return (
-    <Link href={href} style={{ color: EMAIL_THEME.link, wordBreak: "break-all" }}>
+    <Link href={href} style={{ color: EMAIL_THEME.foreground, textDecoration: "underline", wordBreak: "break-all" }}>
       {href}
     </Link>
   );

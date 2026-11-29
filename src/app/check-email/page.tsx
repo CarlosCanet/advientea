@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import ResendVerificationForm from "@/components/ResendVerificationForm";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSession } from "@/lib/dal";
 import { getClientIP, getRateLimitRemaining } from "@/lib/services/rate-limit-service";
 import { readVerificationPending, toResendCooldownSeconds, toResendsLeft } from "@/lib/verification-pending";
@@ -38,10 +40,14 @@ export default async function CheckEmailPage() {
     redirect("/sign-in");
   }
   return (
-    <div className="flex justify-center mx-5">
-      <div className="card w-full max-w-xl bg-base-100 shadow-xl mt-20 mb-20">
-        <div className="card-body">
-          <h2 className="card-title">Revisa tu correo</h2>
+    <PageContainer outerClassName="sm:pt-16" width="narrow">
+      <Card className="w-full shadow-sm">
+        <CardHeader>
+          <CardTitle>
+            <h1 className="font-display text-3xl">Revisa tu correo</h1>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4 text-base">
           <p>Te hemos mandado un email para verificar tu correo.</p>
           <p>
             Pulsa el enlace del email para activar la cuenta. Caduca en una hora; si no lo ves, revisa la carpeta de
@@ -49,14 +55,13 @@ export default async function CheckEmailPage() {
           </p>
           <p>Si tienes algún problema, habla con quien gestione el calendario este año.</p>
           <ResendVerificationForm cooldownSeconds={limits.cooldownSeconds} resendsLeft={limits.resendsLeft} />
-          <div className="divider"></div>
-          <div className="flex justify-center">
-            <Link className="link-neutral" href="/sign-in">
-              Ir a iniciar sesión
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+        </CardContent>
+        <CardFooter className="justify-center text-center">
+          <Link className="text-foreground underline underline-offset-4" href="/sign-in">
+            Ir a iniciar sesión
+          </Link>
+        </CardFooter>
+      </Card>
+    </PageContainer>
   );
 }

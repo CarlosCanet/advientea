@@ -1017,7 +1017,7 @@ describe("unenrolParticipantAction", () => {
     "Esa inscripción ya no existe.",
     "La edición 2026 está archivada.",
     "Ana tiene el día 3, que ya ha pasado o es hoy: su inscripción no se puede quitar.",
-    "Ana tiene el día 3, que ya tiene apuestas: su inscripción no se puede quitar.",
+    "Ana tiene el día 3, que ya tiene adivinaciones: su inscripción no se puede quitar.",
     "Ana ya ha subido su té. Recarga la página y vuelve a intentarlo.",
     "Esa inscripción acaba de cambiar. Recarga la página y vuelve a intentarlo.",
   ])("shows the conflict message from the DAL as it is: %s", async (message) => {

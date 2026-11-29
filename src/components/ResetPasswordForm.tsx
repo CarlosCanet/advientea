@@ -1,12 +1,17 @@
 "use client";
 
+import { CircleAlert, Eye, EyeOff, KeyRound } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
-import { useActionState, useState } from "react";
-import { FaEye, FaEyeSlash } from "react-icons/fa";
-import { IoKeySharp } from "react-icons/io5";
+import { useActionState, useId, useState } from "react";
 
 import { resetPasswordAction } from "@/app/actions/authActions";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { initialResetPasswordActionResponse } from "@/lib/types";
 
 interface ResetPasswordFormProps {
@@ -19,97 +24,111 @@ export default function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const id = useId();
+  const newPasswordId = `${id}-new-password`;
+  const confirmationId = `${id}-new-password-confirmation`;
   const tokenError = state.errors?.token?.join(", ");
   const newPasswordError = state.errors?.newPassword?.join(", ");
   const newPasswordConfirmationError = state.errors?.newPasswordConfirmation?.join(", ");
   const formError = !state.success && !state.errors && state.message;
-  // Mounted from the start, so a screen reader announces each answer; the visible messages appear only with it.
-  const announcement = [state.message, tokenError, newPasswordError, newPasswordConfirmationError]
-    .filter((text, index, all) => text && all.indexOf(text) === index)
-    .join(". ");
 
   return (
-    <div className="card w-full max-w-xl bg-base-100 shadow-xl mt-20 mb-20">
-      <Form action={action} className="card-body">
-        <h2 className="card-title">Elige una contraseña nueva</h2>
-        <input name="token" type="hidden" value={token} />
-        {tokenError && (
-          <div className="alert alert-error flex-col items-start">
-            <p>{tokenError}</p>
-            <Link className="link" href="/reset-password">
-              Pedir un enlace nuevo
-            </Link>
-          </div>
-        )}
-        <div className="items-center mt-2">
+    <Card className="w-full shadow-sm">
+      <CardHeader>
+        <CardTitle>
+          <h1 className="font-display text-3xl">Elige una contraseña nueva</h1>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Form action={action} className="flex flex-col gap-6">
+          <input name="token" type="hidden" value={token} />
+          {/* Mounted from the start, so a screen reader announces each answer; the visible ones appear with it. */}
           <p aria-live="polite" className="sr-only">
-            {announcement}
+            {state.message}
           </p>
-          {!tokenError && (
+          {tokenError ? (
+            // A rejected link never works again: only the way to ask for another is left.
+            <Alert role={undefined} variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>{tokenError}</AlertTitle>
+              <AlertDescription>
+                <Link className="text-destructive" href="/reset-password">
+                  Pedir un enlace nuevo
+                </Link>
+              </AlertDescription>
+            </Alert>
+          ) : (
             <>
-              <label className="input input-bordered flex items-center gap-2 mb-2 w-full">
-                <IoKeySharp />
-                <input
-                  aria-describedby={newPasswordError ? "newPassword-error" : undefined}
-                  aria-invalid={Boolean(newPasswordError)}
-                  aria-label="Contraseña nueva"
-                  autoComplete="new-password"
-                  className="grow"
-                  name="newPassword"
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Contraseña nueva"
-                  required
-                  type={showPassword ? "text" : "password"}
-                  value={newPassword}
-                />
-                <button
-                  aria-label={showPassword ? "Ocultar la contraseña" : "Mostrar la contraseña"}
-                  className="cursor-pointer"
-                  onClick={() => setShowPassword(!showPassword)}
-                  type="button"
-                >
-                  {showPassword ? <FaEyeSlash /> : <FaEye />}
-                </button>
-              </label>
-              {newPasswordError && (
-                <p className="text-xs text-error font-bold -mt-2 mb-2" id="newPassword-error">
-                  {newPasswordError}
-                </p>
+              <FieldGroup className="gap-5">
+                <Field data-invalid={!!newPasswordError || undefined}>
+                  <FieldLabel htmlFor={newPasswordId}>Contraseña nueva</FieldLabel>
+                  <InputGroup>
+                    <InputGroupInput
+                      aria-describedby={newPasswordError ? `${newPasswordId}-error` : undefined}
+                      aria-invalid={!!newPasswordError || undefined}
+                      autoComplete="new-password"
+                      id={newPasswordId}
+                      name="newPassword"
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                      type={showPassword ? "text" : "password"}
+                      value={newPassword}
+                    />
+                    <InputGroupAddon>
+                      <KeyRound />
+                    </InputGroupAddon>
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton
+                        aria-controls={`${newPasswordId} ${confirmationId}`}
+                        aria-label="Mostrar la contraseña"
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword(!showPassword)}
+                        size="icon-xs"
+                      >
+                        {showPassword ? <EyeOff /> : <Eye />}
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                  <FieldError id={`${newPasswordId}-error`}>{newPasswordError}</FieldError>
+                </Field>
+
+                <Field data-invalid={!!newPasswordConfirmationError || undefined}>
+                  <FieldLabel htmlFor={confirmationId}>Repite la contraseña nueva</FieldLabel>
+                  <InputGroup>
+                    <InputGroupInput
+                      aria-describedby={newPasswordConfirmationError ? `${confirmationId}-error` : undefined}
+                      aria-invalid={!!newPasswordConfirmationError || undefined}
+                      autoComplete="new-password"
+                      id={confirmationId}
+                      name="newPasswordConfirmation"
+                      onChange={(e) => setNewPasswordConfirmation(e.target.value)}
+                      required
+                      type={showPassword ? "text" : "password"}
+                      value={newPasswordConfirmation}
+                    />
+                    <InputGroupAddon>
+                      <KeyRound />
+                    </InputGroupAddon>
+                  </InputGroup>
+                  <FieldError id={`${confirmationId}-error`}>{newPasswordConfirmationError}</FieldError>
+                </Field>
+              </FieldGroup>
+
+              {formError && (
+                <Alert role={undefined} variant="destructive">
+                  <CircleAlert aria-hidden="true" />
+                  <AlertTitle>{formError}</AlertTitle>
+                </Alert>
               )}
-              <label className="input input-bordered flex items-center gap-2 mb-2 w-full">
-                <IoKeySharp />
-                <input
-                  aria-describedby={newPasswordConfirmationError ? "newPasswordConfirmation-error" : undefined}
-                  aria-invalid={Boolean(newPasswordConfirmationError)}
-                  aria-label="Repite la contraseña nueva"
-                  autoComplete="new-password"
-                  className="grow"
-                  name="newPasswordConfirmation"
-                  onChange={(e) => setNewPasswordConfirmation(e.target.value)}
-                  placeholder="Repite la contraseña nueva"
-                  required
-                  type={showPassword ? "text" : "password"}
-                  value={newPasswordConfirmation}
-                />
-              </label>
-              {newPasswordConfirmationError && (
-                <p className="text-xs text-error font-bold -mt-2 mb-2" id="newPasswordConfirmation-error">
-                  {newPasswordConfirmationError}
-                </p>
-              )}
+
+              <Button className="w-full" disabled={isPending} size="lg" type="submit">
+                {isPending && <Spinner data-icon="inline-start" />}
+                Cambiar la contraseña
+              </Button>
             </>
           )}
-        </div>
-        {formError && <p className="alert alert-error">{formError}</p>}
-        {/* A rejected link never works again: only the way to ask for another is left. */}
-        {!tokenError && (
-          <div className="card-actions justify-center mt-4">
-            <button className="btn btn-primary w-full" disabled={isPending} type="submit">
-              {isPending ? <span className="loading loading-spinner"></span> : "Cambiar la contraseña"}
-            </button>
-          </div>
-        )}
-      </Form>
-    </div>
+        </Form>
+      </CardContent>
+    </Card>
   );
 }

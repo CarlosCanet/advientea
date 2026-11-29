@@ -1,11 +1,17 @@
 "use client";
 
+import { CircleAlert, CircleCheck, Mail, TriangleAlert } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
-import { useActionState } from "react";
-import { MdEmail } from "react-icons/md";
+import { useActionState, useId } from "react";
 
 import { requestPasswordResetAction } from "@/app/actions/authActions";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { initialRequestPasswordResetActionResponse } from "@/lib/types";
 
 interface RequestPasswordResetFormProps {
@@ -18,62 +24,79 @@ export default function RequestPasswordResetForm({ notice }: RequestPasswordRese
     requestPasswordResetAction,
     initialRequestPasswordResetActionResponse,
   );
+  const id = useId();
+  const emailId = `${id}-email`;
   const emailError = state.errors?.email?.join(", ");
   const formError = !state.success && !state.errors && state.message;
-  // Mounted from the start, so a screen reader announces each answer; the visible messages appear only with it.
-  const announcement = [state.message, emailError]
-    .filter((text, index, all) => text && all.indexOf(text) === index)
-    .join(". ");
 
   return (
-    <div className="card w-full max-w-xl bg-base-100 shadow-xl mt-20 mb-20">
-      <Form action={action} className="card-body">
-        <h2 className="card-title">Recuperar la contraseña</h2>
+    <Card className="w-full shadow-sm">
+      <CardHeader>
+        <CardTitle>
+          <h1 className="font-display text-3xl">Recuperar la contraseña</h1>
+        </CardTitle>
+        <CardDescription className="text-base text-foreground">
+          Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">
         {notice && !state.success && (
-          <p className="alert alert-warning" role="alert">
-            {notice}
-          </p>
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>{notice}</AlertTitle>
+          </Alert>
         )}
-        <p>Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.</p>
-        <div className="items-center mt-2">
+        <Form action={action} className="flex flex-col gap-6">
+          {/* Mounted from the start, so a screen reader announces each answer; the visible ones appear with it. */}
           <p aria-live="polite" className="sr-only">
-            {announcement}
+            {state.message}
           </p>
-          <label className="input input-bordered flex items-center gap-2 mb-2 w-full">
-            <MdEmail />
-            <input
-              aria-describedby={emailError ? "email-error" : undefined}
-              aria-invalid={Boolean(emailError)}
-              aria-label="Email"
-              autoComplete="email"
-              className="grow"
-              defaultValue={state.inputs?.email}
-              name="email"
-              placeholder="Email"
-              required
-              type="email"
-            />
-          </label>
-          {emailError && (
-            <p className="text-xs text-error font-bold -mt-2 mb-2" id="email-error">
-              {emailError}
-            </p>
+          <FieldGroup className="gap-5">
+            <Field data-invalid={!!emailError || undefined}>
+              <FieldLabel htmlFor={emailId}>Email</FieldLabel>
+              <InputGroup>
+                <InputGroupInput
+                  aria-describedby={emailError ? `${emailId}-error` : undefined}
+                  aria-invalid={!!emailError || undefined}
+                  autoComplete="email"
+                  defaultValue={state.inputs?.email}
+                  id={emailId}
+                  name="email"
+                  required
+                  type="email"
+                />
+                <InputGroupAddon>
+                  <Mail />
+                </InputGroupAddon>
+              </InputGroup>
+              <FieldError id={`${emailId}-error`}>{emailError}</FieldError>
+            </Field>
+          </FieldGroup>
+
+          {state.success && (
+            <Alert role={undefined}>
+              <CircleCheck aria-hidden="true" />
+              <AlertTitle>{state.message}</AlertTitle>
+            </Alert>
           )}
-        </div>
-        {state.success && <p className="alert alert-success">{state.message}</p>}
-        {formError && <p className="alert alert-error">{formError}</p>}
-        <div className="card-actions justify-center mt-4">
-          <button className="btn btn-primary w-full" disabled={isPending} type="submit">
-            {isPending ? <span className="loading loading-spinner"></span> : "Enviar el enlace"}
-          </button>
-        </div>
-        <div className="divider"></div>
-        <div className="flex justify-center">
-          <Link className="link-neutral" href="/sign-in">
-            Volver al login
-          </Link>
-        </div>
-      </Form>
-    </div>
+          {formError && (
+            <Alert role={undefined} variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>{formError}</AlertTitle>
+            </Alert>
+          )}
+
+          <Button className="w-full" disabled={isPending} size="lg" type="submit">
+            {isPending && <Spinner data-icon="inline-start" />}
+            Enviar el enlace
+          </Button>
+        </Form>
+      </CardContent>
+      <CardFooter className="justify-center text-center">
+        <Link className="text-foreground underline underline-offset-4" href="/sign-in">
+          Volver al login
+        </Link>
+      </CardFooter>
+    </Card>
   );
 }

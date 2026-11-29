@@ -1,7 +1,7 @@
 import { z } from "zod";
 
+import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { toNormalizedPassword } from "@/lib/password";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_MEGABYTES } from "@/lib/tea-image-limits";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
 // Any password field: the value is normalised before the checks, so they judge what will be hashed.
@@ -54,7 +54,7 @@ export const updateProfileFormSchema = commonSchema
     image: z
       .file()
       .max(MAX_IMAGE_BYTES, {
-        error: `Tamaño de imagen demasiado grande (max ${MAX_IMAGE_MEGABYTES} MB).`,
+        error: `Tamaño de imagen demasiado grande (max ${toMegabytesLabel(MAX_IMAGE_BYTES)} MB).`,
       })
       .mime(ALLOWED_IMAGE_TYPES, { error: "Formato de archivo no permitido." })
       .optional(),

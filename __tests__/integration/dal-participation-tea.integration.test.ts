@@ -41,12 +41,14 @@ const ROUNDS = 5;
 const fullContent: ParticipationTeaInput["content"] = {
   addMilk: true,
   canReinfuse: true,
+  description: "Rooibos, canela y vainilla",
   hasTheine: true,
   infusionTime: 4,
   moreIndications: "Sin azúcar",
   name: "Té de la casa",
   reinfuseNumber: 2,
   storeName: "La tetera azul",
+  teaType: TeaType.GREEN,
   temperature: 85,
   url: "https://www.example.com/te-de-la-casa",
 };
@@ -57,6 +59,7 @@ const bareContent: ParticipationTeaInput["content"] = {
   hasTheine: false,
   infusionTime: 3,
   name: "Té sin más",
+  teaType: TeaType.BLACK,
   temperature: 90,
 };
 
@@ -447,6 +450,7 @@ describe("dal participation tea", () => {
         expect(tea).toMatchObject({
           addMilk: true,
           canReinfuse: true,
+          description: "Rooibos, canela y vainilla",
           hasTheine: true,
           infusionTime: 4,
           moreIndications: "Sin azúcar",
@@ -454,9 +458,23 @@ describe("dal participation tea", () => {
           participationId: ana.id,
           reinfuseNumber: 2,
           storeName: "La tetera azul",
+          teaType: TeaType.GREEN,
           temperature: 85,
           url: "https://www.example.com/te-de-la-casa",
         });
+      });
+
+      it.each(Object.values(TeaType))("creates the tea with the type %s given", async (teaType) => {
+        const ana = await participationOn(3);
+
+        await saveParticipationTea(
+          ana.id,
+          teaInput({ content: { ...bareContent, teaType } }),
+          REFUSE_PLAYED,
+          beforeTheEdition,
+        );
+
+        expect((await teaWithStoryOf(ana.id))?.teaType).toBe(teaType);
       });
 
       it("stores the optional fields left out as null", async () => {
@@ -465,6 +483,7 @@ describe("dal participation tea", () => {
         await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
 
         expect(await teaWithStoryOf(ana.id)).toMatchObject({
+          description: null,
           moreIndications: null,
           name: "Té sin más",
           reinfuseNumber: null,
@@ -475,11 +494,16 @@ describe("dal participation tea", () => {
 
       it("stores blank optional fields as null", async () => {
         const ana = await participationOn(3);
-        const blanks = { ...bareContent, moreIndications: "   ", storeName: "", url: " \t " };
+        const blanks = { ...bareContent, description: "", moreIndications: "   ", storeName: "", url: " \t " };
 
         await saveParticipationTea(ana.id, teaInput({ content: blanks }), REFUSE_PLAYED, beforeTheEdition);
 
-        expect(await teaWithStoryOf(ana.id)).toMatchObject({ moreIndications: null, storeName: null, url: null });
+        expect(await teaWithStoryOf(ana.id)).toMatchObject({
+          description: null,
+          moreIndications: null,
+          storeName: null,
+          url: null,
+        });
       });
 
       it("creates the tea of someone enrolled without a day", async () => {
@@ -623,6 +647,7 @@ describe("dal participation tea", () => {
         expect(await teaWithStoryOf(manager.id)).toMatchObject({
           addMilk: true,
           canReinfuse: true,
+          description: "Rooibos, canela y vainilla",
           hasTheine: true,
           id: before.id,
           infusionTime: 4,
@@ -631,12 +656,13 @@ describe("dal participation tea", () => {
           participationId: manager.id,
           reinfuseNumber: 2,
           storeName: "La tetera azul",
+          teaType: TeaType.GREEN,
           temperature: 85,
           url: "https://www.example.com/te-de-la-casa",
         });
       });
 
-      it("never touches the type or the ingredients of the tea", async () => {
+      it("writes the type given over the one stored, and never touches the ingredients of the tea", async () => {
         const manager = await participationOn(1);
         const before = (await teaWithStoryOf(manager.id))!;
         expect(before.teaType).toBe(TeaType.ROOIBOS);
@@ -645,17 +671,67 @@ describe("dal participation tea", () => {
         await saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
 
         const after = (await teaWithStoryOf(manager.id))!;
-        expect(after.teaType).toBe(TeaType.ROOIBOS);
+        expect(after.teaType).toBe(TeaType.GREEN);
         expect(after.ingredients).toEqual(before.ingredients);
+      });
+
+      it("replaces the description of the tea, and clears it to null when the new one is empty", async () => {
+        const ana = await participationOn(3);
+        await saveParticipationTea(ana.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
+        expect((await teaWithStoryOf(ana.id))?.description).toBe("Rooibos, canela y vainilla");
+
+        await saveParticipationTea(
+          ana.id,
+          teaInput({ content: { ...fullContent, description: "Solo rooibos" } }),
+          REFUSE_PLAYED,
+          beforeTheEdition,
+        );
+        expect((await teaWithStoryOf(ana.id))?.description).toBe("Solo rooibos");
+
+        const result = await saveParticipationTea(
+          ana.id,
+          teaInput({ content: { ...fullContent, description: "" } }),
+          REFUSE_PLAYED,
+          beforeTheEdition,
+        );
+
+        expect(result.created).toBe(false);
+        expect((await teaWithStoryOf(ana.id))?.description).toBeNull();
+      });
+
+      it("writes a description on a tea that had none", async () => {
+        const manager = await participationOn(1);
+        expect((await teaWithStoryOf(manager.id))?.description).toBeNull();
+
+        await saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
+
+        expect((await teaWithStoryOf(manager.id))?.description).toBe("Rooibos, canela y vainilla");
+      });
+
+      it("writes the type of a tea that kept the default BLEND", async () => {
+        const ana = await participationOn(3);
+        await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
+        await prisma.tea.update({ data: { teaType: TeaType.BLEND }, where: { participationId: ana.id } });
+
+        const result = await saveParticipationTea(
+          ana.id,
+          teaInput({ content: { ...bareContent, teaType: TeaType.MATCHA } }),
+          REFUSE_PLAYED,
+          beforeTheEdition,
+        );
+
+        expect(result.created).toBe(false);
+        expect((await teaWithStoryOf(ana.id))?.teaType).toBe(TeaType.MATCHA);
       });
 
       it("clears the optional fields that are left out or blank", async () => {
         const manager = await participationOn(1);
-        const blanks = { ...bareContent, moreIndications: "  ", storeName: undefined, url: "" };
+        const blanks = { ...bareContent, description: "", moreIndications: "  ", storeName: undefined, url: "" };
 
         await saveParticipationTea(manager.id, teaInput({ content: blanks }), REFUSE_PLAYED, beforeTheEdition);
 
         expect(await teaWithStoryOf(manager.id)).toMatchObject({
+          description: null,
           moreIndications: null,
           reinfuseNumber: null,
           storeName: null,

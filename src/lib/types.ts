@@ -1,12 +1,22 @@
 import { TeaType } from "@/generated/prisma/client";
 
 export const DEFAULT_IMAGE_PROFILE = "advientea/avatars/kmz6ttle9ihjuosyqyns";
+
+/** Whether a profile still shows no photo of its own: no image at all, or the shared default avatar. */
+export function needsProfilePhoto(image: null | string | undefined): boolean {
+  const trimmed = image?.trim();
+  return !trimmed || trimmed === DEFAULT_IMAGE_PROFILE;
+}
+
 export interface SignUpFormData {
   email: string;
   password: string;
   passwordConfirmation?: string;
   username: string;
 }
+
+/** What the sign-up form refills after a failure: never the password. */
+export type SignUpFormInputs = Pick<SignUpFormData, "email" | "username">;
 
 export interface ActionResponse {
   message: string;
@@ -22,7 +32,7 @@ export interface SignUpActionResponse {
       };
     };
   };
-  inputs?: Pick<SignUpFormData, "email" | "username">;
+  inputs?: SignUpFormInputs;
   message: string;
   success: boolean;
 }
@@ -51,12 +61,15 @@ export const initialSignInActionResponse: SignInActionResponse = {
 export interface TeaFormData {
   addMilk: boolean;
   canReinfuse: boolean;
+  description?: string;
   hasTheine: boolean;
   infusionTime: number;
   moreIndications?: string;
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;
+  /** A `TeaType` value once validated; what was sent until then, if anything, so a failed save can echo it. */
+  teaType?: string;
   temperature: number;
   urlStore?: string;
 
@@ -81,6 +94,8 @@ export interface TeaInfoActionResponse {
     properties?: {
       [K in keyof TeaFormData]?: {
         errors: Array<string>;
+        /** One entry per element of an array field, such as each image; empty for an element without errors. */
+        items?: Array<undefined | { errors: Array<string> }>;
       };
     };
   };
@@ -136,6 +151,8 @@ export interface UpdateProfileActionResponse {
   };
   inputs?: Pick<UpdateProfileFormData, "username">;
   message: string;
+  /** The password was changed although the rest of the profile was not saved. */
+  passwordChanged?: boolean;
   success: boolean;
 }
 

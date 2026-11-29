@@ -1,18 +1,29 @@
 import { z } from "zod";
 
-import { MAX_IMAGE_BYTES, MAX_IMAGE_MEGABYTES } from "@/lib/tea-image-limits";
+import { TeaType } from "@/generated/prisma/enums";
+import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
+
+/** How long a tea's description may be, line breaks counted as one character each. */
+export const MAX_TEA_DESCRIPTION_LENGTH = 120;
 
 const teaFields = {
   addMilk: z.boolean(),
   canReinfuse: z.boolean(),
+  description: z
+    .string()
+    // A multipart submit sends each line break as CRLF, while the field's maxLength and counter count one character.
+    .overwrite((value) => value.replace(/\r\n?/g, "\n"))
+    .trim()
+    .max(MAX_TEA_DESCRIPTION_LENGTH, `La descripción admite hasta ${MAX_TEA_DESCRIPTION_LENGTH} caracteres.`)
+    .optional(),
   hasTheine: z.boolean(),
   images: z
     .array(
       z
         .file()
         .max(MAX_IMAGE_BYTES, {
-          error: `Tamaño de imagen demasiado grande (max ${MAX_IMAGE_MEGABYTES} MB).`,
+          error: `Tamaño de imagen demasiado grande (max ${toMegabytesLabel(MAX_IMAGE_BYTES)} MB).`,
         })
         .mime(ALLOWED_IMAGE_TYPES, {
           error: "Formato de archivo no permitido.",
@@ -25,12 +36,13 @@ const teaFields = {
   keptImagesOrder: z.array(z.coerce.number()).optional(),
   moreIndications: z.string().optional(),
   onlyMusic: z.boolean(),
-  reinfuseNumber: z.number().min(0, "Mínimo 0 veces").optional(),
+  reinfuseNumber: z.number().min(1, "Mínimo 1 vez").optional(),
   storeName: z.string().optional(),
   storyPart1: z.string().optional(),
   storyPart2: z.string().optional(),
   storyPart3: z.string().optional(),
   teaName: z.string().trim().min(1, "El nombre del té es requerido"),
+  teaType: z.enum(TeaType, { error: "Elige el tipo de té." }),
   temperature: z.number().min(30, "Temperatura mínima: 30°C").max(150, "Temperatura máxima: 150°C"),
   urlStore: z.url("URL inválida. Debe empezar por http:// o https://.").optional(),
   youtubeURL: z

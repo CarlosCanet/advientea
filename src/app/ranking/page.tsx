@@ -1,12 +1,13 @@
+import { Trophy } from "lucide-react";
 import { notFound } from "next/navigation";
-import { BsCupFill } from "react-icons/bs";
-import { FaAward, FaTrophy } from "react-icons/fa6";
 
+import PageContainer from "@/components/PageContainer";
+import PageHeader from "@/components/PageHeader";
+import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
-import NoActiveEdition from "@/components/ui/NoActiveEdition";
-import ProvisionalRankingNotice from "@/components/ui/ProvisionalRankingNotice";
-import RankingForParticipantsOnly from "@/components/ui/RankingForParticipantsOnly";
+import NoActiveEdition from "@/components/states/NoActiveEdition";
+import RankingForParticipantsOnly from "@/components/states/RankingForParticipantsOnly";
 import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
@@ -32,21 +33,11 @@ export default async function OverallRankingPage() {
     notFound();
   }
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
+    <PageContainer className="flex flex-col gap-4" width="reading">
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
-        <div className="card-body items-center">
-          <h2 className="card-title text-4xl">
-            <FaTrophy />
-            Salón de la Taza <BsCupFill />
-          </h2>
-          <h2 className="card-title text-lg">
-            <FaAward /> Ranking {edition.year} <FaAward />
-          </h2>
-        </div>
-      </div>
+      <PageHeader icon={<Trophy />} subtitle={`Ranking ${edition.year}`} title="Salón de la Taza" />
       {!isInsider ? (
         <RankingForParticipantsOnly />
       ) : (
@@ -55,6 +46,6 @@ export default async function OverallRankingPage() {
           <RankingList currentUserId={session.user.id} ranking={ranking} />
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

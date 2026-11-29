@@ -1,20 +1,20 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BsCupHotFill } from "react-icons/bs";
-import { FaStore } from "react-icons/fa";
-import { MdComputer } from "react-icons/md";
 
+import DayLayout, { DayTitle, toDayTabs } from "@/components/day/DayLayout";
+import DayStory, { hasStoryContent } from "@/components/day/DayStory";
+import { DayTabsProvider } from "@/components/day/DayTabs";
+import { DayTimerProvider } from "@/components/day/DayTimerContext";
+import InformaTe from "@/components/day/InformaTe";
+import TeaBox, { type BringerLine } from "@/components/day/TeaBox";
 import RevealRefresh from "@/components/RevealRefresh";
-import StoryTeaComponent from "@/components/StoryTeaComponent";
+import WaitForDayToCome from "@/components/states/WaitForDayToCome";
 import TeaGuessCard from "@/components/TeaGuessCard";
-import Timer from "@/components/Timer";
-import AuthorName from "@/components/ui/AuthorName";
-import TeaInfusionInfo from "@/components/ui/TeaInfusionInfo";
-import WaitForDayToCome from "@/components/ui/WaitForDayToCome";
+import { Card } from "@/components/ui/card";
 import { EditionStatus } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
+import { getTodayDayNumber, toDayDateLabel, toNameRevealLabel } from "@/lib/day-view";
 import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 interface TeaDayPageProps {
@@ -49,97 +49,108 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
     return (
       <>
         {revealRefresh}
-        <WaitForDayToCome dayNumber={day.dayNumber} />
+        <WaitForDayToCome dayNumber={day.dayNumber} year={day.year} />
       </>
     );
   }
-  const userName = tea && advienteaDayState.isPersonNameReleased ? await getUsernameAssignedToTea(tea.id) : "";
+  const userName =
+    isInsider && tea && advienteaDayState.isPersonNameReleased ? ((await getUsernameAssignedToTea(tea.id)) ?? "") : "";
+  // Those who play the edition only, and only once the tea is out: before that the label has no signature line.
+  let bringer: BringerLine | null = null;
+  if (isInsider && advienteaDayState.isTeaReleased) {
+    if (!advienteaDayState.isPersonNameReleased) {
+      bringer = { revealLabel: toNameRevealLabel(day.year, editionInfo.lastDayNumber) };
+    } else if (userName) {
+      bringer = { name: userName };
+    }
+  }
+  const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
+  // Display only: the game shows from 07:00, with the rest of the day; the guessing window itself is the service's.
+  // Signed out it invites to sign in; a signed-in outsider does not play this edition, so gets no game at all.
+  const isGameShown = advienteaDayState.isPart1Released && (!session || isInsider);
+  const storyOfTea = tea?.story ?? null;
+  const story = hasStoryContent(storyOfTea) ? storyOfTea : null;
 
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
+    <>
       {revealRefresh}
-      {/* Day + Tea name */}
-      <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
-        <div className="card-body items-center">
-          <h2 className="card-title text-4xl">Día {day.dayNumber}</h2>
-          {advienteaDayState.isTeaReleased ? (
-            <div className="font-[Griffy] text-2xl">{tea?.name}</div>
-          ) : (
-            <div className="skeleton skeleton-text font-[Griffy] text-2xl">Té desconocido</div>
-          )}
-          {isInsider && advienteaDayState.isPersonNameReleased && <AuthorName name={userName} />}
-        </div>
-      </div>
-
-      {/* Tea info */}
-      {!tea ? (
-        <>
-          <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center">
-            <div>Falta el té de este día.</div>
-            <div>Ten paciencia y vuelve pronto.</div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="collapse collapse-arrow bg-base-100 w-full max-w-xl">
-            <input defaultChecked={true} type="checkbox" />
-            <div className="collapse-title font-semibold text-4xl after:inset-s-5 after:inset-e-auto pe-4 ps-12">
-              Informa<span className="italic">Té</span>
-            </div>
-            <div className="collapse-content text-sm">
-              {advienteaDayState.isPart1Released ? (
-                <>
-                  <div className="flex gap-2 items-center text-2xl mb-4">
-                    <BsCupHotFill />
-                    <div>¿Cómo infusionar?</div>
-                  </div>
-                  <TeaInfusionInfo tea={tea} />
-                  <div className="mt-2">
-                    <Timer seconds={(tea?.infusionTime ?? 0) * 60} />
-                  </div>
-
-                  {advienteaDayState.isTeaReleased && (tea?.storeName || tea?.url) && (
-                    <div className="flex flex-col gap-2 mt-4">
-                      <div className="flex gap-2 items-center text-2xl mb-4">
-                        <FaStore />
-                        <div>¿Dónde comprar?</div>
-                      </div>
-                      {tea.storeName && (
-                        <div className="flex items-center gap-2 ml-4">
-                          <FaStore />
-                          {tea.storeName}
-                        </div>
-                      )}
-                      {tea.url && (
-                        <Link className="flex items-center gap-2 ml-4" href={tea.url}>
-                          <MdComputer />
-                          {tea.url}
-                        </Link>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="skeleton skeleton-text font-[Griffy] text-center text-2xl">
-                  No es la hora todavía...
+      <DayTimerProvider>
+        <DayTabsProvider
+          defaultTab="informate"
+          tabs={tea ? toDayTabs(Boolean(story), isGameShown ? "guess" : null) : []}
+        >
+          <DayLayout
+            empty={
+              <Card className="mt-6 w-full px-5 text-center text-base">
+                <div>
+                  <p>Falta el té de este día.</p>
+                  <p>Ten paciencia y vuelve pronto.</p>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {tea?.story && (
-            <StoryTeaComponent
-              isPart1Released={advienteaDayState.isPart1Released}
-              isPart2Released={advienteaDayState.isPart2Released}
-              isPart3Released={advienteaDayState.isPart3Released}
-              story={tea?.story}
-            />
-          )}
-        </>
-      )}
-
-      {/* Te guess */}
-      <TeaGuessCard dayId={day.id} />
-    </div>
+              </Card>
+            }
+            label={
+              tea && (
+                <TeaBox
+                  bringer={bringer}
+                  className="lg:flex-1"
+                  tea={
+                    advienteaDayState.isTeaReleased
+                      ? {
+                          description: tea.description,
+                          name: tea.name,
+                          storeName: tea.storeName,
+                          teaType: tea.teaType,
+                          url: tea.url,
+                        }
+                      : null
+                  }
+                />
+              )
+            }
+            sections={
+              tea && {
+                informate: (
+                  <InformaTe
+                    dayId={day.id}
+                    notes={
+                      advienteaDayState.isPart1Released
+                        ? {
+                            addMilk: tea.addMilk,
+                            canReinfuse: tea.canReinfuse,
+                            hasTheine: tea.hasTheine,
+                            infusionTime: tea.infusionTime,
+                            moreIndications: tea.moreIndications,
+                            reinfuseNumber: tea.reinfuseNumber,
+                            temperature: tea.temperature,
+                          }
+                        : null
+                    }
+                    openingLabel={`InformaTé se abre a las ${toHourLabel(HOURS.PART1)}`}
+                  />
+                ),
+                side: isGameShown && <TeaGuessCard dayId={day.id} />,
+                sideTab: "guess",
+                story: story && (
+                  <DayStory
+                    dayId={day.id}
+                    isPart1Released={advienteaDayState.isPart1Released}
+                    isPart2Released={advienteaDayState.isPart2Released}
+                    isPart3Released={advienteaDayState.isPart3Released}
+                    story={story}
+                  />
+                ),
+              }
+            }
+            titleStart={
+              <DayTitle
+                date={toDayDateLabel(day.year, day.dayNumber)}
+                isToday={isToday}
+                title={`Día ${day.dayNumber}`}
+              />
+            }
+          />
+        </DayTabsProvider>
+      </DayTimerProvider>
+    </>
   );
 }

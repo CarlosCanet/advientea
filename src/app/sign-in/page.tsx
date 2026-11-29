@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import PageContainer from "@/components/PageContainer";
 import SignInForm from "@/components/SignInForm";
 import { getSession } from "@/lib/dal";
 import { toSignInNotice } from "@/lib/sign-in-notice";
@@ -14,9 +15,9 @@ async function SignInPage({ searchParams }: SignInPageProps) {
     redirect("/");
   }
   return (
-    <div className="flex justify-center mx-5">
+    <PageContainer outerClassName="sm:pt-16" width="narrow">
       <SignInForm notice={toSignInNotice(await searchParams)} />
-    </div>
+    </PageContainer>
   );
 }
 export default SignInPage;

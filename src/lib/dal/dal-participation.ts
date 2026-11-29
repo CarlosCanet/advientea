@@ -122,7 +122,7 @@ async function assertDayCanChange(
     throw new ConflictError("Ese día ya ha pasado o es hoy y no se puede cambiar.");
   }
   if (lock === "guesses") {
-    throw new ConflictError(`El día ${dayNumber} ya tiene apuestas y no se puede cambiar.`);
+    throw new ConflictError(`El día ${dayNumber} ya tiene adivinaciones y no se puede cambiar.`);
   }
 }
 
@@ -493,7 +493,7 @@ export async function unenrolParticipant(
         }
         if (lock === "guesses") {
           throw new ConflictError(
-            `${name} tiene el día ${day.dayNumber}, que ya tiene apuestas: su inscripción no se puede quitar.`,
+            `${name} tiene el día ${day.dayNumber}, que ya tiene adivinaciones: su inscripción no se puede quitar.`,
           );
         }
       }

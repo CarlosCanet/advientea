@@ -1,12 +1,22 @@
+import { ArrowLeft, CircleCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import DeleteDayButton from "@/components/ui/DeleteDayButton";
-import EnrolGuestForm from "@/components/ui/EnrolGuestForm";
-import EnrolUserForm from "@/components/ui/EnrolUserForm";
-import GuestLinkButtons from "@/components/ui/GuestLinkButtons";
-import ParticipantDaySelect, { CalendarDayOption } from "@/components/ui/ParticipantDaySelect";
-import UnenrolParticipantButton from "@/components/ui/UnenrolParticipantButton";
+import DeleteDayButton from "@/components/editions/DeleteDayButton";
+import EditionStatusBadge from "@/components/editions/EditionStatusBadge";
+import EnrolGuestForm from "@/components/editions/EnrolGuestForm";
+import EnrolUserForm from "@/components/editions/EnrolUserForm";
+import GuestLinkButtons from "@/components/editions/GuestLinkButtons";
+import ParticipantActionsMenu from "@/components/editions/ParticipantActionsMenu";
+import ParticipantDaySelect, { CalendarDayOption } from "@/components/editions/ParticipantDaySelect";
+import UnenrolParticipantButton from "@/components/editions/UnenrolParticipantButton";
+import PageContainer from "@/components/PageContainer";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Item, ItemContent, ItemFooter, ItemGroup } from "@/components/ui/item";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EditionStatus, Role } from "@/generated/prisma/enums";
 import { canEditTea, getDaySchedule } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
@@ -20,9 +30,13 @@ import {
 } from "@/lib/dal";
 import { EditionIssue, findEditionIssues } from "@/lib/edition-issues";
 import { toEditionYear } from "@/lib/schemas/edition";
-import { EDITION_STATUS_LABELS, toParticipantName } from "@/lib/utils";
+import { toParticipantName } from "@/lib/utils";
 
 const DELETED_ACCOUNT = "Cuenta borrada";
+
+const SECTION_TITLE = "mb-3 text-lg font-semibold";
+const TEXT_LINK =
+  "rounded-sm underline underline-offset-4 focus-visible:focus-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
 
 const ISSUE_ORDER: Array<EditionIssue["kind"]> = [
   "dayOutsideCalendar",
@@ -31,11 +45,11 @@ const ISSUE_ORDER: Array<EditionIssue["kind"]> = [
   "participantWithoutTea",
 ];
 
-const ISSUE_LABELS: Record<EditionIssue["kind"], string> = {
-  dayOutsideCalendar: "Días fuera del calendario",
-  enrolledWithoutDay: "Inscritos sin día",
-  freeDay: "Días libres",
-  participantWithoutTea: "Participantes sin té",
+const ISSUE_TITLES: Record<EditionIssue["kind"], (count: number) => string> = {
+  dayOutsideCalendar: (count) => (count === 1 ? "1 día fuera del calendario" : `${count} días fuera del calendario`),
+  enrolledWithoutDay: (count) => (count === 1 ? "1 inscrito sin día" : `${count} inscritos sin día`),
+  freeDay: (count) => (count === 1 ? "1 día libre" : `${count} días libres`),
+  participantWithoutTea: (count) => (count === 1 ? "1 participante sin té" : `${count} participantes sin té`),
 };
 
 function toIssueItem(issue: EditionIssue): string {
@@ -52,15 +66,12 @@ function toIssueItem(issue: EditionIssue): string {
   }
 }
 
-/** One line per kind of issue: a calendar with twenty empty days reads as one warning, not twenty. */
-function toIssueLines(issues: Array<EditionIssue>): Array<{ items: string; kind: EditionIssue["kind"] }> {
+/** One alert per kind of issue: a calendar with twenty empty days reads as one warning, not twenty. */
+function toIssueGroups(issues: Array<EditionIssue>): Array<{ items: Array<string>; kind: EditionIssue["kind"] }> {
   return ISSUE_ORDER.map((kind) => ({
-    items: issues
-      .filter((issue) => issue.kind === kind)
-      .map(toIssueItem)
-      .join(", "),
+    items: issues.filter((issue) => issue.kind === kind).map(toIssueItem),
     kind,
-  })).filter((line) => line.items !== "");
+  })).filter((group) => group.items.length > 0);
 }
 
 export default async function EditionPage({ params }: { params: Promise<{ year: string }> }) {
@@ -93,7 +104,7 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
     getDaySchedule(dayNumber, editionInfo, now).isReleased || (guessCounts.get(dayNumber) ?? 0) > 0;
   const acceptsEnrolments = edition.status !== EditionStatus.ARCHIVED;
 
-  const issueLines = toIssueLines(
+  const issueGroups = toIssueGroups(
     findEditionIssues(
       days,
       participations.map((participation) => ({
@@ -172,61 +183,100 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
   const usersNotEnrolled = users.filter((user) => !enrolledUserIds.has(user.id));
 
   return (
-    <div className="flex justify-center">
-      <div className="card w-100 lg:w-180 m-5 bg-base-100 shadow-xl p-5 flex flex-col gap-6">
-        <div>
-          <Link className="link text-sm" href="/editions">
-            ← Ediciones
+    <PageContainer className="xl:max-w-shell" width="wide">
+      <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
+        <CardHeader className="gap-3">
+          <Link
+            className={buttonVariants({ className: "justify-self-start", size: "sm", variant: "outline" })}
+            href="/editions"
+          >
+            <ArrowLeft aria-hidden="true" />
+            Ediciones
           </Link>
-          <h1 className="text-center text-xl font-bold tracking-tight md:text-3xl">{edition.name}</h1>
-          <p className="text-center text-sm">
-            Edición {edition.year} · {EDITION_STATUS_LABELS[edition.status]}
+          <h1 className="text-center font-display text-2xl sm:text-3xl">{edition.name}</h1>
+          <p className="flex flex-wrap items-center justify-center gap-2 text-sm">
+            Edición {edition.year}
+            <EditionStatusBadge status={edition.status} />
           </p>
-        </div>
+        </CardHeader>
 
-        <section aria-labelledby="edition-issues">
-          <h2 className="text-lg font-bold mb-2" id="edition-issues">
-            Avisos
-          </h2>
-          {issueLines.length === 0 ? (
-            <p>{participations.length === 0 ? "La edición todavía no tiene participantes." : "No falta nada."}</p>
-          ) : (
-            <ul className="list-disc pl-5">
-              {issueLines.map((line) => (
-                <li key={line.kind}>
-                  <span className="font-semibold">{ISSUE_LABELS[line.kind]}:</span> {line.items}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {/* From xl up the participants take the wide column and everything else stacks beside them. */}
+        <CardContent className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_auto_1fr] xl:gap-x-10">
+          <section aria-labelledby="edition-issues" className="xl:col-start-2">
+            <h2 className={SECTION_TITLE} id="edition-issues">
+              Avisos
+            </h2>
+            {issueGroups.length === 0 ? (
+              participations.length === 0 ? (
+                <p className="text-base">La edición todavía no tiene participantes.</p>
+              ) : (
+                // Rendered with the page, so not a live region: the registry's role="alert" would announce it.
+                <Alert role={undefined}>
+                  <CircleCheck aria-hidden="true" />
+                  <AlertTitle>No falta nada.</AlertTitle>
+                </Alert>
+              )
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {issueGroups.map((group) => (
+                  <li key={group.kind}>
+                    <Alert role={undefined} variant="warning">
+                      <TriangleAlert aria-hidden="true" />
+                      <AlertTitle>{ISSUE_TITLES[group.kind](group.items.length)}</AlertTitle>
+                      <AlertDescription className="break-words">{group.items.join(", ")}</AlertDescription>
+                    </Alert>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-        <section aria-labelledby="edition-participants">
-          <h2 className="text-lg font-bold mb-2" id="edition-participants">
-            Participantes ({rows.length})
-          </h2>
-          {rows.length === 0 ? (
-            <p>Todavía no hay nadie inscrito.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th className="w-1 px-1">Día</th>
-                    <th>Participante</th>
-                    <th>Té</th>
-                    <th className="w-1 px-1">
-                      <span className="sr-only">Ver el día</span>
-                    </th>
-                    <th className="w-1 px-1">
-                      <span className="sr-only">Quitar</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+          <section
+            aria-labelledby="edition-participants"
+            className="min-w-0 xl:col-start-1 xl:row-span-3 xl:row-start-1"
+          >
+            {/* Removing a participant with no row left to focus sends focus here. */}
+            <h2
+              className={`${SECTION_TITLE} rounded-sm focus-visible:focus-ring`}
+              id="edition-participants"
+              tabIndex={-1}
+            >
+              Participantes ({rows.length})
+            </h2>
+            {rows.length === 0 ? (
+              <p className="text-base">Todavía no hay nadie inscrito.</p>
+            ) : (
+              <>
+                <ItemGroup className="gap-2 md:hidden">
                   {rows.map((row) => (
-                    <tr key={row.id}>
-                      <td className="px-1">
+                    <Item
+                      className="bg-popover ring-1 ring-foreground/10"
+                      data-participant-row={row.id}
+                      key={row.id}
+                      role="listitem"
+                      size="sm"
+                    >
+                      <ItemContent className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-base leading-snug font-medium">
+                          {row.name}
+                          {row.isGuest && <Badge variant="secondary">Invitado</Badge>}
+                        </div>
+                      </ItemContent>
+                      <ParticipantActionsMenu
+                        canUnenrol={row.canUnenrol}
+                        dayId={row.dayId}
+                        editableTeaId={row.tea !== null && row.canEditTea ? row.tea.id : null}
+                        guestLink={row.hasGuestLink ? { token: row.guestToken } : null}
+                        name={row.name}
+                        participationId={row.id}
+                        teaName={row.tea?.name ?? null}
+                      />
+                      <ItemFooter>
+                        {row.tea === null ? (
+                          <span className="font-medium text-destructive">Falta el té</span>
+                        ) : (
+                          <span className="min-w-0 truncate text-muted-foreground">{row.tea.name}</span>
+                        )}
                         <ParticipantDaySelect
                           dayNumber={row.dayNumber}
                           days={calendarDays}
@@ -234,103 +284,141 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
                           name={row.name}
                           participationId={row.id}
                         />
-                      </td>
-                      <td>
-                        {row.name}
-                        {row.isGuest && <span className="badge badge-ghost badge-sm ml-2">Invitado</span>}
-                        {row.hasGuestLink && (
-                          <GuestLinkButtons name={row.name} participationId={row.id} token={row.guestToken} />
-                        )}
-                      </td>
-                      <td>
-                        {row.tea === null ? (
-                          "Falta"
-                        ) : row.canEditTea ? (
-                          <Link className="link" href={`/edit-tea-info/${row.tea.id}`}>
-                            {row.tea.name}
-                          </Link>
-                        ) : (
-                          row.tea.name
-                        )}
-                      </td>
-                      <td className="px-1">
-                        {row.dayId !== null && (
-                          <Link
-                            aria-label={`Ver el día ${row.dayNumber}`}
-                            className="link"
-                            href={`/teaDay/${row.dayId}?simulated=true`}
-                          >
-                            Ver
-                          </Link>
-                        )}
-                      </td>
-                      <td className="px-1">
-                        {row.canUnenrol && (
-                          <UnenrolParticipantButton
-                            name={row.name}
-                            participationId={row.id}
-                            teaName={row.tea?.name ?? null}
-                          />
-                        )}
-                      </td>
-                    </tr>
+                      </ItemFooter>
+                    </Item>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                </ItemGroup>
 
-        {unheldDays.length > 0 && (
-          <section aria-labelledby="edition-unheld-days">
-            <h2 className="text-lg font-bold mb-2" id="edition-unheld-days">
-              Días sin nadie
-            </h2>
-            <p className="text-sm mb-2">
-              Filas de días que no tiene nadie. Borrarlas no cambia el calendario, que va del 1 al número de
-              participantes.
-            </p>
-            <ul className="flex flex-col gap-2">
-              {unheldDays.map((day) => (
-                <li className="flex items-center justify-between gap-2" key={day.id}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{`Día ${day.dayNumber}`}</span>
-                    {day.isOutsideCalendar && (
-                      <span className="badge badge-warning badge-sm">Fuera del calendario</span>
-                    )}
-                    {day.isReleased && <span className="badge badge-ghost badge-sm">Abierto</span>}
-                    {day.guessCount > 0 && (
-                      <span className="badge badge-ghost badge-sm">
-                        {day.guessCount === 1 ? "1 apuesta" : `${day.guessCount} apuestas`}
-                      </span>
-                    )}
-                  </div>
-                  <DeleteDayButton
-                    dayId={day.id}
-                    dayNumber={day.dayNumber}
-                    guessCount={day.guessCount}
-                    isReleased={day.isReleased}
-                  />
-                </li>
-              ))}
-            </ul>
+                <div className="hidden md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-1 px-1">Día</TableHead>
+                        <TableHead>Participante</TableHead>
+                        <TableHead>Té</TableHead>
+                        <TableHead className="w-1 px-1">
+                          <span className="sr-only">Ver el día</span>
+                        </TableHead>
+                        <TableHead className="w-1 px-1">
+                          <span className="sr-only">Quitar</span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rows.map((row) => (
+                        <TableRow data-participant-row={row.id} key={row.id}>
+                          <TableCell className="px-1">
+                            <ParticipantDaySelect
+                              dayNumber={row.dayNumber}
+                              days={calendarDays}
+                              isOwnDayLocked={row.isOwnDayLocked}
+                              name={row.name}
+                              participationId={row.id}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {row.name}
+                              {row.isGuest && <Badge variant="secondary">Invitado</Badge>}
+                            </div>
+                            {row.hasGuestLink && (
+                              <GuestLinkButtons name={row.name} participationId={row.id} token={row.guestToken} />
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-normal">
+                            {row.tea === null ? (
+                              <span className="font-medium text-destructive">Falta</span>
+                            ) : row.canEditTea ? (
+                              <Link className={TEXT_LINK} href={`/edit-tea-info/${row.tea.id}`}>
+                                {row.tea.name}
+                              </Link>
+                            ) : (
+                              row.tea.name
+                            )}
+                          </TableCell>
+                          <TableCell className="px-1">
+                            {row.dayId !== null && (
+                              <Link
+                                aria-label={`Ver el día ${row.dayNumber}`}
+                                className={buttonVariants({ size: "sm", variant: "link" })}
+                                href={`/teaDay/${row.dayId}?simulated=true`}
+                              >
+                                Ver
+                              </Link>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-1">
+                            {row.canUnenrol && (
+                              <UnenrolParticipantButton
+                                name={row.name}
+                                participationId={row.id}
+                                teaName={row.tea?.name ?? null}
+                              />
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            )}
           </section>
-        )}
 
-        <section aria-labelledby="edition-enrol">
-          <h2 className="text-lg font-bold mb-2" id="edition-enrol">
-            Inscribir
-          </h2>
-          {acceptsEnrolments ? (
-            <div className="flex flex-col gap-4">
-              <EnrolUserForm users={usersNotEnrolled} year={year} />
-              <EnrolGuestForm year={year} />
-            </div>
-          ) : (
-            <p>La edición está archivada y ya no admite inscripciones.</p>
+          {unheldDays.length > 0 && (
+            <section aria-labelledby="edition-unheld-days" className="xl:col-start-2">
+              <h2 className={SECTION_TITLE} id="edition-unheld-days">
+                Días sin nadie
+              </h2>
+              <p className="mb-3 text-sm text-muted-foreground">
+                Filas de días que no tiene nadie. Borrarlas no cambia el calendario, que va del 1 al número de
+                participantes.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {unheldDays.map((day) => (
+                  <li className="flex items-center justify-between gap-2" key={day.id}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{`Día ${day.dayNumber}`}</span>
+                      {day.isOutsideCalendar && (
+                        <Badge variant="outline">
+                          <TriangleAlert aria-hidden="true" />
+                          Fuera del calendario
+                        </Badge>
+                      )}
+                      {day.isReleased && <Badge variant="secondary">Abierto</Badge>}
+                      {day.guessCount > 0 && (
+                        <Badge variant="secondary">
+                          {day.guessCount === 1 ? "1 adivinación" : `${day.guessCount} adivinaciones`}
+                        </Badge>
+                      )}
+                    </div>
+                    <DeleteDayButton
+                      dayId={day.id}
+                      dayNumber={day.dayNumber}
+                      guessCount={day.guessCount}
+                      isReleased={day.isReleased}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </section>
-      </div>
-    </div>
+
+          <section aria-labelledby="edition-enrol" className="xl:col-start-2">
+            <h2 className={SECTION_TITLE} id="edition-enrol">
+              Inscribir
+            </h2>
+            {acceptsEnrolments ? (
+              <div className="flex flex-col gap-5">
+                <EnrolUserForm users={usersNotEnrolled} year={year} />
+                <EnrolGuestForm year={year} />
+              </div>
+            ) : (
+              <p className="text-base">La edición está archivada y ya no admite inscripciones.</p>
+            )}
+          </section>
+        </CardContent>
+      </Card>
+    </PageContainer>
   );
 }

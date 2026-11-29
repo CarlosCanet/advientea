@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
+import { MAX_IMAGE_BYTES } from "@/lib/image-budget";
 import { updateProfileFormSchema } from "@/lib/schemas/auth";
-import { MAX_IMAGE_BYTES } from "@/lib/tea-image-limits";
 
 const TOO_LARGE = "Tamaño de imagen demasiado grande (max 2 MB).";
 

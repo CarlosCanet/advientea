@@ -185,6 +185,8 @@ export async function signin(
 
 const RESEND_FAILED_MESSAGE = "No se pudo reenviar el enlace. Inténtalo de nuevo.";
 
+// useActionState hands every action the previous state and the form data; this one needs neither.
+/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Public on purpose: the account cannot sign in until its email is confirmed. Only the signed cookie written at
  * sign-up or sign-in authorises it, and the address comes from that cookie, never from the form.
@@ -193,6 +195,7 @@ export async function resendVerificationEmailAction(
   prevState: ResendVerificationActionResponse,
   formData: FormData,
 ): Promise<ResendVerificationActionResponse> {
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const now = Date.now();
   const pending = await readVerificationPending(now);
   if (!pending) {
@@ -468,6 +471,8 @@ export async function updateUserProfile(
       await deleteAsset(currentImageId);
     }
     revalidatePath("/profile");
+    // The navbar avatar and the home page's photo nudge read the profile on every page.
+    revalidatePath("/", "layout");
     return { message: "Perfil actualizado", success: true };
   } catch (error: unknown) {
     const isGuardError = error instanceof UnauthenticatedError || error instanceof ForbiddenError;
@@ -486,10 +491,29 @@ export async function updateUserProfile(
       await deleteAsset(newImageId);
     }
     let message = "No se pudo actualizar el perfil. Inténtalo de nuevo.";
-    if (isGuardError || isRateLimited) message = error.message;
-    else if (isWrongPassword) message = "La contraseña actual no es correcta.";
-    else if (isDuplicateUsername) message = "Ese nombre de usuario ya está en uso.";
-    if (passwordChanged) message = `Contraseña actualizada, pero el resto del perfil no se pudo guardar: ${message}`;
-    return { inputs, message, success: false };
+    let field: "currentPassword" | "username" | undefined;
+    if (isGuardError || isRateLimited) {
+      message = error.message;
+    } else if (isWrongPassword) {
+      message = "La contraseña actual no es correcta.";
+      field = "currentPassword";
+    } else if (isDuplicateUsername) {
+      message = "Ese nombre de usuario ya está en uso.";
+      field = "username";
+    }
+    const errors: UpdateProfileActionResponse["errors"] = field
+      ? { errors: [], properties: { [field]: { errors: [message] } } }
+      : undefined;
+    if (passwordChanged) {
+      message = `Contraseña actualizada, pero el resto del perfil no se pudo guardar: ${message}`;
+    }
+    return {
+      ...(errors ? { errors } : {}),
+      inputs,
+      message,
+      // The old password is no longer valid, so the form must not send it again.
+      ...(passwordChanged ? { passwordChanged } : {}),
+      success: false,
+    };
   }
 }

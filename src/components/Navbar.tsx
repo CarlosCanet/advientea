@@ -1,105 +1,99 @@
 import Image from "next/image";
 import Link from "next/link";
-import { RxHamburgerMenu } from "react-icons/rx";
+
+import type { NavUser } from "@/components/navigation/navigation";
 
 import { signout } from "@/app/actions/authActions";
+import DesktopNav from "@/components/navigation/DesktopNav";
+import MobileNav from "@/components/navigation/MobileNav";
+import NavbarHeader from "@/components/navigation/NavbarHeader";
+import { ON_BRAND_GHOST } from "@/components/navigation/navigation";
+import ProfileMenu from "@/components/navigation/ProfileMenu";
+import { buttonVariants } from "@/components/ui/button";
 import { Role } from "@/generated/prisma/enums";
 import { getActiveEdition, getSession } from "@/lib/dal";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { DEFAULT_IMAGE_PROFILE } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
-import ProfileImage from "./ui/ProfileImage";
+const SIGNOUT_FORM_ID = "signout";
+
+// Only managers get a subtitle: for everyone else the role says nothing they don't know.
+const ROLE_SUBTITLES: Partial<Record<Role, string>> = {
+  [Role.ADMIN]: "Administración",
+  [Role.EXECUTEAVE]: "Gestión del calendario",
+};
 
 async function Navbar() {
   const session = await getSession();
   const edition = await getActiveEdition();
   const viewer = toViewer(session);
-  const isManager = viewer?.role === Role.ADMIN || viewer?.role === Role.EXECUTEAVE;
-  const canSeeRanking = edition ? await isEditionInsider(viewer, edition.year) : isManager;
+  const canManage = viewer?.role === Role.ADMIN || viewer?.role === Role.EXECUTEAVE;
+  const canSeeRanking = edition ? await isEditionInsider(viewer, edition.year) : canManage;
+  const user: NavUser | null = session
+    ? {
+        image: session.user.image || DEFAULT_IMAGE_PROFILE,
+        name: session.user.name,
+        subtitle: ROLE_SUBTITLES[session.user.role] ?? null,
+        username: session.user.username,
+      }
+    : null;
 
   return (
-    <nav className="navbar bg-neutral shadow-sm fixed z-50 h-16">
-      <div className="navbar-start ml-4">
-        <Link className="btn btn-ghost btn-circle btn-xl text-xl text-neutral-content w-12 h-12" href="/">
-          <Image alt="Logo de advienté" height={48} src="/LogoAdvientea.png" width={48} />
-        </Link>
-      </div>
-      <div className="navbar-center">
-        <Link className="btn btn-ghost text-xl text-neutral-content" href="/">
-          <div>
+    <NavbarHeader className="fixed inset-x-0 top-0 z-50 h-(--navbar-height) bg-brand px-4 text-brand-foreground shadow-sm sm:px-6">
+      <nav
+        aria-label="Principal"
+        className="mx-auto flex h-full max-w-shell items-center gap-2 md:gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr]"
+      >
+        <Link
+          className={cn(
+            buttonVariants({ variant: "ghost" }),
+            "h-12 min-w-0 shrink gap-2 pr-3 pl-1.5 font-display text-2xl font-normal md:text-xl lg:min-w-fit lg:justify-self-start lg:text-2xl pointer-coarse:h-12",
+            ON_BRAND_GHOST,
+          )}
+          href="/"
+        >
+          <Image alt="" className="size-9" height={36} src="/LogoAdvientea.png" width={36} />
+          {/* Griffy has no italic: the slanted "té" overhangs its box, and the padding keeps truncate from clipping it. */}
+          <span className="truncate pr-[0.2em]">
             Advien<i>té</i> {edition?.year}
-          </div>
+          </span>
         </Link>
-      </div>
-      <div className="navbar-end mr-4">
-        <div className="dropdown dropdown-end">
-          <div className="btn btn-ghost btn-circle text-neutral-content" role="button" tabIndex={0}>
-            {session ? (
-              <div>
-                <ProfileImage image={session.user.image || DEFAULT_IMAGE_PROFILE} name={session.user.name} />
-              </div>
-            ) : (
-              <RxHamburgerMenu />
-            )}
-          </div>
-          {/* <ul tabIndex={-1} className="menu menu-sm dropdown-content bg-base-100 rounded-box z-1 mt-3 w-30 p-2 shadow"> */}
-          <ul
-            className="menu menu-sm dropdown-content bg-base-100 rounded-box z-1 mt-3 w-max min-w-28 whitespace-nowrap px-2 py-2 shadow items-end"
-            tabIndex={-1}
-          >
-            {session && (
-              <li className="menu-title -ml-2 px-4">
-                <Link href="/profile">¡Hola, {session.user.username}!</Link>
-              </li>
-            )}
-            <li>
-              <Link href="/teaDay">Advienté</Link>
-            </li>
-            {!session && (
-              <li>
-                <Link href="/sign-in">Login</Link>
-              </li>
-            )}
-            {!session && (
-              <li>
-                <Link href="/sign-up">Registro</Link>
-              </li>
-            )}
-            {canSeeRanking && (
-              <li>
-                <Link href="/ranking">Ranking</Link>
-              </li>
-            )}
-            {session && (
-              <li>
-                <Link href="/profile">Perfil</Link>
-              </li>
-            )}
-            {/* <li><Link href="/teaDay">Té del día</Link></li> */}
-            {session && (
-              <li>
-                <Link href="/my-tea">Mi té</Link>
-              </li>
-            )}
-            {session && (session.user.role === Role.ADMIN || session.user.role === Role.EXECUTEAVE) && (
-              <li>
-                <Link href="/editions">Ediciones</Link>
-              </li>
-            )}
-            <li>
-              <Link href="/timer">Temporizador</Link>
-            </li>
-            {session && (
-              <li>
-                <form action={signout}>
-                  <button type="submit">Cerrar sesión</button>
-                </form>
-              </li>
-            )}
-          </ul>
+
+        <DesktopNav canManage={canManage} canSeeRanking={canSeeRanking} signedIn={user !== null} />
+
+        <div className="ml-auto flex shrink-0 items-center gap-2 lg:justify-self-end">
+          {user ? (
+            <div className="hidden md:block">
+              <ProfileMenu signoutFormId={SIGNOUT_FORM_ID} user={user} />
+            </div>
+          ) : (
+            <div className="hidden items-center gap-2 md:flex">
+              <Link
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  "border-brand-foreground/60 text-brand-foreground",
+                  ON_BRAND_GHOST,
+                )}
+                href="/sign-up"
+              >
+                Crear cuenta
+              </Link>
+              <Link
+                className={cn(buttonVariants(), "bg-honey text-honey-foreground hover:bg-honey/85")}
+                href="/sign-in"
+              >
+                Entrar
+              </Link>
+            </div>
+          )}
+          <MobileNav canManage={canManage} canSeeRanking={canSeeRanking} signoutFormId={SIGNOUT_FORM_ID} user={user} />
         </div>
-      </div>
-    </nav>
+
+        {/* The form lives outside the popups: a menu or sheet unmounts its content before a nested form could submit. */}
+        {user && <form action={signout} className="hidden" id={SIGNOUT_FORM_ID} />}
+      </nav>
+    </NavbarHeader>
   );
 }
 export default Navbar;

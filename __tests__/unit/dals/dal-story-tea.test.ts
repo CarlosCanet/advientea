@@ -29,6 +29,7 @@ describe("DAL StoryTea", () => {
         addMilk: true,
         canReinfuse: true,
         createdAt: new Date(),
+        description: null,
         hasTheine: true,
         id: "tea-1",
         infusionTime: 3,

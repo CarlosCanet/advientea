@@ -274,6 +274,94 @@ describe("Tea service", () => {
       });
     });
 
+    describe("Guess window: guessing opens with part 1 at 07:00", () => {
+      // Day 3 of an active 2026 edition whose last day is 24, so day 3's names are not revealed at 20:00.
+      beforeEach(() => {
+        vi.mocked(getEditionInfo).mockResolvedValue({ lastDayNumber: 24, status: EditionStatus.ACTIVE, year: 2026 });
+        mockGuessInDB("user-owner", 3, 2026);
+      });
+
+      it.each([
+        { expectedPerson: false, expectedTea: false, moment: "2026-12-03T06:59:00+01:00", name: "3 Dec at 06:59" },
+        { expectedPerson: true, expectedTea: true, moment: "2026-12-03T07:00:00+01:00", name: "3 Dec at 07:00" },
+        { expectedPerson: true, expectedTea: true, moment: "2026-12-03T19:59:00+01:00", name: "3 Dec at 19:59" },
+        { expectedPerson: true, expectedTea: false, moment: "2026-12-03T20:00:00+01:00", name: "3 Dec at 20:00" },
+        { expectedPerson: false, expectedTea: false, moment: "2026-12-02T12:00:00+01:00", name: "2 Dec" },
+      ])("$name: tea $expectedTea, person $expectedPerson", async ({ expectedPerson, expectedTea, moment }) => {
+        vi.setSystemTime(new Date(moment));
+        expect(await canUserGuessTea("day-3", player)).toBe(expectedTea);
+        expect(await canUserGuessPerson("day-3", player)).toBe(expectedPerson);
+      });
+
+      it.each([
+        { moment: "2026-12-03T00:00:00+01:00", name: "at midnight, when the day opens" },
+        { moment: "2026-12-03T06:00:00+01:00", name: "at 06:00" },
+      ])("should refuse both guesses on the day itself $name", async ({ moment }) => {
+        vi.setSystemTime(new Date(moment));
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(false);
+      });
+
+      it("should refuse both guesses on a day that has not opened yet", async () => {
+        vi.setSystemTime(new Date("2026-11-29T12:00:00+01:00"));
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(false);
+      });
+
+      it("should keep the person guess open on a past day, early in the morning, until the names are revealed", async () => {
+        vi.setSystemTime(new Date("2026-12-04T03:00:00+01:00"));
+        expect(await canUserGuessTea("day-3", player)).toBe(false);
+        expect(await canUserGuessPerson("day-3", player)).toBe(true);
+      });
+
+      describe("existing rules still hold inside the window", () => {
+        beforeEach(() => {
+          vi.setSystemTime(new Date("2026-12-03T07:00:00+01:00"));
+        });
+
+        it("should refuse both guesses without a tea", async () => {
+          mockGuessInDB("user-owner", 3, 2026, false);
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
+        });
+
+        it("should refuse both guesses to the tea's bringer", async () => {
+          expect(await canUserGuessTea("day-3", owner)).toBe(false);
+          expect(await canUserGuessPerson("day-3", owner)).toBe(false);
+        });
+
+        it("should allow both guesses on an anonymous (guest) day", async () => {
+          mockGuessInDB(null, 3, 2026);
+          expect(await canUserGuessTea("day-3", player)).toBe(true);
+          expect(await canUserGuessPerson("day-3", player)).toBe(true);
+        });
+      });
+
+      describe("on the edition's last day", () => {
+        beforeEach(() => {
+          vi.mocked(getEditionInfo).mockResolvedValue({ lastDayNumber: 3, status: EditionStatus.ACTIVE, year: 2026 });
+        });
+
+        it("should refuse both guesses before 07:00", async () => {
+          vi.setSystemTime(new Date("2026-12-03T06:59:00+01:00"));
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
+        });
+
+        it("should allow both guesses at 19:59", async () => {
+          vi.setSystemTime(new Date("2026-12-03T19:59:00+01:00"));
+          expect(await canUserGuessTea("day-3", player)).toBe(true);
+          expect(await canUserGuessPerson("day-3", player)).toBe(true);
+        });
+
+        it("should refuse both guesses at 20:00, when the tea and the names are revealed", async () => {
+          vi.setSystemTime(new Date("2026-12-03T20:00:00+01:00"));
+          expect(await canUserGuessTea("day-3", player)).toBe(false);
+          expect(await canUserGuessPerson("day-3", player)).toBe(false);
+        });
+      });
+    });
+
     describe.each([
       { canUserGuess: canUserGuessTea, name: "canUserGuessTea" },
       { canUserGuess: canUserGuessPerson, name: "canUserGuessPerson" },
