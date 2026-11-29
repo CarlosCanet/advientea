@@ -38,7 +38,7 @@ export default function SignInForm({ notice }: SignInFormProps) {
           <h1 className="font-display text-3xl">Entrar</h1>
         </CardTitle>
         <CardDescription className="text-base text-foreground">
-          Entra con tu email para descubrir el té de cada día.
+          Entra con tu email para descubrir el <span className="italic">té</span> de cada día.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">

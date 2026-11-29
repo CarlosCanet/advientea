@@ -46,7 +46,7 @@ export default function SignUpForm() {
           <h1 className="font-display text-3xl">Crear cuenta</h1>
         </CardTitle>
         <CardDescription className="text-base text-foreground">
-          Con tu cuenta podrás adivinar los tés y contar la historia del tuyo.
+          Con tu cuenta podrás adivinar los <span className="italic">tés</span> y contar la historia del tuyo.
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -71,10 +71,10 @@ export default function AvatarNudge({ focusAfterDismissId, userId }: AvatarNudge
   return (
     <Alert className="w-full shadow-sm" role={undefined}>
       <Camera aria-hidden="true" />
-      <AlertTitle className="text-base">Añade tu foto para que los demás te reconozcan.</AlertTitle>
+      <AlertTitle className="text-base">Sube una foto que te represente.</AlertTitle>
       <div className="col-start-2 mt-3 flex flex-wrap gap-2">
         <Link className={buttonVariants({ size: "sm" })} href="/profile">
-          Añadir foto
+          Subir foto
         </Link>
         <Button onClick={dismiss} size="sm" variant="ghost">
           Ahora no

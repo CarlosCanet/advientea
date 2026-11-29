@@ -1,10 +1,12 @@
 import type { NavItem } from "@/components/navigation/navigation";
 
+import BrandText from "@/components/BrandText";
+
 /** A section's name, with its `italicPrefix` in italics. */
 function NavLabel({ item }: { item: NavItem }) {
   const { italicPrefix, label } = item;
   if (!italicPrefix || !label.startsWith(italicPrefix)) {
-    return label;
+    return <BrandText>{label}</BrandText>;
   }
   return (
     <span>

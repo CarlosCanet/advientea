@@ -30,6 +30,11 @@ export function toHourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
+/** An hour as people read it in the app: always with its «h», e.g. "07:00 h". `toHourLabel` stays for `dateTime`. */
+export function toHourText(hour: number): string {
+  return `${toHourLabel(hour)} h`;
+}
+
 /** The Madrid hours at which something can be revealed: a day opens at 0, then every gate in `HOURS`. */
 export const REVEAL_HOURS: ReadonlyArray<number> = [...new Set([0, ...Object.values(HOURS)])].toSorted((a, b) => a - b);
 

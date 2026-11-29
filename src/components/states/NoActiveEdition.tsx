@@ -31,7 +31,7 @@ export default async function NoActiveEdition() {
         <EmptyContent className="flex-row flex-wrap justify-center gap-3">
           {hasTeaToPrepare && (
             <Link className={buttonVariants()} href="/my-tea">
-              Mientras tanto, prepara tu té
+              Mientras tanto, prepara tu <span className="italic">Té</span>
             </Link>
           )}
           <Link className={buttonVariants({ variant: hasTeaToPrepare ? "outline" : "default" })} href="/">

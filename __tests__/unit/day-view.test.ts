@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditionStatus } from "@/generated/prisma/enums";
-import { type EditionInfo, HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { type EditionInfo, HOURS, toHourLabel, toHourText } from "@/lib/advientea-rules";
 import {
   getGuessCardState,
   getTodayDayNumber,
@@ -10,6 +10,7 @@ import {
   type PlayedGuessSchedule,
   toDayDateLabel,
   toDayOpeningLabel,
+  toFullDateLabel,
   toNameRevealLabel,
   toPlayedGuessText,
 } from "@/lib/day-view";
@@ -276,33 +277,33 @@ describe("toNameRevealLabel", () => {
   });
 
   it("reveals the names of a 24-day edition on 24 December at 20:00", () => {
-    expect(toNameRevealLabel(2026, 24)).toBe("Se desvela el 24 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 24)).toBe("Se desvela el 24 de diciembre a las 20:00 h");
   });
 
   it("reveals the names of a 25-day edition on 25 December at 20:00", () => {
-    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00 h");
   });
 
   it("reveals the names of a 31-day edition on 31 December at 20:00", () => {
-    expect(toNameRevealLabel(2026, 31)).toBe("Se desvela el 31 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 31)).toBe("Se desvela el 31 de diciembre a las 20:00 h");
   });
 
   it("rolls a last day 32 into 1 January", () => {
-    expect(toNameRevealLabel(2026, 32)).toBe("Se desvela el 1 de enero a las 20:00");
+    expect(toNameRevealLabel(2026, 32)).toBe("Se desvela el 1 de enero a las 20:00 h");
   });
 
   it("rolls a last day 33 into 2 January", () => {
-    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00");
+    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00 h");
   });
 
   it("writes single-digit days without a leading zero", () => {
-    expect(toNameRevealLabel(2026, 6)).toBe("Se desvela el 6 de diciembre a las 20:00");
-    expect(toNameRevealLabel(2026, 40)).toBe("Se desvela el 9 de enero a las 20:00");
+    expect(toNameRevealLabel(2026, 6)).toBe("Se desvela el 6 de diciembre a las 20:00 h");
+    expect(toNameRevealLabel(2026, 40)).toBe("Se desvela el 9 de enero a las 20:00 h");
   });
 
   it("always uses 20:00 as the hour", () => {
     for (const lastDayNumber of [1, 6, 24, 25, 31, 32, 33, 40]) {
-      expect(toNameRevealLabel(2026, lastDayNumber)).toMatch(/ a las 20:00$/);
+      expect(toNameRevealLabel(2026, lastDayNumber)).toMatch(/ a las 20:00 h$/);
     }
   });
 
@@ -312,12 +313,12 @@ describe("toNameRevealLabel", () => {
     expect(label).not.toContain("2026");
     expect(label).not.toContain("2027");
     expect(label).not.toMatch(/lunes|martes|miércoles|jueves|viernes|sábado|domingo/);
-    expect(label).toMatch(/\d$/);
+    expect(label).toMatch(/\d h$/);
   });
 
   it("gives the same label in another edition year", () => {
-    expect(toNameRevealLabel(2025, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
-    expect(toNameRevealLabel(2027, 33)).toBe("Se desvela el 2 de enero a las 20:00");
+    expect(toNameRevealLabel(2025, 25)).toBe("Se desvela el 25 de diciembre a las 20:00 h");
+    expect(toNameRevealLabel(2027, 33)).toBe("Se desvela el 2 de enero a las 20:00 h");
   });
 
   it("gives the same labels in UTC, Pacific/Kiritimati (UTC+14) and Pacific/Pago_Pago (UTC-11)", () => {
@@ -333,12 +334,12 @@ describe("toNameRevealLabel", () => {
     const inPagoPago = lastDayNumbers.map((lastDayNumber) => toNameRevealLabel(2026, lastDayNumber));
 
     const expected = [
-      "Se desvela el 6 de diciembre a las 20:00",
-      "Se desvela el 24 de diciembre a las 20:00",
-      "Se desvela el 25 de diciembre a las 20:00",
-      "Se desvela el 31 de diciembre a las 20:00",
-      "Se desvela el 1 de enero a las 20:00",
-      "Se desvela el 2 de enero a las 20:00",
+      "Se desvela el 6 de diciembre a las 20:00 h",
+      "Se desvela el 24 de diciembre a las 20:00 h",
+      "Se desvela el 25 de diciembre a las 20:00 h",
+      "Se desvela el 31 de diciembre a las 20:00 h",
+      "Se desvela el 1 de enero a las 20:00 h",
+      "Se desvela el 2 de enero a las 20:00 h",
     ];
     expect(inUtc).toEqual(expected);
     expect(inKiritimati).toEqual(expected);
@@ -349,13 +350,13 @@ describe("toNameRevealLabel", () => {
     vi.useFakeTimers();
 
     vi.setSystemTime(new Date("2020-06-15T03:00:00Z"));
-    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00 h");
 
     vi.setSystemTime(new Date("2026-12-25T19:59:59Z"));
-    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00");
+    expect(toNameRevealLabel(2026, 25)).toBe("Se desvela el 25 de diciembre a las 20:00 h");
 
     vi.setSystemTime(new Date("2027-01-02T23:00:00Z"));
-    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00");
+    expect(toNameRevealLabel(2026, 33)).toBe("Se desvela el 2 de enero a las 20:00 h");
   });
 });
 
@@ -444,10 +445,10 @@ describe("getTodayDayNumber", () => {
 });
 
 describe("toPlayedGuessText", () => {
-  const BEFORE_PART1 = "A partir de las 07:00 los demás adivinarán tu té y quién lo trae.";
-  const GUESSING_TODAY = "Hoy los demás adivinan tu té y quién lo trae.";
-  const TEA_REVEALED = "Tu té ya se ha desvelado; los demás aún pueden adivinar quién lo trae.";
-  const ALL_REVEALED = "Los demás ya adivinaron tu té y quién lo trae.";
+  const BEFORE_PART1 = "A partir de las 07:00 h los demás adivinarán tu té y su ProponenTé.";
+  const GUESSING_TODAY = "Hoy los demás adivinan tu té y su ProponenTé.";
+  const TEA_REVEALED = "Tu té ya se ha desvelado; los demás aún pueden adivinar su ProponenTé.";
+  const ALL_REVEALED = "Los demás ya adivinaron tu té y su ProponenTé.";
 
   function schedule(overrides: Partial<PlayedGuessSchedule> = {}): PlayedGuessSchedule {
     return { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true, ...overrides };
@@ -461,7 +462,7 @@ describe("toPlayedGuessText", () => {
 
   it("takes the hour from the part 1 schedule", () => {
     expect(toHourLabel(HOURS.PART1)).toBe("07:00");
-    expect(toPlayedGuessText(schedule({ isPart1Released: false }))).toContain(`las ${toHourLabel(HOURS.PART1)} `);
+    expect(toPlayedGuessText(schedule({ isPart1Released: false }))).toContain(`las ${toHourText(HOURS.PART1)} `);
   });
 
   it("says the others guess today once part 1 is out and the tea is not", () => {
@@ -519,5 +520,74 @@ describe("toPlayedGuessText", () => {
 
       expect(toPlayedGuessText(input), JSON.stringify(input)).toBe(expected(input));
     }
+  });
+});
+
+describe("toFullDateLabel", () => {
+  const originalTimeZone = process.env.TZ;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalTimeZone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTimeZone;
+    }
+  });
+
+  it.each([
+    [2026, 3, "3 de diciembre de 2026"],
+    [2026, 31, "31 de diciembre de 2026"],
+    [2026, 32, "1 de enero de 2027"],
+    [2026, 38, "7 de enero de 2027"],
+  ])("labels edition %i, day %i, as «%s»", (year, dayNumber, label) => {
+    expect(toFullDateLabel(year, dayNumber)).toBe(label);
+  });
+
+  it("labels the first day of the edition", () => {
+    expect(toFullDateLabel(2026, 1)).toBe("1 de diciembre de 2026");
+    expect(toFullDateLabel(2025, 1)).toBe("1 de diciembre de 2025");
+  });
+
+  it("writes single-digit days without a leading zero and the month in lowercase", () => {
+    const label = toFullDateLabel(2026, 5);
+
+    expect(label).toBe("5 de diciembre de 2026");
+    expect(label).not.toMatch(/\b0\d/);
+    expect(label).toBe(label.toLowerCase());
+  });
+
+  it("carries the year into January", () => {
+    expect(toFullDateLabel(2025, 33)).toBe("2 de enero de 2026");
+    expect(toFullDateLabel(2027, 40)).toBe("9 de enero de 2028");
+  });
+
+  it("gives the same labels in UTC, Pacific/Kiritimati (UTC+14) and Pacific/Pago_Pago (UTC-11)", () => {
+    const dayNumbers = [1, 3, 31, 32, 38];
+    const labelsIn = (timeZone: string) => {
+      process.env.TZ = timeZone;
+      return dayNumbers.map((dayNumber) => toFullDateLabel(2026, dayNumber));
+    };
+
+    const expected = [
+      "1 de diciembre de 2026",
+      "3 de diciembre de 2026",
+      "31 de diciembre de 2026",
+      "1 de enero de 2027",
+      "7 de enero de 2027",
+    ];
+    expect(labelsIn("UTC")).toEqual(expected);
+    expect(labelsIn("Pacific/Kiritimati")).toEqual(expected);
+    expect(labelsIn("Pacific/Pago_Pago")).toEqual(expected);
+  });
+
+  it("does not depend on the current time", () => {
+    vi.useFakeTimers();
+
+    vi.setSystemTime(new Date("2020-06-15T03:00:00Z"));
+    expect(toFullDateLabel(2026, 32)).toBe("1 de enero de 2027");
+
+    vi.setSystemTime(new Date("2026-12-31T23:59:59Z"));
+    expect(toFullDateLabel(2026, 31)).toBe("31 de diciembre de 2026");
   });
 });
