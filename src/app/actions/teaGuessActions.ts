@@ -92,7 +92,7 @@ export async function submitTeaGuess(
       return { inputs, message: "Ese día no existe", success: false };
     }
     await createTeaGuess(userId, dayId, next.guess, calculateGuessScore(dayAnswer, next.guess));
-    revalidatePath("/teaDay");
+    revalidatePath(`/teaDay/${dayId}`);
 
     return { message: "Respuesta guardada", success: true };
   } catch (error: unknown) {

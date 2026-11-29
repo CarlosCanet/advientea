@@ -480,7 +480,19 @@ describe("submitTeaGuess", () => {
         teaType: TeaType.ROOIBOS,
         teaTypeAnsweredAt: MORNING,
       });
-      expect(revalidatePath).toHaveBeenCalledWith("/teaDay");
+      expect(revalidatePath).toHaveBeenCalledTimes(1);
+      expect(revalidatePath).toHaveBeenCalledWith(`/teaDay/${DAY_ID}`);
+    });
+
+    it("revalidates the page of the day it was sent for, never the list", async () => {
+      const otherDayId = "day-2026-7";
+
+      const result = await submitTeaGuess(otherDayId, null, toForm(fullGuess));
+
+      expect(result.success, result.message).toBe(true);
+      expect(revalidatePath).toHaveBeenCalledTimes(1);
+      expect(revalidatePath).toHaveBeenCalledWith(`/teaDay/${otherDayId}`);
+      expect(revalidatePath).not.toHaveBeenCalledWith("/teaDay");
     });
 
     it("scores a full right guess in the morning with every point", async () => {
