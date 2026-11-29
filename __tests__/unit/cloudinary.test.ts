@@ -1,9 +1,12 @@
 import { v2 as cloudinary, UploadApiResponse } from "cloudinary";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { assetFolder, deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { DEFAULT_IMAGE_PROFILE } from "@/lib/types";
 
+const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
+
+vi.mock("@sentry/nextjs", () => ({ captureException }));
 vi.mock("cloudinary", () => ({
   v2: {
     config: vi.fn(),
@@ -15,8 +18,10 @@ vi.mock("cloudinary", () => ({
 }));
 
 describe("Cloudinary integration", () => {
+  let consoleError: MockInstance<typeof console.error>;
+
   beforeAll(() => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   beforeEach(() => {
@@ -77,6 +82,23 @@ describe("Cloudinary integration", () => {
 
       expect(await uploadImage(png, { kind: "avatars" })).toBeUndefined();
     });
+
+    it("logs the rejection with its prefix and reports it to Sentry", async () => {
+      const failure = new Error("Invalid image file");
+      vi.mocked(cloudinary.uploader.upload).mockRejectedValueOnce(failure);
+
+      await uploadImage(png, { kind: "avatars" });
+
+      expect(consoleError.mock.calls).toStrictEqual([["[uploadImage] failed", failure]]);
+      expect(captureException.mock.calls).toStrictEqual([[failure, { tags: { where: "[uploadImage] failed" } }]]);
+    });
+
+    it("reports nothing when the upload succeeds", async () => {
+      await uploadImage(png, { kind: "avatars" });
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+    });
   });
 
   describe("deleteAsset", () => {
@@ -134,6 +156,39 @@ describe("Cloudinary integration", () => {
       const result = await deleteAsset("advientea-local/avatars/gone");
 
       expect(result?.result).toBe("not found");
+    });
+
+    it("logs a Cloudinary failure with its prefix and reports it to Sentry, without throwing", async () => {
+      const failure = new Error("Cloudinary unavailable");
+      vi.mocked(cloudinary.uploader.destroy).mockRejectedValueOnce(failure);
+
+      await deleteAsset("advientea-local/avatars/axvcr1ufv0gpdmwbebmc");
+
+      expect(consoleError.mock.calls).toStrictEqual([["[deleteAsset] failed", failure]]);
+      expect(captureException.mock.calls).toStrictEqual([[failure, { tags: { where: "[deleteAsset] failed" } }]]);
+    });
+
+    it("reports a refused asset to Sentry as an error named after the refusal", async () => {
+      vi.stubEnv("VERCEL_ENV", "preview");
+
+      await deleteAsset("advientea/2025-Caoslendario/avatars/axvcr1ufv0gpdmwbebmc");
+
+      expect(consoleError).toHaveBeenCalledOnce();
+      const [where, ...rest] = consoleError.mock.calls[0];
+      expect(String(where).startsWith("[deleteAsset] refused")).toBe(true);
+      expect(rest).toStrictEqual([]);
+      expect(captureException).toHaveBeenCalledOnce();
+      const [captured, context] = captureException.mock.calls[0];
+      expect(captured).toBeInstanceOf(Error);
+      expect((captured as Error).message).toBe(where);
+      expect(context).toStrictEqual({ tags: { where } });
+    });
+
+    it("reports nothing when the deletion succeeds", async () => {
+      await deleteAsset("advientea-local/avatars/axvcr1ufv0gpdmwbebmc");
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
     });
   });
 });

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getGuestParticipationByToken, getOpenParticipationByUserId, getTeaById, requireSession } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
+import { reportError } from "@/lib/report-error";
 import { teaFormSchema } from "@/lib/schemas/tea";
 import { saveTeaForParticipation, TeaSubmission } from "@/lib/services/participation-tea-service";
 import { TeaFormData, TeaFormInputs, TeaInfoActionResponse } from "@/lib/types";
@@ -130,7 +131,7 @@ function toTeaFailure(
   if (isExpected) {
     console.warn(`[${action}] rejected: ${error.name} — ${error.message}`);
   } else {
-    console.error(`[${action}] unexpected error`, error);
+    reportError(`[${action}] unexpected error`, error);
   }
   return toTeaRefusal(isExpected ? error.message : fallback, inputs);
 }

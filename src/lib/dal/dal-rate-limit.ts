@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { reportError } from "@/lib/report-error";
 
 export async function consumeRateLimit(key: string, max: number, windowSeconds: number): Promise<boolean> {
   const rows = await prisma.$queryRaw<Array<{ count: number }>>`
@@ -22,7 +23,7 @@ export async function consumeRateLimit(key: string, max: number, windowSeconds: 
       await prisma.$executeRaw`DELETE FROM "RateLimit" WHERE "windowStart" < now() - interval '24 hours'`;
     } catch (error) {
       // A failed cleanup only leaves stale rows behind; the attempt has already been counted.
-      console.error("[consumeRateLimit] stale row cleanup failed", error);
+      reportError("[consumeRateLimit] stale row cleanup failed", error);
     }
   }
   return count <= max;
