@@ -7,6 +7,7 @@ import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { getGuestParticipationByToken, getOpenParticipationByUserId, getTeaById, requireSession } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import { saveTeaForParticipation } from "@/lib/services/participation-tea-service";
+import { MAX_IMAGE_BYTES } from "@/lib/tea-image-limits";
 
 const { cookieJar, DAL_EXPORTS } = vi.hoisted(() => ({
   // The cookies of the request, by name.
@@ -178,6 +179,83 @@ function invalid(form: FormData) {
 
 function png(name: string) {
   return new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
+}
+
+/** A PNG of exactly `size` bytes. */
+function pngOfSize(size: number, name = "big.png") {
+  const bytes = new Uint8Array(size);
+  bytes.set([137, 80, 78, 71]);
+  return new File([bytes], name, { type: "image/png" });
+}
+
+const TOO_LARGE = "Tamaño de imagen demasiado grande (max 2 MB).";
+
+/** `teaForm()` with the three checkboxes ticked, the number of infusions, a new image and an image already saved. */
+function typedForm(image: File = png("new.png")) {
+  const form = teaForm();
+  form.set("hasTheine", "on");
+  form.set("addMilk", "on");
+  form.set("canReinfuse", "on");
+  form.set("reinfuseNumber", "2");
+  form.append("kept_images", "kept-one");
+  form.append("kept_images_order", "1");
+  form.append("image_0", image);
+  form.append("images_order", "0");
+  return form;
+}
+
+function typedEditForm(teaId = "tea-id") {
+  const form = typedForm();
+  form.set("tea_id", teaId);
+  return form;
+}
+
+/** What `typedForm()` carries, as the form reads it back after a refused save. */
+const TYPED = {
+  addMilk: true,
+  canReinfuse: true,
+  hasTheine: true,
+  infusionTime: 4,
+  moreIndications: "Sin azúcar",
+  onlyMusic: false,
+  reinfuseNumber: 2,
+  storeName: "La tienda de las especias",
+  storyPart1: "Érase una vez",
+  storyPart2: "un té",
+  storyPart3: "que nadie adivinó",
+  teaName: "Té editado",
+  temperature: 85,
+  urlStore: "https://www.example.com/te-editado",
+  youtubeURL: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+};
+
+const IMAGE_FIELDS = ["images", "imagesOrder", "keptImages", "keptImagesOrder"] as const;
+
+/** The images stay in the browser: an answer never sends them back, nor their order. */
+function expectNoImagesIn(inputs: object | undefined) {
+  for (const field of IMAGE_FIELDS) {
+    expect(inputs ?? {}, `inputs carry ${field}`).not.toHaveProperty(field);
+  }
+  const values = Object.values(inputs ?? {}).flat();
+  expect(values.some((value) => value instanceof Blob)).toBe(false);
+}
+
+/** `TYPED` without the fields `invalid()` breaks, whose value after the conversion is not what was typed. */
+const TYPED_BUT_INVALID = Object.fromEntries(
+  Object.entries(TYPED).filter(([field]) => field !== "teaName" && field !== "temperature"),
+);
+
+function expectTyped(inputs: object | undefined) {
+  expect(inputs).toMatchObject(TYPED);
+  expectNoImagesIn(inputs);
+}
+
+/** A refusal path of an action: how to reach it, the form it is reached with and the message it answers. */
+interface Refusal {
+  arrange?: () => void;
+  form: () => FormData;
+  kind: string;
+  message: string;
 }
 
 /** The arguments the service was called with. */
@@ -420,6 +498,73 @@ describe("editTeaInfoAction", () => {
 
     expect(result).toMatchObject({ message: "No se pudo actualizar el té. Inténtalo de nuevo.", success: false });
   });
+
+  it.each<Refusal>([
+    {
+      arrange: () => vi.mocked(requireSession).mockRejectedValue(new UnauthenticatedError()),
+      form: typedEditForm,
+      kind: "a session that expired or never existed",
+      message: NOT_SIGNED_IN,
+    },
+    { form: typedForm, kind: "a form that names no tea", message: "Ese té ya no existe." },
+    {
+      arrange: () => vi.mocked(getTeaById).mockResolvedValue(null),
+      form: () => typedEditForm("gone-tea-id"),
+      kind: "a tea that is gone",
+      message: "Ese té ya no existe.",
+    },
+    {
+      arrange: () =>
+        vi.mocked(saveTeaForParticipation).mockRejectedValue(new ForbiddenError("No puedes editar este té.")),
+      form: typedEditForm,
+      kind: "a refusal of the service",
+      message: "No puedes editar este té.",
+    },
+    {
+      arrange: () =>
+        vi.mocked(saveTeaForParticipation).mockRejectedValue(new ConflictError("Esa inscripción ya no existe.")),
+      form: typedEditForm,
+      kind: "a conflict of the service",
+      message: "Esa inscripción ya no existe.",
+    },
+    {
+      arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new UnauthenticatedError()),
+      form: typedEditForm,
+      kind: "a session lost inside the service",
+      message: NOT_SIGNED_IN,
+    },
+    {
+      arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new Error("connection lost")),
+      form: typedEditForm,
+      kind: "an unexpected failure",
+      message: "No se pudo actualizar el té. Inténtalo de nuevo.",
+    },
+  ])("answers $kind with what was typed and without the images", async ({ arrange, form, message }) => {
+    arrange?.();
+
+    const result = await editTeaInfoAction(null, form());
+
+    expect(result).toMatchObject({ message, success: false });
+    expectTyped(result.inputs);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("answers an invalid form with images with what was typed and without the images", async () => {
+    const result = await editTeaInfoAction(null, invalid(typedEditForm()));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.errors).toBeDefined();
+    expect(result.inputs).toMatchObject(TYPED_BUT_INVALID);
+    expectNoImagesIn(result.inputs);
+    expectNoWrites("editTeaInfoAction");
+  });
+
+  it("answers a save with images as before, never sending the images back", async () => {
+    const result = await editTeaInfoAction(null, typedEditForm());
+
+    expect(result).toMatchObject({ message: "Té actualizado.", success: true });
+    expectNoImagesIn(result.inputs);
+  });
 });
 
 describe("saveMyTeaAction", () => {
@@ -615,6 +760,100 @@ describe("saveMyTeaAction", () => {
 
     expect(result).toMatchObject({ message: "No se pudo guardar el té. Inténtalo de nuevo.", success: false });
   });
+
+  it.each<Refusal>([
+    {
+      arrange: () => vi.mocked(requireSession).mockRejectedValue(new UnauthenticatedError()),
+      form: typedForm,
+      kind: "a session that expired or never existed",
+      message: NOT_SIGNED_IN,
+    },
+    {
+      arrange: () => vi.mocked(getOpenParticipationByUserId).mockResolvedValue(null),
+      form: typedForm,
+      kind: "someone enrolled in no open edition",
+      message: "No estás inscrito en ninguna edición abierta.",
+    },
+    {
+      arrange: () =>
+        vi.mocked(saveTeaForParticipation).mockRejectedValue(new ForbiddenError("No puedes editar este té.")),
+      form: typedForm,
+      kind: "a refusal of the service",
+      message: "No puedes editar este té.",
+    },
+    {
+      arrange: () =>
+        vi
+          .mocked(saveTeaForParticipation)
+          .mockRejectedValue(
+            new ConflictError(
+              "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+            ),
+          ),
+      form: typedForm,
+      kind: "a conflict of the service",
+      message: "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+    },
+    {
+      arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new UnauthenticatedError()),
+      form: typedForm,
+      kind: "a session lost inside the service",
+      message: NOT_SIGNED_IN,
+    },
+    {
+      arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new Error("connection lost")),
+      form: typedForm,
+      kind: "an unexpected failure",
+      message: "No se pudo guardar el té. Inténtalo de nuevo.",
+    },
+  ])("answers $kind with what was typed and without the images", async ({ arrange, form, message }) => {
+    arrange?.();
+
+    const result = await saveMyTeaAction(null, form());
+
+    expect(result).toMatchObject({ message, success: false });
+    expectTyped(result.inputs);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("answers an invalid form with images with what was typed and without the images", async () => {
+    const result = await saveMyTeaAction(null, invalid(typedForm()));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.errors).toBeDefined();
+    expect(result.inputs).toMatchObject(TYPED_BUT_INVALID);
+    expectNoImagesIn(result.inputs);
+    expectNoWrites("saveMyTeaAction");
+  });
+
+  it("answers a save with images as before, never sending the images back", async () => {
+    const result = await saveMyTeaAction(null, typedForm());
+
+    expect(result).toMatchObject({ message: "Té guardado.", success: true });
+    expectNoImagesIn(result.inputs);
+  });
+
+  it("accepts an image of exactly the size limit", async () => {
+    const result = await saveMyTeaAction(null, typedForm(pngOfSize(MAX_IMAGE_BYTES)));
+
+    expect(result).toMatchObject({ success: true });
+    const { submission } = serviceCall();
+    expect(submission.newImages).toHaveLength(1);
+    expect(submission.newImages[0].file.size).toBe(MAX_IMAGE_BYTES);
+  });
+
+  it("refuses an image one byte over the size limit with the size message, keeping what was typed", async () => {
+    const result = await saveMyTeaAction(null, typedForm(pngOfSize(MAX_IMAGE_BYTES + 1)));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(JSON.stringify(result.errors)).toContain(TOO_LARGE);
+    expectTyped(result.inputs);
+    expectNoWrites("saveMyTeaAction");
+  });
+
+  it("states in the size message the limit that MAX_IMAGE_BYTES sets", () => {
+    expect(TOO_LARGE).toContain(`max ${MAX_IMAGE_BYTES / (1024 * 1024)} MB`);
+  });
 });
 
 describe("saveGuestTeaAction", () => {
@@ -793,5 +1032,71 @@ describe("saveGuestTeaAction", () => {
     const result = await saveGuestTeaAction(null, teaForm());
 
     expect(result).toMatchObject({ message: "No se pudo guardar el té. Inténtalo de nuevo.", success: false });
+  });
+
+  it.each<Refusal>([
+    {
+      arrange: () => cookieJar.clear(),
+      form: typedForm,
+      kind: "a visitor without the cookie",
+      message: INVALID_LINK,
+    },
+    {
+      arrange: () => vi.mocked(getGuestParticipationByToken).mockResolvedValue(null),
+      form: typedForm,
+      kind: "a cookie whose token matches no guest",
+      message: INVALID_LINK,
+    },
+    {
+      arrange: () =>
+        vi
+          .mocked(saveTeaForParticipation)
+          .mockRejectedValue(
+            new ConflictError(
+              "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+            ),
+          ),
+      form: typedForm,
+      kind: "a conflict of the service",
+      message: "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+    },
+    {
+      arrange: () =>
+        vi.mocked(saveTeaForParticipation).mockRejectedValue(new ForbiddenError("No puedes editar este té.")),
+      form: typedForm,
+      kind: "a refusal of the service",
+      message: "No puedes editar este té.",
+    },
+    {
+      arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new Error("connection lost")),
+      form: typedForm,
+      kind: "an unexpected failure",
+      message: "No se pudo guardar el té. Inténtalo de nuevo.",
+    },
+  ])("answers $kind with what was typed and without the images", async ({ arrange, form, message }) => {
+    arrange?.();
+
+    const result = await saveGuestTeaAction(null, form());
+
+    expect(result).toMatchObject({ message, success: false });
+    expectTyped(result.inputs);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("answers an invalid form with images with what was typed and without the images", async () => {
+    const result = await saveGuestTeaAction(null, invalid(typedForm()));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.errors).toBeDefined();
+    expect(result.inputs).toMatchObject(TYPED_BUT_INVALID);
+    expectNoImagesIn(result.inputs);
+    expectNoWrites("saveGuestTeaAction");
+  });
+
+  it("answers a save with images as before, never sending the images back", async () => {
+    const result = await saveGuestTeaAction(null, typedForm());
+
+    expect(result).toMatchObject({ message: "Té guardado.", success: true });
+    expectNoImagesIn(result.inputs);
   });
 });

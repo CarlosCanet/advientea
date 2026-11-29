@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { TeaType } from "@/generated/prisma/enums";
-import { MAX_IMAGE_BYTES } from "@/lib/image-budget";
+import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
 /** How long a tea's description may be, line breaks counted as one character each. */
@@ -23,7 +23,7 @@ const teaFields = {
       z
         .file()
         .max(MAX_IMAGE_BYTES, {
-          error: "Tamaño de imagen demasiado grande (max 2 MB).",
+          error: `Tamaño de imagen demasiado grande (max ${toMegabytesLabel(MAX_IMAGE_BYTES)} MB).`,
         })
         .mime(ALLOWED_IMAGE_TYPES, {
           error: "Formato de archivo no permitido.",

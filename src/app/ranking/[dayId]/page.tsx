@@ -5,10 +5,13 @@ import { notFound } from "next/navigation";
 
 import PageHeader from "@/components/PageHeader";
 import RankingList from "@/components/RankingList";
+import RevealRefresh from "@/components/RevealRefresh";
 import RevealLock from "@/components/tea/RevealLock";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getAdvienteaDayState, HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
@@ -17,24 +20,24 @@ interface RankingPageProps {
 }
 
 export default async function RankingPage({ params }: RankingPageProps) {
+  const now = getNow();
   const { dayId } = await params;
   const day = await getDayById(dayId);
   const session = await getSession();
   if (!day || !session) {
     notFound();
   }
-  const advienteaDayState = getAdvienteaDayState(
-    day.dayNumber,
-    await getEditionInfo(day.year),
-    session.user.role,
-    false,
-  );
+  const editionInfo = await getEditionInfo(day.year);
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session.user.role, false, now);
   const ranking = await getDailyRanking(dayId);
   if (!ranking) {
     notFound();
   }
   return (
     <div className="mx-auto mt-5 flex w-full max-w-xl flex-col gap-4 px-4 pb-6 lg:max-w-2xl">
+      {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
+        <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
+      )}
       <PageHeader className="max-w-none" icon={<Award />} subtitle="Ranking diario" title={`Día ${day.dayNumber}`} />
       <Link className={cn(buttonVariants({ variant: "outline" }), "self-start bg-card")} href={`/teaDay/${day.id}`}>
         <ArrowLeft data-icon="inline-start" />

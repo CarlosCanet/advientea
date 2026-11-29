@@ -10,6 +10,8 @@ import {
   getAllUsers,
   getUser,
   getUsersBasic,
+  isUsernameTaken,
+  markEmailVerified,
 } from "@/lib/dal/dal-user";
 
 describe("DAL User", () => {
@@ -99,6 +101,63 @@ describe("DAL User", () => {
         data: dataToUpdate,
         where: { id: "user-1" },
       });
+    });
+  });
+
+  describe("markEmailVerified", () => {
+    it("sets emailVerified to true on that user, and nothing else", async () => {
+      prismaMock.user.update.mockClear();
+      prismaMock.user.update.mockResolvedValue({ ...mockUser, emailVerified: true });
+
+      await markEmailVerified("user-1");
+
+      expect(prismaMock.user.update).toHaveBeenCalledOnce();
+      expect(prismaMock.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { emailVerified: true }, where: { id: "user-1" } }),
+      );
+    });
+
+    it("resolves undefined, without handing back the user", async () => {
+      prismaMock.user.update.mockResolvedValue({ ...mockUser, emailVerified: true });
+
+      await expect(markEmailVerified("user-1")).resolves.toBeUndefined();
+    });
+  });
+
+  describe("isUsernameTaken", () => {
+    /** Any of the lookups Prisma offers answers as if the row exists (or not), so the test does not pick one. */
+    function usersAnswer(exists: boolean) {
+      prismaMock.user.findUnique.mockClear().mockResolvedValue(exists ? mockUser : null);
+      prismaMock.user.findFirst.mockClear().mockResolvedValue(exists ? mockUser : null);
+      prismaMock.user.count.mockClear().mockResolvedValue(exists ? 1 : 0);
+    }
+
+    function lookupWheres() {
+      return [prismaMock.user.findUnique, prismaMock.user.findFirst, prismaMock.user.count].flatMap((lookup) =>
+        lookup.mock.calls.map(([argument]) => (argument as undefined | { where?: unknown })?.where),
+      );
+    }
+
+    it("answers true when a user has that username", async () => {
+      usersAnswer(true);
+
+      await expect(isUsernameTaken("Ana")).resolves.toBe(true);
+    });
+
+    it("answers false when no user has it", async () => {
+      usersAnswer(false);
+
+      await expect(isUsernameTaken("Ana")).resolves.toBe(false);
+    });
+
+    it("looks the username up exactly, without a case-insensitive mode", async () => {
+      usersAnswer(false);
+
+      await isUsernameTaken("Ana");
+
+      const wheres = lookupWheres();
+      expect(wheres).toHaveLength(1);
+      expect([{ username: "Ana" }, { username: { equals: "Ana" } }]).toContainEqual(wheres[0]);
     });
   });
 

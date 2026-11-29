@@ -3,7 +3,6 @@ import { TeaType } from "@/generated/prisma/client";
 export const DEFAULT_IMAGE_PROFILE = "advientea/avatars/kmz6ttle9ihjuosyqyns";
 export interface SignUpFormData {
   email: string;
-  image: File;
   password: string;
   passwordConfirmation?: string;
   username: string;
@@ -41,6 +40,7 @@ export interface SignInActionResponse {
   errors?: {
     [K in keyof SignInFormData]?: Array<string>;
   };
+  inputs?: Pick<SignInFormData, "email">;
   message: string;
   success: boolean;
 }
@@ -61,8 +61,8 @@ export interface TeaFormData {
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;
-  /** A `TeaType` value once validated; what was sent until then, so a failed save can echo it. */
-  teaType: string;
+  /** A `TeaType` value once validated; what was sent until then, if anything, so a failed save can echo it. */
+  teaType?: string;
   temperature: number;
   urlStore?: string;
 
@@ -78,7 +78,8 @@ export interface TeaFormData {
   keptImagesOrder?: Array<string>;
 }
 
-export type TeaFormInputs = Omit<TeaFormData, "images">;
+/** What a refused tea save sends back to the form: the images stay in the client's state, never travel back. */
+export type TeaFormInputs = Omit<TeaFormData, "images" | "imagesOrder" | "keptImages" | "keptImagesOrder">;
 
 export interface TeaInfoActionResponse {
   errors?: {
@@ -91,7 +92,6 @@ export interface TeaInfoActionResponse {
       };
     };
   };
-  /** What was typed, for the form to show after React resets it; the image files stay in the form's own state. */
   inputs?: TeaFormInputs;
   message: string;
   success: boolean;
@@ -142,6 +142,7 @@ export interface UpdateProfileActionResponse {
       };
     };
   };
+  inputs?: Pick<UpdateProfileFormData, "username">;
   message: string;
   /** The password was changed although the rest of the profile was not saved. */
   passwordChanged?: boolean;
@@ -215,3 +216,51 @@ export const initialEditionActionResponse: EditionActionResponse = {
   message: "",
   success: false,
 };
+
+export interface RequestPasswordResetFormData {
+  email: string;
+}
+
+export interface RequestPasswordResetActionResponse {
+  errors?: { email?: Array<string> };
+  inputs?: RequestPasswordResetFormData;
+  message: string;
+  success: boolean;
+}
+
+export const initialRequestPasswordResetActionResponse: RequestPasswordResetActionResponse = {
+  message: "",
+  success: false,
+};
+
+export interface ResetPasswordFormData {
+  newPassword: string;
+  newPasswordConfirmation: string;
+  token: string;
+}
+
+/** No `inputs`: neither the passwords nor the token are ever sent back to the client. */
+export interface ResetPasswordActionResponse {
+  errors?: {
+    newPassword?: Array<string>;
+    newPasswordConfirmation?: Array<string>;
+    token?: Array<string>;
+  };
+  message: string;
+  success: boolean;
+}
+
+export const initialResetPasswordActionResponse: ResetPasswordActionResponse = {
+  message: "",
+  success: false,
+};
+
+export interface ResendVerificationActionResponse {
+  /** Seconds until the button may be used again. */
+  cooldownSeconds: number;
+  /** No valid pending verification: the page is dead. */
+  expired?: boolean;
+  message: string;
+  resendsLeft: number;
+  success: boolean;
+}

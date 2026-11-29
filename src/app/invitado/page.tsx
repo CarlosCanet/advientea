@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 
 import * as Sentry from "@sentry/nextjs";
-import { Lock, Unlink } from "lucide-react";
+import { Unlink } from "lucide-react";
 import { cookies } from "next/headers";
 
 import { saveGuestTeaAction } from "@/app/actions/teaInfoActions";
 import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
@@ -48,10 +49,12 @@ export default async function GuestPage() {
   // A played day only protects a tea that exists: one still missing can be uploaded late.
   if (participation.tea !== null && (await isParticipationDayPlayed(participation.id))) {
     return (
-      <GuestNotice icon={<Lock />} title="Ya no se puede cambiar">
-        Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
-        <span className="italic">Té</span>.
-      </GuestNotice>
+      <TeaDayPreview
+        bringerName={participation.guestName}
+        day={participation.day}
+        notice={<TeaLockedBanner dayId={participation.day?.id} />}
+        tea={participation.tea}
+      />
     );
   }
 

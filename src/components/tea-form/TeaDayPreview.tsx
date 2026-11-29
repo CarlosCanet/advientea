@@ -25,13 +25,16 @@ interface TeaDayPreviewProps {
   guessText?: string;
   /** The large title while there is no day. */
   noDayTitle?: string;
+  /** Above the day in place of the preview's banner, such as the notice of a played tea. */
+  notice?: React.ReactNode;
   /** The tea as saved: the preview never shows what the form has not saved. */
   tea: Tea & { story: null | StoryTeaWithImages };
 }
 
 /**
  * The participant's day as the others will see it once all of it is out, made of the day page's own parts. The
- * three tea pages build it on the server and hand it to the form, which shows it in place of itself.
+ * three tea pages build it on the server and hand it to the form, which shows it in place of itself; once the tea can
+ * no longer change, /my-tea and /invitado show it on its own.
  */
 export default function TeaDayPreview({
   bannerText = "Así verán los demás tu día, con todo desvelado. Solo se ve lo guardado.",
@@ -39,6 +42,7 @@ export default function TeaDayPreview({
   day,
   guessText = "Aquí los demás adivinarán tu té y quién lo trae.",
   noDayTitle = "Tu té",
+  notice,
   tea,
 }: TeaDayPreviewProps) {
   const story = hasStoryContent(tea.story) ? tea.story : null;
@@ -60,7 +64,7 @@ export default function TeaDayPreview({
               }}
             />
           }
-          notice={<PreviewBanner text={bannerText} />}
+          notice={notice ?? <PreviewBanner text={bannerText} />}
           sections={{
             informate: (
               <InformaTe

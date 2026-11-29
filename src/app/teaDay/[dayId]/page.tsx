@@ -6,11 +6,13 @@ import { DayTabsProvider } from "@/components/day/DayTabs";
 import { DayTimerProvider } from "@/components/day/DayTimerContext";
 import InformaTe from "@/components/day/InformaTe";
 import TeaBox, { type BringerLine } from "@/components/day/TeaBox";
+import RevealRefresh from "@/components/RevealRefresh";
 import WaitForDayToCome from "@/components/states/WaitForDayToCome";
 import TeaGuessCard from "@/components/TeaGuessCard";
 import { Card } from "@/components/ui/card";
-import { getAdvienteaDayState, HOURS, toHourLabel } from "@/lib/advientea-rules";
-import { getNow } from "@/lib/advientea-time";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getSession, getUsernameAssignedToTea } from "@/lib/dal";
 import { getTodayDayNumber, toDayDateLabel, toNameRevealLabel } from "@/lib/day-view";
 
@@ -20,6 +22,7 @@ interface TeaDayPageProps {
 }
 
 export default async function TeaDayPage({ params, searchParams }: TeaDayPageProps) {
+  const now = getNow();
   const { dayId } = await params;
   const day = await getDayById(dayId);
   if (!day) {
@@ -29,9 +32,17 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   const tea = day.participation?.tea ?? null;
   const session = await getSession();
   const editionInfo = await getEditionInfo(day.year);
-  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, simulated);
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, simulated, now);
+  const revealRefresh = editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
+    <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
+  );
   if (!advienteaDayState.isReleased) {
-    return <WaitForDayToCome dayNumber={day.dayNumber} year={day.year} />;
+    return (
+      <>
+        {revealRefresh}
+        <WaitForDayToCome dayNumber={day.dayNumber} year={day.year} />
+      </>
+    );
   }
   const userName =
     session && tea && advienteaDayState.isPersonNameReleased ? ((await getUsernameAssignedToTea(tea.id)) ?? "") : "";
@@ -44,82 +55,92 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
       bringer = { name: userName };
     }
   }
-  const isToday = getTodayDayNumber(editionInfo, getNow()) === day.dayNumber;
+  const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
   // Display only: the game shows from 07:00, with the rest of the day; the guessing window itself is the service's.
   const isGameShown = advienteaDayState.isPart1Released;
   const storyOfTea = tea?.story ?? null;
   const story = hasStoryContent(storyOfTea) ? storyOfTea : null;
 
   return (
-    <DayTimerProvider>
-      <DayTabsProvider defaultTab="informate" tabs={tea ? toDayTabs(Boolean(story), isGameShown ? "guess" : null) : []}>
-        <DayLayout
-          empty={
-            <Card className="mt-6 w-full px-5 text-center text-base">
-              <div>
-                <p>Falta el té de este día.</p>
-                <p>Ten paciencia y vuelve pronto.</p>
-              </div>
-            </Card>
-          }
-          label={
-            tea && (
-              <TeaBox
-                bringer={bringer}
-                className="lg:flex-1"
-                tea={
-                  advienteaDayState.isTeaReleased
-                    ? {
-                        description: tea.description,
-                        name: tea.name,
-                        storeName: tea.storeName,
-                        teaType: tea.teaType,
-                        url: tea.url,
-                      }
-                    : null
-                }
-              />
-            )
-          }
-          sections={
-            tea && {
-              informate: (
-                <InformaTe
-                  dayId={day.id}
-                  notes={
-                    advienteaDayState.isPart1Released
+    <>
+      {revealRefresh}
+      <DayTimerProvider>
+        <DayTabsProvider
+          defaultTab="informate"
+          tabs={tea ? toDayTabs(Boolean(story), isGameShown ? "guess" : null) : []}
+        >
+          <DayLayout
+            empty={
+              <Card className="mt-6 w-full px-5 text-center text-base">
+                <div>
+                  <p>Falta el té de este día.</p>
+                  <p>Ten paciencia y vuelve pronto.</p>
+                </div>
+              </Card>
+            }
+            label={
+              tea && (
+                <TeaBox
+                  bringer={bringer}
+                  className="lg:flex-1"
+                  tea={
+                    advienteaDayState.isTeaReleased
                       ? {
-                          addMilk: tea.addMilk,
-                          canReinfuse: tea.canReinfuse,
-                          hasTheine: tea.hasTheine,
-                          infusionTime: tea.infusionTime,
-                          moreIndications: tea.moreIndications,
-                          reinfuseNumber: tea.reinfuseNumber,
-                          temperature: tea.temperature,
+                          description: tea.description,
+                          name: tea.name,
+                          storeName: tea.storeName,
+                          teaType: tea.teaType,
+                          url: tea.url,
                         }
                       : null
                   }
-                  openingLabel={`InformaTé se abre a las ${toHourLabel(HOURS.PART1)}`}
                 />
-              ),
-              side: isGameShown && <TeaGuessCard dayId={day.id} />,
-              sideTab: "guess",
-              story: story && (
-                <DayStory
-                  dayId={day.id}
-                  isPart1Released={advienteaDayState.isPart1Released}
-                  isPart2Released={advienteaDayState.isPart2Released}
-                  isPart3Released={advienteaDayState.isPart3Released}
-                  story={story}
-                />
-              ),
+              )
             }
-          }
-          titleStart={
-            <DayTitle date={toDayDateLabel(day.year, day.dayNumber)} isToday={isToday} title={`Día ${day.dayNumber}`} />
-          }
-        />
-      </DayTabsProvider>
-    </DayTimerProvider>
+            sections={
+              tea && {
+                informate: (
+                  <InformaTe
+                    dayId={day.id}
+                    notes={
+                      advienteaDayState.isPart1Released
+                        ? {
+                            addMilk: tea.addMilk,
+                            canReinfuse: tea.canReinfuse,
+                            hasTheine: tea.hasTheine,
+                            infusionTime: tea.infusionTime,
+                            moreIndications: tea.moreIndications,
+                            reinfuseNumber: tea.reinfuseNumber,
+                            temperature: tea.temperature,
+                          }
+                        : null
+                    }
+                    openingLabel={`InformaTé se abre a las ${toHourLabel(HOURS.PART1)}`}
+                  />
+                ),
+                side: isGameShown && <TeaGuessCard dayId={day.id} />,
+                sideTab: "guess",
+                story: story && (
+                  <DayStory
+                    dayId={day.id}
+                    isPart1Released={advienteaDayState.isPart1Released}
+                    isPart2Released={advienteaDayState.isPart2Released}
+                    isPart3Released={advienteaDayState.isPart3Released}
+                    story={story}
+                  />
+                ),
+              }
+            }
+            titleStart={
+              <DayTitle
+                date={toDayDateLabel(day.year, day.dayNumber)}
+                isToday={isToday}
+                title={`Día ${day.dayNumber}`}
+              />
+            }
+          />
+        </DayTabsProvider>
+      </DayTimerProvider>
+    </>
   );
 }

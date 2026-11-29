@@ -67,6 +67,15 @@ export async function changeUserRole(id: string, role: Role): Promise<User> {
   return result;
 }
 
+export async function isUsernameTaken(username: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ select: { id: true }, where: { username } });
+  return user !== null;
+}
+
+export async function markEmailVerified(userId: string): Promise<void> {
+  await prisma.user.update({ data: { emailVerified: true }, where: { id: userId } });
+}
+
 export async function deleteUser(id: string): Promise<User> {
   const deleted = await prisma.user.delete({ where: { id } });
   return deleted;

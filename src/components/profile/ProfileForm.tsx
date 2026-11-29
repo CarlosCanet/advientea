@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { showActionToast } from "@/lib/action-toast";
-import { MAX_AVATAR_BYTES, toMegabytesLabel } from "@/lib/image-budget";
+import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES, initialUpdateProfileActionResponse, UpdateProfileActionResponse } from "@/lib/types";
 
 interface ProfileFormProps {
@@ -25,7 +25,7 @@ interface ProfileFormProps {
 }
 
 const BACK_FALLBACK_HREF = "/";
-const MAX_AVATAR_LABEL = `${toMegabytesLabel(MAX_AVATAR_BYTES)}\u00a0MB`;
+const MAX_AVATAR_LABEL = `${toMegabytesLabel(MAX_IMAGE_BYTES)}\u00a0MB`;
 /** TypeScript's DOM library does not declare the Navigation API yet. */
 type WindowWithNavigation = Window & { navigation?: { canGoBack: boolean } };
 
@@ -39,7 +39,7 @@ function toAvatarError(file: File): string {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
     return "Formato no permitido: elige una imagen JPG, PNG, GIF o WebP.";
   }
-  if (file.size > MAX_AVATAR_BYTES) {
+  if (file.size > MAX_IMAGE_BYTES) {
     return `La imagen pesa ${toMegabytesLabel(file.size)}\u00a0MB y el máximo es ${MAX_AVATAR_LABEL}.`;
   }
   return "";

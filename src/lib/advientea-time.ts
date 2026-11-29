@@ -6,10 +6,15 @@ export interface MadridDateTime {
   year: number;
 }
 
+/** Whether `getNow` answers ADVIENTEA_FAKE_NOW instead of the real time. */
+export function isClockFaked(): boolean {
+  return Boolean(process.env.ADVIENTEA_FAKE_NOW) && process.env.VERCEL_ENV !== "production";
+}
+
 /** The clock every rule reads. ADVIENTEA_FAKE_NOW moves it for the staging rehearsal; production never looks at it. */
 export function getNow(): Date {
-  if (process.env.ADVIENTEA_FAKE_NOW && process.env.VERCEL_ENV !== "production") {
-    const raw = process.env.ADVIENTEA_FAKE_NOW;
+  if (isClockFaked()) {
+    const raw = process.env.ADVIENTEA_FAKE_NOW as string;
     // Without an offset the host would read it as UTC: on Vercel that is one hour off Madrid.
     if (!/(Z|[+-]\d{2}:\d{2})$/.test(raw)) {
       throw new Error(`ADVIENTEA_FAKE_NOW must include a UTC offset, e.g. 2026-12-03T07:30:00+01:00; got ${raw}`);

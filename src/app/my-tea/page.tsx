@@ -1,23 +1,21 @@
-import { Hourglass, Lock } from "lucide-react";
-import Link from "next/link";
+import { Hourglass } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
 import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
-import { buttonVariants } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { canEditTea } from "@/lib/advientea-rules";
 import { getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
 
 interface MyTeaNoticeProps {
-  action?: React.ReactNode;
   children: React.ReactNode;
   icon: React.ReactNode;
   title: string;
 }
 
-function MyTeaNotice({ action, children, icon, title }: MyTeaNoticeProps) {
+function MyTeaNotice({ children, icon, title }: MyTeaNoticeProps) {
   return (
     <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
       <Empty className="max-w-xl rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
@@ -28,7 +26,6 @@ function MyTeaNotice({ action, children, icon, title }: MyTeaNoticeProps) {
           </EmptyTitle>
           <EmptyDescription className="text-base text-foreground">{children}</EmptyDescription>
         </EmptyHeader>
-        {action && <EmptyContent>{action}</EmptyContent>}
       </Empty>
     </div>
   );
@@ -56,21 +53,16 @@ export default async function MyTeaPage() {
     isOwn: true,
   });
   if (!mayEdit) {
-    return (
-      <MyTeaNotice
-        action={
-          participation.day && (
-            <Link className={buttonVariants()} href={`/teaDay/${participation.day.id}`}>
-              Ver tu día
-            </Link>
-          )
-        }
-        icon={<Lock />}
-        title="Ya no se puede cambiar"
-      >
-        Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
-        <span className="italic">Té</span>.
-      </MyTeaNotice>
+    const banner = <TeaLockedBanner dayId={participation.day?.id} />;
+    return participation.tea ? (
+      <TeaDayPreview
+        bringerName={session.user.username}
+        day={participation.day}
+        notice={banner}
+        tea={participation.tea}
+      />
+    ) : (
+      <div className="mx-auto w-full max-w-xl px-4 pt-5 sm:px-5">{banner}</div>
     );
   }
 

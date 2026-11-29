@@ -24,6 +24,7 @@ import { TeaListImageFormHandle, toImagesBudgetError } from "@/components/tea/Te
 import { showActionToast } from "@/lib/action-toast";
 import { toDayDateLabel } from "@/lib/day-view";
 import { MAX_NEW_IMAGES_BYTES, toMegabytesLabel } from "@/lib/image-budget";
+import { toTeaFormDefaults } from "@/lib/tea-form-defaults";
 import { TeaDraft, TeaProgressKey, toTeaDraft, toTeaProgress } from "@/lib/tea-progress";
 import { ImageStoryForm, initialTeaInfoActionResponse, TeaInfoActionResponse } from "@/lib/types";
 
@@ -177,17 +178,16 @@ function TeaInfoFormFields({
   teaId,
 }: TeaInfoFormFieldsProps) {
   const { inputs } = state;
+  // After a failed save the inputs are what was sent: a field left empty there stays empty, whatever was saved.
+  const defaults = toTeaFormDefaults(inputs, tea);
   const [images, setImages] = useState<Array<ImageStoryForm>>(() => initImages(tea));
-  // After a failed save the inputs are what was sent: a type left unchosen there stays unchosen, whatever was saved.
   const [teaType, setTeaType] = useState<null | string>(inputs ? inputs.teaType || null : (tea?.teaType ?? null));
-  const [hasTheine, setHasTheine] = useState(inputs?.hasTheine ?? tea?.hasTheine ?? false);
-  const [addMilk, setAddMilk] = useState(inputs?.addMilk ?? tea?.addMilk ?? false);
-  const [canReinfuse, setCanReinfuse] = useState(inputs?.canReinfuse ?? tea?.canReinfuse ?? false);
+  const [hasTheine, setHasTheine] = useState(defaults.hasTheine);
+  const [addMilk, setAddMilk] = useState(defaults.addMilk);
+  const [canReinfuse, setCanReinfuse] = useState(defaults.canReinfuse);
   // Kept while re-infusion is off, so turning it back on brings the count back; only submitted while on.
-  const [reinfuseNumber, setReinfuseNumber] = useState(() =>
-    String((inputs ? inputs.reinfuseNumber : tea?.reinfuseNumber) ?? ""),
-  );
-  const [onlyMusic, setOnlyMusic] = useState(inputs?.onlyMusic ?? tea?.story?.onlyMusic ?? false);
+  const [reinfuseNumber, setReinfuseNumber] = useState(String(defaults.reinfuseNumber));
+  const [onlyMusic, setOnlyMusic] = useState(defaults.onlyMusic);
   /** The response whose image errors no longer apply, because the images have changed since it came. */
   const [imagesEditedAfter, setImagesEditedAfter] = useState<null | TeaInfoActionResponse>(null);
   const imageListRef = useRef<TeaListImageFormHandle>(null);
@@ -227,34 +227,19 @@ function TeaInfoFormFields({
     },
   };
 
-  // After a failed save the inputs are what was typed: a field left empty there stays empty, whatever was saved.
-  const values: TeaTextFields = inputs
-    ? {
-        description: inputs.description ?? "",
-        infusionTime: String(inputs.infusionTime || ""),
-        moreIndications: inputs.moreIndications ?? "",
-        storeName: inputs.storeName ?? "",
-        storyPart1: inputs.storyPart1 ?? "",
-        storyPart2: inputs.storyPart2 ?? "",
-        storyPart3: inputs.storyPart3 ?? "",
-        teaName: inputs.teaName ?? "",
-        temperature: String(inputs.temperature || ""),
-        urlStore: inputs.urlStore ?? "",
-        youtubeURL: inputs.youtubeURL ?? "",
-      }
-    : {
-        description: tea?.description ?? "",
-        infusionTime: String(tea?.infusionTime ?? ""),
-        moreIndications: tea?.moreIndications ?? "",
-        storeName: tea?.storeName ?? "",
-        storyPart1: tea?.story?.storyPart1 ?? "",
-        storyPart2: tea?.story?.storyPart2 ?? "",
-        storyPart3: tea?.story?.storyPart3 ?? "",
-        teaName: tea?.name ?? "",
-        temperature: String(tea?.temperature ?? ""),
-        urlStore: tea?.url ?? "",
-        youtubeURL: tea?.story?.youtubeURL ?? "",
-      };
+  const values: TeaTextFields = {
+    description: (inputs ? inputs.description : tea?.description) ?? "",
+    infusionTime: String(defaults.infusionTime),
+    moreIndications: defaults.moreIndications,
+    storeName: defaults.storeName,
+    storyPart1: defaults.storyPart1,
+    storyPart2: defaults.storyPart2,
+    storyPart3: defaults.storyPart3,
+    teaName: defaults.teaName,
+    temperature: String(defaults.temperature),
+    urlStore: defaults.urlStore,
+    youtubeURL: defaults.youtubeURL,
+  };
 
   // The text fields stay uncontrolled, as React's reset after a save expects; their values are followed here. A new
   // response means the reset is about to show `values`, so they start over from there.
