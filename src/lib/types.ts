@@ -1,4 +1,4 @@
-import { TeaType } from "@/generated/prisma/client";
+import { IngredientCategory, TeaType } from "@/generated/prisma/client";
 
 export const DEFAULT_IMAGE_PROFILE = "advientea/avatars/kmz6ttle9ihjuosyqyns";
 
@@ -60,16 +60,19 @@ export const initialSignInActionResponse: SignInActionResponse = {
 /** The tea form's own fields: /my-tea and the managers' editor send only these. */
 export interface TeaFormData {
   addMilk: boolean;
+  /** As sent: each value is checked against `Allergen` on validation. */
+  allergens: Array<string>;
   canReinfuse: boolean;
   description?: string;
   hasTheine: boolean;
   infusionTime: number;
+  ingredientIds: Array<string>;
   moreIndications?: string;
   reinfuseNumber?: number;
   storeName?: string;
   teaName: string;
-  /** A `TeaType` value once validated; what was sent until then, if anything, so a failed save can echo it. */
-  teaType?: string;
+  /** As sent: still a plain string, not yet a `TeaType`. */
+  teaType: string;
   temperature: number;
   urlStore?: string;
 
@@ -162,14 +165,20 @@ export const initialUpdateProfileActionResponse: UpdateProfileActionResponse = {
 };
 
 export interface TeaGuessFormData {
-  ingredients?: Array<string>;
-  personName?: string;
+  ingredientIds?: Array<string>;
+  participationId?: string;
   teaName?: string;
   teaType?: TeaType;
 }
 
 /** What the viewer's latest guess for a day said, shown in the form so the next attempt starts from it. */
-export type PreviousGuessValues = Pick<TeaGuessFormData, "personName" | "teaName" | "teaType">;
+export type PreviousGuessValues = Pick<
+  TeaGuessFormData,
+  "ingredientIds" | "participationId" | "teaName" | "teaType"
+> & {
+  /** The author a 2025 guess named: those rows have no participation. */
+  personName?: string;
+};
 
 /** The guess form's values as typed: the tea type is still a plain string, not yet a `TeaType`. */
 export type TeaGuessInputs = Omit<TeaGuessFormData, "teaType"> & { teaType?: string };
@@ -193,6 +202,13 @@ export const initialTeaGuessActionResponse: TeaGuessActionResponse = {
   success: false,
 };
 
+/** One entry of the ingredient catalogue, as the server hands it to a form. */
+export interface IngredientOption {
+  category: IngredientCategory;
+  id: string;
+  name: string;
+}
+
 export type SelectOption = {
   id: string;
   name: string;
@@ -200,6 +216,7 @@ export type SelectOption = {
 
 export interface RankingEntry {
   avatar: string;
+  isManager: boolean;
   points: number;
   /** `null` for a manager: managers always come last, without a place. */
   rank: null | number;

@@ -4,8 +4,9 @@ import { editTeaInfoAction } from "@/app/actions/teaInfoActions";
 import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
 import TeaInfoForm from "@/components/TeaInfoForm";
 import { Role } from "@/generated/prisma/enums";
-import { getSession, getTeaById, getUsernameAssignedToTea } from "@/lib/dal";
+import { getAllIngredients, getSession, getTeaById, getUsernameAssignedToTea } from "@/lib/dal";
 import { userCanEditTea } from "@/lib/services/tea-edit-service";
+import { toIngredientOptions } from "@/lib/utils";
 
 /** The managers' editor for any tea. A participant edits their own on /my-tea. */
 async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string }> }) {
@@ -29,6 +30,7 @@ async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string 
       cancelHref={`/editions/${tea.participation.year}`}
       day={tea.participation.day}
       heading={`Té de ${name ?? "Cuenta borrada"}`}
+      ingredientCatalogue={toIngredientOptions(await getAllIngredients())}
       noDayTitle="Sin día"
       preview={
         <TeaDayPreview

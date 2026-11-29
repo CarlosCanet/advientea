@@ -6,6 +6,7 @@ import { type RankingEntry } from "@/lib/types";
 function entry(userId: string, rank: number, points: number): RankingEntry {
   return {
     avatar: `https://example.com/${userId}.png`,
+    isManager: false,
     points,
     rank,
     userId,
@@ -218,6 +219,7 @@ describe("toRankingView", () => {
       expect([...view.podium, ...view.rest]).toEqual(list);
       expect(view.currentUser).toEqual({
         avatar: "https://example.com/u5.png",
+        isManager: false,
         points: 60,
         rank: 5,
         userId: "u5",

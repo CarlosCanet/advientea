@@ -9,12 +9,20 @@ import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
-import { getAssignees, getDayById, getDayForGuessing, getEditionInfo, getLastGuess, getSession } from "@/lib/dal";
+import {
+  getAllIngredients,
+  getAssignees,
+  getDayById,
+  getDayForGuessing,
+  getEditionInfo,
+  getLastGuess,
+  getSession,
+} from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { PreviousGuessValues, SelectOption } from "@/lib/types";
-import { toParticipantName, toTeaTypeOptions } from "@/lib/utils";
+import { toIngredientOptions, toParticipantName, toTeaTypeOptions } from "@/lib/utils";
 
 import TeaGuessForm from "./TeaGuessForm";
 
@@ -53,20 +61,14 @@ function GuessScoringHelp() {
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-pretty text-foreground">
+        <p>Nombre del té, hasta 250 puntos: cuenta cada palabra acertada, y se perdona alguna errata.</p>
+        <p>Tipo, 100. Ingredientes, hasta 250: cuentan los aciertos y restan los que sobran.</p>
+        <p>Autor, 200; se suman el último día, cuando se revelan los nombres.</p>
         <p>
-          Nombre del té, hasta 200 puntos: cuanto más se parezca al nombre real, letra a letra, más sumas. No cuentan
-          mayúsculas ni tildes.
+          Si aciertas pronto, sumas más: hasta 200 extra antes de las 13:00, 140 hasta las 18:00 y 80 hasta las{" "}
+          {toHourLabel(HOURS.TEA)}, en proporción a lo que aciertes del té.
         </p>
-        <p>Tipo, 200.</p>
-        <p>Autor, hasta 200; se suman el último día, cuando se revelan los nombres.</p>
-        <p>
-          Si respondes algo del té pronto, sumas más: 200 extra antes de las 11:00, y 20 menos por cada hora que pasa,
-          hasta 20 entre las 19:00 y las {toHourLabel(HOURS.TEA)}.
-        </p>
-        <p>
-          Cuenta tu último intento. Lo que no cambies conserva sus puntos; si cambias algo del té, el extra se calcula
-          con la hora del cambio.
-        </p>
+        <p>Cuenta tu último intento. Lo que no cambies conserva la hora a la que lo respondiste.</p>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -107,20 +109,24 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
 
   const teaTypeOptions = toTeaTypeOptions();
 
-  const [dayForGuessing, users, lastGuess] = await Promise.all([
+  const [dayForGuessing, participations, lastGuess, catalogue] = await Promise.all([
     getDayForGuessing(dayId),
     getAssignees(day.year),
     getLastGuess(viewer.userId, dayId),
+    getAllIngredients(),
   ]);
   const previousGuess: null | PreviousGuessValues = lastGuess && {
+    ingredientIds: lastGuess.guessedIngredients.map((ingredient) => ingredient.id),
+    participationId: lastGuess.guessedParticipationId ?? undefined,
     personName: lastGuess.guessedPersonName ?? undefined,
     teaName: lastGuess.guessedTeaName ?? undefined,
     teaType: lastGuess.guessedTeaType ?? undefined,
   };
 
-  const userList: Array<SelectOption> = users
-    .map((user) => ({ id: user.userId ?? "", name: toParticipantName(user) ?? "" }))
-    .toSorted((user1, user2) => user1.name.localeCompare(user2.name));
+  const participantOptions: Array<SelectOption> = participations
+    .filter((participation) => participation.userId !== viewer.userId)
+    .map((participation) => ({ id: participation.id, name: toParticipantName(participation) ?? "" }))
+    .toSorted((participant1, participant2) => participant1.name.localeCompare(participant2.name));
   const canGuessTea = await canUserGuessTea(dayId, viewer);
   const canGuessPerson = await canUserGuessPerson(dayId, viewer);
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, viewer.role, false);
@@ -135,6 +141,10 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   if (cardState === "noTea") {
     return null;
   }
+
+  // A 2025 tea may have none: there is nothing to guess then.
+  const hasIngredients = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
+  const ingredientCatalogue = toIngredientOptions(catalogue);
 
   const deadlineNote =
     cardState === "open"
@@ -155,9 +165,11 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             canUserGuessPerson={canGuessPerson}
             canUserGuessTea={canGuessTea}
             dayId={dayId}
+            hasIngredients={hasIngredients}
+            ingredientCatalogue={ingredientCatalogue}
+            participants={participantOptions}
             previousGuess={previousGuess}
             teaTypeOptions={teaTypeOptions}
-            users={userList}
           />
           <GuessCardNote>{deadlineNote}</GuessCardNote>
           <GuessScoringHelp />

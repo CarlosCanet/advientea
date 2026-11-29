@@ -9,8 +9,15 @@ import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Role } from "@/generated/prisma/enums";
 import { canEditTea, getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getEditionInfo, getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
+import {
+  getAllIngredients,
+  getEditionInfo,
+  getOpenParticipationByUserId,
+  getSession,
+  isParticipationDayPlayed,
+} from "@/lib/dal";
 import { toPlayedGuessText } from "@/lib/day-view";
+import { toIngredientOptions } from "@/lib/utils";
 
 interface MyTeaNoticeProps {
   children: React.ReactNode;
@@ -80,6 +87,7 @@ export default async function MyTeaPage() {
       action={saveMyTeaAction}
       cancelHref="/"
       day={participation.day}
+      ingredientCatalogue={toIngredientOptions(await getAllIngredients())}
       noDayText={NO_DAY_TEXT}
       preview={
         participation.tea && (

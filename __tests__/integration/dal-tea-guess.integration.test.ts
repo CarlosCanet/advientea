@@ -1,235 +1,253 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { Day, User } from "@/generated/prisma/client";
+import { Day, Participation, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
+import { IngredientCategory } from "@/generated/prisma/enums";
 import { createTeaGuess, getAllGuesses, getLastGuess } from "@/lib/dal";
+import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
-import { GuessScore } from "@/lib/tea-guess-scoring";
-import { TeaGuessFormData } from "@/lib/types";
+import { GuessAnswers, GuessScore } from "@/lib/tea-guess-scoring";
 
-describe("Dal tea guess", async () => {
-  let testUser: User;
-  let testDay1: Day;
-  let testDay2: Day;
-  let guessComplete1: TeaGuessFormData;
-  let guessComplete2: TeaGuessFormData;
-  let guessOnlyTeaName: TeaGuessFormData;
-  let guessOnlyTeaType: TeaGuessFormData;
-  let guessOnlyUsername: TeaGuessFormData;
-  let guessOnlyIngredients: TeaGuessFormData;
+const STALE = "Algún dato de tu respuesta ya no existe. Recarga la página.";
+
+// The seed gives day 1 of 2025 to Deinos («Ruta del desierto», apple and lemon) and day 2 to the guest «Anónimo»
+// («Pakistaní»); Ñita, Sony and miko hold days 3 to 5. Ñita guesses here.
+describe("Dal tea guess", () => {
+  let guesser: User;
+  let day1: Day;
+  let day2: Day;
+  let deinos: Participation;
+  let guest: Participation;
+  let apple: TeaIngredient;
+  let lemon: TeaIngredient;
   // Odd values per section, so each column is told apart from the others.
   const TEST_SCORE: GuessScore = { ingredients: 3, person: 5, teaName: 7, teaType: 11, time: 13, total: 39 };
+  const NAME_AT = new Date("2025-12-01T08:00:00+01:00");
+  const TYPE_AT = new Date("2025-12-01T09:00:00+01:00");
+  const INGREDIENTS_AT = new Date("2025-12-01T10:00:00+01:00");
 
   beforeEach(async () => {
-    const participationRecord1 = await prisma.participation.findFirstOrThrow({
-      include: { day: true, tea: { include: { ingredients: true } }, user: true },
-      where: { tea: { isNot: null }, user: { isNot: null } },
-    });
-    const participationRecord2 = await prisma.participation.findFirstOrThrow({
-      include: { day: true, tea: { include: { ingredients: true } }, user: true },
-      where: { id: { not: participationRecord1.id }, tea: { isNot: null }, user: null },
-    });
-    const ownerDay1 = participationRecord1.user;
-    testUser = await prisma.user.findFirstOrThrow({ where: { id: { not: ownerDay1!.id } } });
-    if (!participationRecord1.day || !participationRecord2.day)
-      throw new Error("DB test seed has participations without a day");
-    testDay1 = participationRecord1.day;
-    testDay2 = participationRecord2.day;
-    if (!participationRecord1.tea) throw new Error("DB test seed has no valid teas");
-    if (!participationRecord2.tea) throw new Error("DB test seed has no valid teas");
-    const tea1 = participationRecord1.tea;
-    const tea2 = participationRecord2.tea;
-    guessComplete1 = {
-      ingredients: tea1.ingredients.map((ingredient) => ingredient.id),
-      personName: ownerDay1?.username ?? "",
-      teaName: tea1?.name,
-      teaType: tea1?.teaType,
+    guesser = await prisma.user.findFirstOrThrow({ where: { username: "Ñita" } });
+    day1 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 1, year: 2025 } });
+    day2 = await prisma.day.findFirstOrThrow({ where: { dayNumber: 2, year: 2025 } });
+    deinos = await prisma.participation.findFirstOrThrow({ where: { dayId: day1.id } });
+    guest = await prisma.participation.findFirstOrThrow({ where: { dayId: day2.id } });
+    apple = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Manzana" } });
+    lemon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Limón" } });
+  });
+
+  function fullGuess(): GuessAnswers {
+    return {
+      ingredientIds: [apple.id, lemon.id],
+      ingredientsAnsweredAt: INGREDIENTS_AT,
+      participationId: deinos.id,
+      teaName: "Ruta del desierto",
+      teaNameAnsweredAt: NAME_AT,
+      teaType: TeaType.ROOIBOS,
+      teaTypeAnsweredAt: TYPE_AT,
     };
-    guessComplete2 = {
-      ingredients: tea2.ingredients.map((ingredient) => ingredient.id),
-      personName: participationRecord2.guestName!,
-      teaName: tea2?.name,
-      teaType: tea2?.teaType,
-    };
-    guessOnlyTeaName = {
-      teaName: tea2?.name,
-    };
-    guessOnlyTeaType = {
-      teaType: tea2?.teaType,
-    };
-    guessOnlyUsername = {
-      personName: ownerDay1?.username,
-    };
-    guessOnlyIngredients = {
-      ingredients: tea1.ingredients.map((ingredient) => ingredient.id),
-    };
-  });
+  }
 
-  it("should create a guess correctly", async () => {
-    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
-    const result2 = await createTeaGuess(testUser.id, testDay2.id, guessComplete2, TEST_SCORE);
-    const result3 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaName, TEST_SCORE);
-    const result4 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyTeaType, TEST_SCORE);
-    const result5 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyUsername, TEST_SCORE);
-    const result6 = await createTeaGuess(testUser.id, testDay2.id, guessOnlyIngredients, TEST_SCORE);
-    expect(result1).toBeDefined();
-    expect(result1?.userId).toBe(testUser.id);
-    expect(result1?.dayId).toBe(testDay1.id);
-    expect(result1?.guessedPersonName).toBe(guessComplete1.personName);
-    expect(result1?.guessedTeaName).toBe(guessComplete1.teaName);
-    expect(result1?.guessedTeaType).toBe(guessComplete1.teaType);
-    const resultIngredients1 = result1?.guessedIngredients.map((ingredient) => ingredient.id).sort();
-    expect(resultIngredients1).toEqual(guessComplete1.ingredients?.sort());
+  async function rowsOf(dayId: string) {
+    return prisma.teaGuess.findMany({
+      include: { guessedIngredients: true },
+      orderBy: { createdAt: "asc" },
+      where: { dayId, userId: guesser.id },
+    });
+  }
 
-    expect(result2).toBeDefined();
-    expect(result2?.userId).toBe(testUser.id);
-    expect(result2?.dayId).toBe(testDay2.id);
-    expect(result2?.guessedPersonName).toBe(guessComplete2.personName);
-    expect(result2?.guessedTeaName).toBe(guessComplete2.teaName);
-    expect(result2?.guessedTeaType).toBe(guessComplete2.teaType);
-    const resultIngredients2 = result2?.guessedIngredients.map((ingredient) => ingredient.id).sort();
-    expect(resultIngredients2).toEqual(guessComplete2.ingredients?.sort());
+  /** Gives each of the guesser's day 1 rows, told apart by its tea name, the createdAt it is mapped to. */
+  async function pinCreatedAt(createdAtByTeaName: Record<string, string>) {
+    for (const [teaName, createdAt] of Object.entries(createdAtByTeaName)) {
+      await prisma.teaGuess.updateMany({
+        data: { createdAt: new Date(createdAt) },
+        where: { dayId: day1.id, guessedTeaName: teaName, userId: guesser.id },
+      });
+    }
+  }
 
-    expect(result3).toBeDefined();
-    expect(result3?.userId).toBe(testUser.id);
-    expect(result3?.dayId).toBe(testDay2.id);
-    expect(result3?.guessedTeaName).toBe(guessOnlyTeaName.teaName);
-    expect(result3?.guessedPersonName).toBeNull();
-    expect(result3?.guessedTeaType).toBeNull();
-    expect(result3?.guessedIngredients).toEqual([]);
+  async function onlyRowOf(dayId: string) {
+    const rows = await rowsOf(dayId);
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  }
 
-    expect(result4).toBeDefined();
-    expect(result4?.userId).toBe(testUser.id);
-    expect(result4?.dayId).toBe(testDay2.id);
-    expect(result4?.guessedTeaType).toBe(guessOnlyTeaType.teaType);
-    expect(result4?.guessedPersonName).toBeNull();
-    expect(result4?.guessedTeaName).toBeNull();
-    expect(result4?.guessedIngredients).toEqual([]);
+  describe("createTeaGuess", () => {
+    it("writes every answer, its answer times, each section and the total", async () => {
+      await createTeaGuess(guesser.id, day1.id, fullGuess(), TEST_SCORE);
 
-    expect(result5).toBeDefined();
-    expect(result5?.userId).toBe(testUser.id);
-    expect(result5?.dayId).toBe(testDay1.id);
-    expect(result5?.guessedPersonName).toBe(guessOnlyUsername.personName);
-    expect(result5?.guessedTeaType).toBeNull();
-    expect(result5?.guessedTeaName).toBeNull();
-    expect(result5?.guessedIngredients).toEqual([]);
+      const row = await onlyRowOf(day1.id);
+      expect(row).toMatchObject({
+        dayId: day1.id,
+        guessedParticipationId: deinos.id,
+        guessedPersonName: null,
+        guessedTeaName: "Ruta del desierto",
+        guessedTeaType: TeaType.ROOIBOS,
+        ingredientsAnsweredAt: INGREDIENTS_AT,
+        ingredientsPoints: 3,
+        personPoints: 5,
+        points: 39,
+        teaNameAnsweredAt: NAME_AT,
+        teaNamePoints: 7,
+        teaTypeAnsweredAt: TYPE_AT,
+        teaTypePoints: 11,
+        timePoints: 13,
+        userId: guesser.id,
+      });
+      expect(row.guessedIngredients.map(({ id }) => id).toSorted()).toEqual([apple.id, lemon.id].toSorted());
+    });
 
-    expect(result6).toBeDefined();
-    expect(result6?.userId).toBe(testUser.id);
-    expect(result6?.dayId).toBe(testDay2.id);
-    expect(result6?.guessedPersonName).toBeNull();
-    expect(result6?.guessedTeaName).toBeNull();
-    expect(result6?.guessedTeaType).toBeNull();
-    const resultIngredients7 = result6?.guessedIngredients.map((ingredient) => ingredient.id).sort();
-    expect(resultIngredients7).toEqual(guessOnlyIngredients.ingredients?.sort());
-  });
+    it("writes a guest's participation as the author", async () => {
+      await createTeaGuess(guesser.id, day2.id, { participationId: guest.id }, TEST_SCORE);
 
-  it("should return null when creating a guess for a day that doesn't exist", async () => {
-    const day0Id = "random-cuid";
-    const dayRecord1 = await prisma.day.findFirst({ where: { id: day0Id } });
-    const result1 = await createTeaGuess(testUser.id, day0Id, guessComplete1, TEST_SCORE);
+      expect(await onlyRowOf(day2.id)).toMatchObject({ guessedParticipationId: guest.id, guessedPersonName: null });
+    });
 
-    expect(dayRecord1).toBeNull();
-    expect(result1).toBeNull();
-  });
+    it.each([
+      {
+        expected: () => ({ guessedParticipationId: null, guessedTeaName: "Chai", guessedTeaType: null }),
+        guess: (): GuessAnswers => ({ teaName: "Chai", teaNameAnsweredAt: NAME_AT }),
+        ingredientIds: () => [],
+        name: "the tea name",
+      },
+      {
+        expected: () => ({ guessedParticipationId: null, guessedTeaName: null, guessedTeaType: TeaType.BLACK }),
+        guess: (): GuessAnswers => ({ teaType: TeaType.BLACK, teaTypeAnsweredAt: TYPE_AT }),
+        ingredientIds: () => [],
+        name: "the tea type",
+      },
+      {
+        expected: () => ({ guessedParticipationId: null, guessedTeaName: null, guessedTeaType: null }),
+        guess: (): GuessAnswers => ({ ingredientIds: [apple.id], ingredientsAnsweredAt: INGREDIENTS_AT }),
+        ingredientIds: () => [apple.id],
+        name: "the ingredients",
+      },
+      {
+        expected: () => ({ guessedParticipationId: deinos.id, guessedTeaName: null, guessedTeaType: null }),
+        guess: (): GuessAnswers => ({ participationId: deinos.id }),
+        ingredientIds: () => [],
+        name: "the author",
+      },
+    ])("leaves every other answer empty when only $name is given", async ({ expected, guess, ingredientIds }) => {
+      await createTeaGuess(guesser.id, day1.id, guess(), TEST_SCORE);
 
-  it("should retrieve the last guess correctly", async () => {
-    await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_SCORE);
+      const row = await onlyRowOf(day1.id);
+      expect(row).toMatchObject({ ...expected(), guessedPersonName: null });
+      expect(row.guessedIngredients.map(({ id }) => id)).toEqual(ingredientIds());
+    });
 
-    const result = await getLastGuess(testUser.id, testDay1.id);
-    expect(result).toBeDefined();
-    expect(result?.userId).toBe(testUser.id);
-    expect(result?.dayId).toBe(testDay1.id);
-    expect(result?.guessedPersonName).toBe(guessComplete2.personName);
-    expect(result?.guessedTeaName).toBe(guessComplete2.teaName);
-    expect(result?.guessedTeaType).toBe(guessComplete2.teaType);
-    const resultIngredients = result?.guessedIngredients.map((ingredient) => ingredient.id).sort();
-    expect(resultIngredients).toEqual(guessComplete2.ingredients?.sort());
-    // Better way to check arrays
-    expect(result?.guessedIngredients.map((i) => i.id)).toEqual(expect.arrayContaining(guessComplete2.ingredients!));
-    expect(result?.guessedIngredients).toHaveLength(guessComplete2.ingredients!.length);
-  });
+    it("writes no answer time for a section without one", async () => {
+      await createTeaGuess(
+        guesser.id,
+        day1.id,
+        { participationId: deinos.id, teaName: "Chai", teaNameAnsweredAt: NAME_AT, teaTypeAnsweredAt: null },
+        TEST_SCORE,
+      );
 
-  it("stores each section and the total", async () => {
-    const created = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
+      expect(await onlyRowOf(day1.id)).toMatchObject({
+        ingredientsAnsweredAt: null,
+        teaNameAnsweredAt: NAME_AT,
+        teaTypeAnsweredAt: null,
+      });
+    });
 
-    const row = await prisma.teaGuess.findUniqueOrThrow({ where: { id: created!.id } });
-    expect(row).toMatchObject({
-      ingredientsPoints: 3,
-      personPoints: 5,
-      points: 39,
-      teaNamePoints: 7,
-      teaTypePoints: 11,
-      timePoints: 13,
+    it("refuses with a conflict when an ingredient no longer exists, and stores nothing", async () => {
+      const gone = await prisma.teaIngredient.create({
+        data: { category: IngredientCategory.SWEET, name: "Ingrediente efímero" },
+      });
+      await prisma.teaIngredient.delete({ where: { id: gone.id } });
+
+      const call = createTeaGuess(
+        guesser.id,
+        day1.id,
+        { ...fullGuess(), ingredientIds: [apple.id, gone.id] },
+        TEST_SCORE,
+      );
+
+      const error: unknown = await call.catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).message).toBe(STALE);
+      expect(await rowsOf(day1.id)).toHaveLength(0);
+    });
+
+    it("keeps the guess and empties its author when that participation is deleted", async () => {
+      const cousin = await prisma.participation.create({ data: { guestName: "Prima Lejana", year: 2025 } });
+      await createTeaGuess(guesser.id, day1.id, { ...fullGuess(), participationId: cousin.id }, TEST_SCORE);
+
+      await prisma.participation.delete({ where: { id: cousin.id } });
+
+      expect(await onlyRowOf(day1.id)).toMatchObject({
+        guessedParticipationId: null,
+        guessedTeaName: "Ruta del desierto",
+        points: 39,
+      });
     });
   });
 
-  it("returns the section columns with the last guess", async () => {
-    const older = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
-    const newer = await createTeaGuess(testUser.id, testDay1.id, guessOnlyUsername, {
-      ingredients: 0,
-      person: 200,
-      teaName: 0,
-      teaType: 0,
-      time: 0,
-      total: 200,
-    });
-    await prisma.teaGuess.update({
-      data: { createdAt: new Date("2025-12-01T09:00:00+01:00") },
-      where: { id: older!.id },
-    });
-    await prisma.teaGuess.update({
-      data: { createdAt: new Date("2025-12-01T10:00:00+01:00") },
-      where: { id: newer!.id },
+  describe("getLastGuess", () => {
+    it("returns the latest guess with what the next one starts from", async () => {
+      await createTeaGuess(guesser.id, day1.id, { participationId: guest.id, teaName: "Chai" }, TEST_SCORE);
+      await createTeaGuess(guesser.id, day1.id, fullGuess(), TEST_SCORE);
+      await pinCreatedAt({ Chai: "2025-12-01T09:00:00+01:00", "Ruta del desierto": "2025-12-01T10:00:00+01:00" });
+
+      const result = await getLastGuess(guesser.id, day1.id);
+
+      expect(result).toMatchObject({
+        guessedParticipationId: deinos.id,
+        guessedTeaName: "Ruta del desierto",
+        guessedTeaType: TeaType.ROOIBOS,
+        ingredientsAnsweredAt: INGREDIENTS_AT,
+        teaNameAnsweredAt: NAME_AT,
+        teaTypeAnsweredAt: TYPE_AT,
+      });
+      expect(result?.guessedIngredients.map(({ id }) => id).toSorted()).toEqual([apple.id, lemon.id].toSorted());
     });
 
-    const result = await getLastGuess(testUser.id, testDay1.id);
+    it("returns a row from before the answer times with none of them and no author", async () => {
+      await prisma.teaGuess.create({
+        data: {
+          dayId: day1.id,
+          guessedPersonName: "Deinos",
+          guessedTeaName: "Té de 2025",
+          points: 640,
+          userId: guesser.id,
+        },
+      });
 
-    expect(result).toMatchObject({
-      guessedPersonName: guessOnlyUsername.personName,
-      id: newer!.id,
-      ingredientsPoints: 0,
-      personPoints: 200,
-      points: 200,
-      teaNamePoints: 0,
-      teaTypePoints: 0,
-      timePoints: 0,
+      const result = await getLastGuess(guesser.id, day1.id);
+
+      expect(result).toMatchObject({
+        guessedIngredients: [],
+        guessedParticipationId: null,
+        guessedTeaName: "Té de 2025",
+        guessedTeaType: null,
+        ingredientsAnsweredAt: null,
+        teaNameAnsweredAt: null,
+        teaTypeAnsweredAt: null,
+      });
+    });
+
+    it("returns nothing when the user has not guessed that day", async () => {
+      await createTeaGuess(guesser.id, day2.id, fullGuess(), TEST_SCORE);
+
+      expect(await getLastGuess(guesser.id, day1.id)).toBeNull();
     });
   });
 
-  it("returns null sections with the last guess of a row from before them", async () => {
-    const legacy = await prisma.teaGuess.create({
-      data: { dayId: testDay1.id, guessedTeaName: "Té de 2025", points: 640, userId: testUser.id },
+  describe("getAllGuesses", () => {
+    it("returns every guess of the user for that day, the latest first", async () => {
+      await createTeaGuess(guesser.id, day1.id, fullGuess(), TEST_SCORE);
+      await createTeaGuess(guesser.id, day1.id, { teaName: "Chai" }, TEST_SCORE);
+      await createTeaGuess(guesser.id, day1.id, { teaName: "Pakistaní" }, TEST_SCORE);
+      await pinCreatedAt({
+        Chai: "2025-12-01T02:00:00+01:00",
+        Pakistaní: "2025-12-01T03:00:00+01:00",
+        "Ruta del desierto": "2025-12-01T01:00:00+01:00",
+      });
+      const rows = await rowsOf(day1.id);
+
+      const guesses = await getAllGuesses(guesser.id, day1.id);
+
+      expect(guesses.map(({ id }) => id)).toEqual(rows.map(({ id }) => id).toReversed());
     });
-
-    const result = await getLastGuess(testUser.id, testDay1.id);
-
-    expect(result).toMatchObject({
-      id: legacy.id,
-      ingredientsPoints: null,
-      personPoints: null,
-      points: 640,
-      teaNamePoints: null,
-      teaTypePoints: null,
-      timePoints: null,
-    });
-  });
-
-  it("should retrieve all guesses correctly", async () => {
-    const result1 = await createTeaGuess(testUser.id, testDay1.id, guessComplete1, TEST_SCORE);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const result2 = await createTeaGuess(testUser.id, testDay1.id, guessComplete2, TEST_SCORE);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const result3 = await createTeaGuess(testUser.id, testDay1.id, guessOnlyIngredients, TEST_SCORE);
-
-    const resultGuesses = await getAllGuesses(testUser.id, testDay1.id);
-    expect(resultGuesses).toHaveLength(3);
-    expect(result1).toBeDefined();
-    expect(resultGuesses[2].id).toEqual(result1?.id);
-    expect(result2).toBeDefined();
-    expect(resultGuesses[1].id).toEqual(result2?.id);
-    expect(result3).toBeDefined();
-    expect(resultGuesses[0].id).toEqual(result3?.id);
   });
 });

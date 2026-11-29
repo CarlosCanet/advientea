@@ -22,6 +22,15 @@ const PODIUM_PLACES = [
   { avatar: "size-12", column: "col-start-3", step: "h-10 text-2xl", surface: "bg-card text-card-foreground" },
 ];
 
+/** Marks the managers' rows, which come last and unranked: they run the calendar, so they play out of the contest. */
+function ManagerPill() {
+  return (
+    <Badge variant="secondary">
+      Gerent<span className="italic">é</span>
+    </Badge>
+  );
+}
+
 function toPointsLabel(points: number): string {
   return points === 1 ? "1 punto" : `${points} puntos`;
 }
@@ -115,7 +124,10 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
                 <ProfileImage className="size-10" image={entry.avatar} isDecorative name={entry.username} />
               </ItemMedia>
               <ItemContent className="min-w-0 gap-0.5">
-                <span className="text-base font-semibold break-words">{entry.username}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 text-base font-semibold break-words">{entry.username}</span>
+                  {entry.isManager && <ManagerPill />}
+                </span>
                 {/* On phones the points go under the name, so a long name keeps the row's width. */}
                 <span
                   className={cn(

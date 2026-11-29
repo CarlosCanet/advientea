@@ -1,14 +1,34 @@
 import { z } from "zod";
 
-import { TeaType } from "@/generated/prisma/enums";
+import { Allergen, TeaType } from "@/generated/prisma/enums";
 import { MAX_IMAGE_BYTES, toMegabytesLabel } from "@/lib/image-budget";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/types";
 
 /** How long a tea's description may be, line breaks counted as one character each. */
 export const MAX_TEA_DESCRIPTION_LENGTH = 120;
 
+const allergenSchema = z.enum(Allergen);
+
+function toUniqueValues(value: unknown): unknown {
+  return Array.isArray(value) ? [...new Set(value)] : value;
+}
+
+function toNonEmptyUniqueValues(value: unknown): unknown {
+  return Array.isArray(value) ? [...new Set(value.filter((item) => item !== ""))] : value;
+}
+
 const teaFields = {
   addMilk: z.boolean(),
+  // Checked as plain strings first so that one message covers the field; an issue per item would not reach it.
+  allergens: z.preprocess(
+    toUniqueValues,
+    z
+      .array(z.string())
+      .refine((values) => values.every((value) => allergenSchema.safeParse(value).success), {
+        error: "Algún alérgeno no es válido.",
+      })
+      .pipe(z.array(allergenSchema)),
+  ),
   canReinfuse: z.boolean(),
   description: z
     .string()
@@ -32,6 +52,10 @@ const teaFields = {
     .optional(),
   imagesOrder: z.array(z.coerce.number()).optional(),
   infusionTime: z.number().min(1, "Tiempo mínimo: 1 min").max(30, "Tiempo máximo: 30 min"),
+  ingredientIds: z.preprocess(
+    toNonEmptyUniqueValues,
+    z.array(z.string()).min(1, { error: "Elige al menos un ingrediente." }),
+  ),
   keptImages: z.array(z.string()).optional(),
   keptImagesOrder: z.array(z.coerce.number()).optional(),
   moreIndications: z.string().optional(),

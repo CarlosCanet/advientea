@@ -9,7 +9,6 @@ import {
   getDaySchedule,
 } from "@/lib/advientea-rules";
 import { getNow, toMadridDateTime } from "@/lib/advientea-time";
-import { calculateTimeScore } from "@/lib/tea-guess-scoring";
 
 // December (and mid November) are outside DST, so Madrid is UTC+1 in every case below.
 const MADRID_WINTER_OFFSET = "+01:00";
@@ -297,32 +296,6 @@ describe("getAdvienteaDayState", () => {
 
   it("keeps everything released when an admin simulates an archived edition", () => {
     expect(getAdvienteaDayState(3, archived2025, Role.ADMIN, true, madrid("2026-11-15", "06:00"))).toEqual(allTrue);
-  });
-});
-
-describe("calculateTimeScore", () => {
-  it("gives the full score before 10:00 Madrid", () => {
-    expect(calculateTimeScore(madrid("2026-12-03", "09:59"))).toBe(200);
-  });
-
-  it("gives the full score at 10:00 Madrid", () => {
-    expect(calculateTimeScore(madrid("2026-12-03", "10:00"))).toBe(200);
-  });
-
-  it("gives half the score at 15:00 Madrid", () => {
-    expect(calculateTimeScore(madrid("2026-12-03", "15:00"))).toBe(100);
-  });
-
-  it("gives no score at 20:00 Madrid", () => {
-    expect(calculateTimeScore(madrid("2026-12-03", "20:00"))).toBe(0);
-  });
-
-  it("gives no score at 23:00 Madrid", () => {
-    expect(calculateTimeScore(madrid("2026-12-03", "23:00"))).toBe(0);
-  });
-
-  it("uses the Madrid hour, not the machine's local hour", () => {
-    expect(calculateTimeScore(new Date("2026-12-03T14:00:00Z"))).toBe(100);
   });
 });
 

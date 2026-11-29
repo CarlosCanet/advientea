@@ -4,8 +4,10 @@ import { cn } from "cn";
 import { Store } from "lucide-react";
 
 import type { TeaFieldHelpers, TeaTextFields } from "@/components/tea-form/tea-form-fields";
+import type { IngredientOption } from "@/lib/types";
 
 import TinLabel from "@/components/day/TinLabel";
+import IngredientPicker from "@/components/tea/IngredientPicker";
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +20,9 @@ interface TeaLabelFieldsProps {
   /** How long the description is now, for its counter. */
   descriptionLength: number;
   fields: TeaFieldHelpers;
+  ingredientCatalogue: IngredientOption[];
+  ingredientIds: string[];
+  onIngredientIdsChange: (ingredientIds: string[]) => void;
   onTeaTypeChange: (teaType: null | string) => void;
   teaType: null | string;
   values: Pick<TeaTextFields, "description" | "storeName" | "teaName" | "urlStore">;
@@ -48,10 +53,13 @@ function submitOnEnter(event: React.KeyboardEvent<HTMLTextAreaElement>) {
   }
 }
 
-/** The tin's label with its fields where the day page shows the tea: name, type, description and shop. */
+/** The tin's label with its fields where the day page shows the tea: name, type, description, ingredients and shop. */
 export default function TeaLabelFields({
   descriptionLength,
   fields,
+  ingredientCatalogue,
+  ingredientIds,
+  onIngredientIdsChange,
   onTeaTypeChange,
   teaType,
   values,
@@ -60,6 +68,7 @@ export default function TeaLabelFields({
   const nameHintId = `${fieldId("teaName")}-hint`;
   const teaTypeHintId = `${fieldId("teaType")}-hint`;
   const counterId = `${fieldId("description")}-counter`;
+  const ingredientsHintId = `${fieldId("ingredientIds")}-hint`;
   return (
     <TinLabel className="w-full">
       <div className="grid w-full gap-4 text-left md:grid-cols-2">
@@ -138,6 +147,28 @@ export default function TeaLabelFields({
             {descriptionLength} / {MAX_TEA_DESCRIPTION_LENGTH}
           </p>
           <FieldError id={errorIdOf("description")}>{errorOf("description")}</FieldError>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1.5 md:col-span-2">
+          <label className="text-sm font-semibold" htmlFor={fieldId("ingredientIds")}>
+            Ingredientes
+          </label>
+          <IngredientPicker
+            {...invalidProps("ingredientIds", ingredientsHintId)}
+            aria-required={true}
+            catalogue={ingredientCatalogue}
+            chipsClassName="border-honey-foreground text-honey-foreground"
+            id={fieldId("ingredientIds")}
+            inputClassName="placeholder:text-honey-foreground/75"
+            name="ingredientIds"
+            onValueChange={onIngredientIdsChange}
+            value={ingredientIds}
+          />
+          <p className="text-sm" id={ingredientsHintId}>
+            Marca todo lo que dice la etiqueta, también la base (Rooibos, Té negro…). &quot;Aroma de X&quot; cuenta como
+            X; un &quot;aroma&quot; sin más no se marca.
+          </p>
+          <FieldError id={errorIdOf("ingredientIds")}>{errorOf("ingredientIds")}</FieldError>
         </div>
 
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 md:col-span-2">

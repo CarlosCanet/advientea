@@ -43,10 +43,10 @@ export function getFormStringsByPrefix(formData: FormData, prefix: string): Arra
 
 // The guess as typed, before validation: a refused answer sends it back so the form keeps it.
 export function toTeaGuessInputs(formData: FormData): TeaGuessInputs {
-  const ingredients = getFormStringsByPrefix(formData, "ingredient");
+  const ingredientIds = getFormStringsByPrefix(formData, "ingredient");
   return {
-    ingredients: ingredients.length > 0 ? ingredients : undefined,
-    personName: getFormString(formData, "personName"),
+    ingredientIds: ingredientIds.length > 0 ? ingredientIds : undefined,
+    participationId: getFormString(formData, "participationId"),
     teaName: getFormString(formData, "teaName"),
     teaType: getFormString(formData, "teaType"),
   };

@@ -1,4 +1,4 @@
-import { Leaf, Store, UserRound } from "lucide-react";
+import { Leaf, Sprout, Store, UserRound } from "lucide-react";
 
 import type { TeaType } from "@/generated/prisma/enums";
 
@@ -13,6 +13,8 @@ import { TEA_TYPE_LABELS } from "@/lib/utils";
 export interface RevealedTea {
   /** A short line under the name, such as what is in the blend. */
   description: null | string;
+  /** The catalogue names, alphabetical; a guess target too. */
+  ingredients: string[];
   name: string;
   storeName: null | string;
   /** A guess target too, so it reaches the HTML only with the name. */
@@ -75,6 +77,21 @@ function ShopName({ label, url }: Readonly<{ label: string; url: null | string }
   );
 }
 
+const INGREDIENT_LIST = new Intl.ListFormat("es", { style: "long", type: "conjunction" });
+
+/** The ingredients as one short line: «Menta, Jengibre y Limón». */
+function IngredientsLine({ ingredients }: Readonly<{ ingredients: string[] }>) {
+  return (
+    <p className="flex max-w-full min-w-0 items-start justify-center gap-1.5 text-sm text-balance">
+      <Sprout aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span className="min-w-0">
+        <span className="sr-only">Ingredientes: </span>
+        {INGREDIENT_LIST.format(ingredients)}
+      </span>
+    </p>
+  );
+}
+
 function Bringer({ bringer }: Readonly<{ bringer: BringerLine }>) {
   return (
     <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5 text-sm">
@@ -112,7 +129,7 @@ function BringerReveal({ revealLabel }: Readonly<{ revealLabel: string }>) {
 
 /**
  * The day's tea as a tin's label on the brand band. Before 20:00 a "?" and when it comes out; then its name, a line
- * with its type and shop, its description and, as a signature, who brought it.
+ * with its type and shop, its description, its ingredients and, as a signature, who brought it.
  */
 export default function TeaBox({ bringer, className, tea }: TeaBoxProps) {
   return (
@@ -133,6 +150,7 @@ export default function TeaBox({ bringer, className, tea }: TeaBoxProps) {
               wrapperClassName="max-w-full items-center"
             />
           )}
+          {tea.ingredients.length > 0 && <IngredientsLine ingredients={tea.ingredients} />}
           {bringer && <Bringer bringer={bringer} />}
         </>
       ) : (

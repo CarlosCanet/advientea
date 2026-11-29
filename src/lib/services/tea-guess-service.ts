@@ -4,17 +4,24 @@ import { toTeaGuessInputs } from "@/app/actions/commonActions";
 import { Role, TeaType } from "@/generated/prisma/enums";
 
 import { getAdvienteaDayState } from "../advientea-rules";
-import { getNow } from "../advientea-time";
 import { getDayForGuessing, getEditionInfo } from "../dal";
-import { calculateGuessScore, GuessScore } from "../tea-guess-scoring";
+import { GuessAnswers, TeaAnswer } from "../tea-guess-scoring";
 import { TeaGuessFormData } from "../types";
-import { toParticipantName } from "../utils";
 import { isEditionInsider, Viewer } from "./edition-access-service";
+
+const MAX_TEA_NAME_LENGTH = 100;
+const MAX_GUESSED_INGREDIENTS = 10;
 
 const TeaGuessFormSchema = z
   .object({
-    ingredients: z.array(z.string()).optional(),
-    personName: z
+    ingredientIds: z
+      .preprocess(
+        (val) => (Array.isArray(val) ? [...new Set(val)] : val),
+        z.array(z.string()).max(MAX_GUESSED_INGREDIENTS, { error: "Puedes elegir como mucho 10 ingredientes." }),
+      )
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    participationId: z
       .string()
       .trim()
       .transform((val) => (val === "" ? undefined : val))
@@ -22,6 +29,7 @@ const TeaGuessFormSchema = z
     teaName: z
       .string()
       .trim()
+      .max(MAX_TEA_NAME_LENGTH, { error: "El nombre del té no puede pasar de 100 caracteres." })
       .transform((val) => (val === "" ? undefined : val))
       .optional(),
     teaType: z.preprocess((val) => (val === "" ? undefined : val), z.enum(TeaType).optional()),
@@ -29,9 +37,9 @@ const TeaGuessFormSchema = z
   .refine(
     (data) => {
       const hasTeaName = !!data.teaName;
-      const hasPerson = !!data.personName;
+      const hasPerson = !!data.participationId;
       const hasTeaType = !!data.teaType;
-      const hasIngredients = data.ingredients && data.ingredients.length > 0;
+      const hasIngredients = data.ingredientIds && data.ingredientIds.length > 0;
       return hasTeaName || hasPerson || hasTeaType || hasIngredients;
     },
     {
@@ -82,57 +90,41 @@ export async function canUserGuessPerson(dayId: string, viewer: Viewer): Promise
   return !dayState.isPersonNameReleased;
 }
 
-/** The day's tea and author as a guess would state them, or `null` when the day has no tea to score against. */
-async function toDayAnswer(dayId: string): Promise<null | TeaGuessFormData> {
+/** The day's tea and author, or `null` when the day has no tea to score against. */
+export async function toDayAnswer(dayId: string): Promise<null | TeaAnswer> {
   const dayGuessedRecord = await getDayForGuessing(dayId);
   const participation = dayGuessedRecord?.participation;
   if (!participation?.tea) {
     return null;
   }
   return {
-    ingredients: participation.tea.ingredients.map((ing) => ing.name),
-    personName: toParticipantName(participation) ?? "",
+    authorParticipationId: participation.id,
+    ingredientIds: participation.tea.ingredients.map((ingredient) => ingredient.id),
     teaName: participation.tea.name,
     teaType: participation.tea.teaType,
   };
 }
 
-/** Every section of the guess scored now, or `null` when the day has no tea to score against. */
-export async function calculateGuessScoreForDay(
-  dayId: string,
-  guessData: TeaGuessFormData,
-): Promise<GuessScore | null> {
-  const dayAnswer = await toDayAnswer(dayId);
-  return dayAnswer ? calculateGuessScore(dayAnswer, guessData, getNow()) : null;
-}
-
-export async function calculatePointsFromGuess(dayId: string, guessData: TeaGuessFormData): Promise<null | number> {
-  const score = await calculateGuessScoreForDay(dayId, guessData);
-  return score ? score.total : null;
-}
-
 export interface PreviousGuess {
   guessedIngredients: Array<{ id: string }>;
-  guessedPersonName: null | string;
+  guessedParticipationId: null | string;
   guessedTeaName: null | string;
   guessedTeaType: null | TeaType;
-  ingredientsPoints: null | number;
-  personPoints: null | number;
-  teaNamePoints: null | number;
-  teaTypePoints: null | number;
-  timePoints: null | number;
+  ingredientsAnsweredAt: Date | null;
+  teaNameAnsweredAt: Date | null;
+  teaTypeAnsweredAt: Date | null;
 }
 
 export interface GuessChanges {
-  ingredients: boolean;
-  personName: boolean;
+  ingredientIds: boolean;
+  participationId: boolean;
   teaName: boolean;
   teaType: boolean;
 }
 
 export interface NextGuess {
   changes: GuessChanges;
-  guess: TeaGuessFormData;
+  guess: GuessAnswers;
   hasChange: boolean;
   hasTeaChange: boolean;
 }
@@ -152,64 +144,68 @@ function isSameSet(values1: Array<string>, values2: Array<string>): boolean {
 }
 
 /**
+ * When a tea section was answered: now if it changed, else when it was first given. A row from before the answer
+ * times were stored has none, so the section counts as answered now.
+ */
+function toAnsweredAt(
+  hasValue: boolean,
+  hasChanged: boolean,
+  previousAnsweredAt: Date | null | undefined,
+  now: Date,
+): Date | null {
+  if (!hasValue) {
+    return null;
+  }
+  return hasChanged ? now : (previousAnsweredAt ?? now);
+}
+
+/**
  * Only the latest guess per user and day counts, so a new attempt starts from the previous one: a field left
  * empty keeps the previous value, and only a field given with a different value changes.
  */
-export function toNextGuess(previous: null | PreviousGuess | undefined, submitted: TeaGuessFormData): NextGuess {
-  const previousIngredients = toGivenList(previous?.guessedIngredients.map((ingredient) => ingredient.id));
-  const previousPersonName = toGivenString(previous?.guessedPersonName);
+export function toNextGuess(
+  previous: null | PreviousGuess | undefined,
+  submitted: TeaGuessFormData,
+  now: Date,
+): NextGuess {
+  const previousIngredientIds = toGivenList(previous?.guessedIngredients.map((ingredient) => ingredient.id));
+  const previousParticipationId = toGivenString(previous?.guessedParticipationId);
   const previousTeaName = toGivenString(previous?.guessedTeaName);
   const previousTeaType = previous?.guessedTeaType ?? undefined;
 
-  const ingredients = toGivenList(submitted.ingredients);
-  const personName = toGivenString(submitted.personName);
+  const ingredientIds = toGivenList(submitted.ingredientIds);
+  const participationId = toGivenString(submitted.participationId);
   const teaName = toGivenString(submitted.teaName);
   const teaType = submitted.teaType ? submitted.teaType : undefined;
 
   const changes: GuessChanges = {
-    ingredients: !!ingredients && !(previousIngredients && isSameSet(ingredients, previousIngredients)),
-    personName: !!personName && personName !== previousPersonName,
+    ingredientIds: !!ingredientIds && !(previousIngredientIds && isSameSet(ingredientIds, previousIngredientIds)),
+    participationId: !!participationId && participationId !== previousParticipationId,
     teaName: !!teaName && teaName !== previousTeaName,
     teaType: !!teaType && teaType !== previousTeaType,
   };
-  const hasTeaChange = changes.teaName || changes.teaType || changes.ingredients;
+  const hasTeaChange = changes.teaName || changes.teaType || changes.ingredientIds;
+
+  const nextIngredientIds = changes.ingredientIds ? ingredientIds : previousIngredientIds;
+  const nextTeaName = changes.teaName ? teaName : previousTeaName;
+  const nextTeaType = changes.teaType ? teaType : previousTeaType;
   return {
     changes,
     guess: {
-      ingredients: changes.ingredients ? ingredients : previousIngredients,
-      personName: changes.personName ? personName : previousPersonName,
-      teaName: changes.teaName ? teaName : previousTeaName,
-      teaType: changes.teaType ? teaType : previousTeaType,
+      ingredientIds: nextIngredientIds,
+      ingredientsAnsweredAt: toAnsweredAt(
+        !!nextIngredientIds,
+        changes.ingredientIds,
+        previous?.ingredientsAnsweredAt,
+        now,
+      ),
+      participationId: changes.participationId ? participationId : previousParticipationId,
+      teaName: nextTeaName,
+      teaNameAnsweredAt: toAnsweredAt(!!nextTeaName, changes.teaName, previous?.teaNameAnsweredAt, now),
+      teaType: nextTeaType,
+      teaTypeAnsweredAt: toAnsweredAt(!!nextTeaType, changes.teaType, previous?.teaTypeAnsweredAt, now),
     },
-    hasChange: hasTeaChange || changes.personName,
+    hasChange: hasTeaChange || changes.participationId,
     hasTeaChange,
   };
-}
-
-/**
- * The score stored with the next attempt: a section that did not change keeps the points it was given, and the
- * time points stay while the tea part does not change. `rescored` is the whole next guess scored now; a previous
- * row from before the sections were stored has nothing to keep, so it is used as is.
- */
-export function toNextGuessScore(
-  previous: null | PreviousGuess | undefined,
-  next: NextGuess,
-  rescored: GuessScore,
-): GuessScore {
-  if (
-    !previous ||
-    previous.teaNamePoints === null ||
-    previous.teaTypePoints === null ||
-    previous.ingredientsPoints === null ||
-    previous.timePoints === null ||
-    previous.personPoints === null
-  ) {
-    return rescored;
-  }
-  const teaName = next.changes.teaName ? rescored.teaName : previous.teaNamePoints;
-  const teaType = next.changes.teaType ? rescored.teaType : previous.teaTypePoints;
-  const ingredients = next.changes.ingredients ? rescored.ingredients : previous.ingredientsPoints;
-  const person = next.changes.personName ? rescored.person : previous.personPoints;
-  const time = next.hasTeaChange ? rescored.time : previous.timePoints;
-  return { ingredients, person, teaName, teaType, time, total: teaName + teaType + ingredients + person + time };
 }

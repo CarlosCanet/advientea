@@ -1,12 +1,16 @@
 /** What the tea form holds, or what was saved, as the form's own strings and switches. */
 export interface TeaDraft {
   addMilk: boolean;
+  /** `Allergen` values; compared as a set. */
+  allergens: string[];
   canReinfuse: boolean;
   description: string;
   hasTheine: boolean;
   /** Images in display order: a saved image by its id, a new one by any id that is not a saved image's id. */
   imageIds: string[];
+  /** Catalogue ids; compared as a set. */
   infusionTime: string;
+  ingredientIds: string[];
   moreIndications: string;
   onlyMusic: boolean;
   reinfuseNumber: string;
@@ -43,10 +47,12 @@ export interface TeaProgress {
 /** A saved tea as `toTeaDraft` reads it; Prisma's `Tea` with `story: { images }` included fits. */
 export interface SavedTeaForDraft {
   addMilk: boolean;
+  allergens: string[];
   canReinfuse: boolean;
   description: null | string;
   hasTheine: boolean;
   infusionTime: number;
+  ingredients: { id: string }[];
   moreIndications: null | string;
   name: string;
   reinfuseNumber: null | number;
@@ -66,11 +72,13 @@ export interface SavedTeaForDraft {
 
 export const EMPTY_TEA_DRAFT: TeaDraft = {
   addMilk: false,
+  allergens: [],
   canReinfuse: false,
   description: "",
   hasTheine: false,
   imageIds: [],
   infusionTime: "",
+  ingredientIds: [],
   moreIndications: "",
   onlyMusic: false,
   reinfuseNumber: "",
@@ -87,11 +95,12 @@ export const EMPTY_TEA_DRAFT: TeaDraft = {
 
 export function toTeaDraft(tea: null | SavedTeaForDraft): TeaDraft {
   if (!tea) {
-    return { ...EMPTY_TEA_DRAFT, imageIds: [] };
+    return { ...EMPTY_TEA_DRAFT, allergens: [], imageIds: [], ingredientIds: [] };
   }
   const story = tea.story;
   return {
     addMilk: tea.addMilk,
+    allergens: [...tea.allergens],
     canReinfuse: tea.canReinfuse,
     description: tea.description ?? "",
     hasTheine: tea.hasTheine,
@@ -99,6 +108,7 @@ export function toTeaDraft(tea: null | SavedTeaForDraft): TeaDraft {
       ? story.images.toSorted((first, second) => first.order - second.order).map((image) => image.id)
       : [],
     infusionTime: String(tea.infusionTime),
+    ingredientIds: tea.ingredients.map((ingredient) => ingredient.id),
     moreIndications: tea.moreIndications ?? "",
     onlyMusic: story?.onlyMusic ?? false,
     reinfuseNumber: tea.reinfuseNumber === null ? "" : String(tea.reinfuseNumber),
@@ -140,6 +150,12 @@ function isSameList(saved: string[], current: string[]): boolean {
   return saved.length === current.length && saved.every((id, i) => id === current[i]);
 }
 
+function isSameSet(saved: string[], current: string[]): boolean {
+  const savedSet = new Set(saved);
+  const currentSet = new Set(current);
+  return savedSet.size === currentSet.size && [...currentSet].every((value) => savedSet.has(value));
+}
+
 interface ItemRule {
   isChanged: (saved: TeaDraft, current: TeaDraft) => boolean;
   isFilled: (draft: TeaDraft) => boolean;
@@ -152,8 +168,9 @@ const ITEM_RULES: ItemRule[] = [
     isChanged: (saved, current) =>
       !isSameText(saved.teaName, current.teaName) ||
       saved.teaType !== current.teaType ||
-      !isSameText(saved.description, current.description),
-    isFilled: (draft) => isFilledText(draft.teaName) && draft.teaType !== "",
+      !isSameText(saved.description, current.description) ||
+      !isSameSet(saved.ingredientIds, current.ingredientIds),
+    isFilled: (draft) => isFilledText(draft.teaName) && draft.teaType !== "" && draft.ingredientIds.length > 0,
     key: "teaName",
     required: true,
   },
@@ -166,7 +183,8 @@ const ITEM_RULES: ItemRule[] = [
       saved.canReinfuse !== current.canReinfuse ||
       // The count is kept but not submitted while re-infusion is off, so only then does it count.
       (saved.canReinfuse && current.canReinfuse && !isSameNumber(saved.reinfuseNumber, current.reinfuseNumber)) ||
-      !isSameText(saved.moreIndications, current.moreIndications),
+      !isSameText(saved.moreIndications, current.moreIndications) ||
+      !isSameSet(saved.allergens, current.allergens),
     isFilled: (draft) => isFilledText(draft.temperature) && isFilledText(draft.infusionTime),
     key: "informate",
     required: true,

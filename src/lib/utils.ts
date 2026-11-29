@@ -1,8 +1,8 @@
 import { createCn } from "cn/config";
 
-import type { SelectOption } from "@/lib/types";
+import type { IngredientOption, SelectOption } from "@/lib/types";
 
-import { EditionStatus, TeaType } from "@/generated/prisma/enums";
+import { Allergen, EditionStatus, IngredientCategory, TeaType } from "@/generated/prisma/enums";
 
 export function getYouTubeId(url: string): null | string {
   if (!url) return null;
@@ -28,6 +28,7 @@ export const TEA_TYPE_LABELS: Record<string, string> = {
   BLACK: "Té negro",
   BLEND: "Mezcla",
   CHAI: "Chai",
+  FRUIT: "Infusión de frutas",
   GREEN: "Té verde",
   HERBAL: "Infusión de hierbas",
   MATCHA: "Matcha",
@@ -50,6 +51,7 @@ const TEA_TYPE_ORDER: readonly TeaType[] = [
   "ROOIBOS",
   "CHAI",
   "HERBAL",
+  "FRUIT",
   "BLEND",
 ];
 
@@ -64,11 +66,45 @@ export function toTeaTypeOptions(): SelectOption[] {
     .map((value) => ({ id: value, name: TEA_TYPE_LABELS[value] ?? value }));
 }
 
+/** The 14 allergens EU law requires on a label, as the tea form and the day page name them. */
+export const ALLERGEN_LABELS: Record<Allergen, string> = {
+  [Allergen.CELERY]: "Apio",
+  [Allergen.CRUSTACEANS]: "Crustáceos",
+  [Allergen.EGGS]: "Huevos",
+  [Allergen.FISH]: "Pescado",
+  [Allergen.GLUTEN]: "Gluten",
+  [Allergen.LUPIN]: "Altramuces",
+  [Allergen.MILK]: "Leche",
+  [Allergen.MOLLUSCS]: "Moluscos",
+  [Allergen.MUSTARD]: "Mostaza",
+  [Allergen.PEANUTS]: "Cacahuetes",
+  [Allergen.SESAME]: "Sésamo",
+  [Allergen.SOY]: "Soja",
+  [Allergen.SULPHITES]: "Sulfitos",
+  [Allergen.TREE_NUTS]: "Frutos de cáscara",
+};
+
 export const EDITION_STATUS_LABELS: Record<EditionStatus, string> = {
   [EditionStatus.ACTIVE]: "Activa",
   [EditionStatus.ARCHIVED]: "Archivada",
   [EditionStatus.PREPARING]: "En preparación",
 };
+
+export const INGREDIENT_CATEGORY_LABELS: Record<IngredientCategory, string> = {
+  [IngredientCategory.BASE]: "Bases",
+  [IngredientCategory.FLOWER]: "Flores",
+  [IngredientCategory.FRUIT]: "Frutas y cítricos",
+  [IngredientCategory.HERB]: "Hierbas, hojas y raíces",
+  [IngredientCategory.NUT_SEED_GRAIN]: "Frutos secos, semillas y cereales",
+  [IngredientCategory.SPICE]: "Especias",
+  [IngredientCategory.SWEET]: "Dulces y otros",
+  [IngredientCategory.VEGETABLE]: "Verduras y algas",
+};
+
+/** The catalogue as the forms take it: only what they show, so no dates travel to the client. */
+export function toIngredientOptions(catalogue: null | ReadonlyArray<IngredientOption>): IngredientOption[] {
+  return (catalogue ?? []).map(({ category, id, name }) => ({ category, id, name }));
+}
 
 export type ParticipantNameSource = { guestName: null | string; user: null | { username: string } };
 

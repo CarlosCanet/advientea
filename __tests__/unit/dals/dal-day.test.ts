@@ -24,6 +24,7 @@ describe("DAL Day", () => {
       participation: {
         tea: {
           addMilk: false,
+          allergens: [],
           canReinfuse: false,
           createdAt: new Date(),
           description: null,

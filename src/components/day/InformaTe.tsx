@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronDown, Milk, MilkOff, Pause, Play, Repeat, Zap, ZapOff } from "lucide-react";
+import { useId } from "react";
 
 import ClampedText from "@/components/day/ClampedText";
 import { DAY_SECTION_IDS, INFORMATE_SECTION } from "@/components/day/day-sections";
@@ -9,11 +10,15 @@ import { useDayTimer } from "@/components/day/DayTimerContext";
 import RevealLock from "@/components/tea/RevealLock";
 import Timer, { toClockLabel } from "@/components/Timer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Allergen } from "@/generated/prisma/enums";
 import { useRememberedOpen } from "@/lib/use-remembered-open";
+import { ALLERGEN_LABELS } from "@/lib/utils";
 
 /** Only what brewing needs: the tea's name and shop must not reach the browser before their hour. */
 export interface BrewingNotes {
   addMilk: boolean;
+  /** Shown with the brewing facts, from 07:00, for whoever has to avoid one. */
+  allergens: Allergen[];
   canReinfuse: boolean;
   hasTheine: boolean;
   infusionTime: number;
@@ -55,6 +60,37 @@ function Pill({ children }: Readonly<{ children: React.ReactNode }>) {
     <li className="flex min-h-8 items-center gap-1.5 rounded-full bg-popover/10 px-3 py-1 text-sm font-medium [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-honey">
       {children}
     </li>
+  );
+}
+
+/** The declared allergens, each one a honey pill so that it stands out from the brewing facts. */
+function Allergens({ allergens }: Readonly<{ allergens: Allergen[] }>) {
+  const labelId = useId();
+  // In the label's order, whatever order they were ticked in.
+  const declared = Object.values(Allergen).filter((allergen) => allergens.includes(allergen));
+  return (
+    <div className="flex flex-col gap-2 border-t border-popover/20 pt-4">
+      <h3 className="text-base font-semibold text-popover/80">Alérgenos</h3>
+      {declared.length === 0 ? (
+        <p className="text-base">Sin alérgenos declarados</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-base font-semibold" id={labelId}>
+            Contiene:
+          </span>
+          <ul aria-labelledby={labelId} className="flex flex-wrap gap-2">
+            {declared.map((allergen) => (
+              <li
+                className="flex min-h-8 items-center rounded-full bg-honey px-3 py-1 text-sm font-semibold text-honey-foreground"
+                key={allergen}
+              >
+                {ALLERGEN_LABELS[allergen]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -172,6 +208,7 @@ export default function InformaTe({ dayId, notes, openingLabel }: InformaTeProps
               seconds={notes.infusionTime * 60}
               size="dial"
             />
+            <Allergens allergens={notes.allergens} />
             {notes.moreIndications && (
               <div className="flex flex-col gap-1.5 border-t border-popover/20 pt-4">
                 <h3 className="text-base font-semibold text-popover/80">Más indicaciones</h3>

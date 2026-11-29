@@ -12,9 +12,10 @@ import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Role } from "@/generated/prisma/enums";
 import { getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getEditionInfo, getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
+import { getAllIngredients, getEditionInfo, getGuestParticipationByToken, isParticipationDayPlayed } from "@/lib/dal";
 import { toPlayedGuessText } from "@/lib/day-view";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
+import { toIngredientOptions } from "@/lib/utils";
 
 export const metadata: Metadata = {
   robots: { follow: false, index: false },
@@ -73,6 +74,7 @@ export default async function GuestPage() {
       cancelHref="/"
       day={participation.day}
       greeting={`Hola, ${participation.guestName}.`}
+      ingredientCatalogue={toIngredientOptions(await getAllIngredients())}
       noDayText={NO_DAY_TEXT}
       preview={
         participation.tea && (

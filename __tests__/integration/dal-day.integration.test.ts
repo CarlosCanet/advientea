@@ -91,6 +91,18 @@ describe("dal Day", () => {
       expect(one?.participation?.tea?.ingredients).toHaveLength(2);
       expect(two?.participation).toMatchObject({ guestName: "Anónimo", tea: { name: "Pakistaní" }, user: null });
     });
+
+    it("returns the id of the holder's participation and the ids of the tea's ingredients", async () => {
+      const seeded = await seededDay(1);
+      const ingredients = await prisma.teaIngredient.findMany({ where: { name: { in: ["Limón", "Manzana"] } } });
+
+      const day = await getDayForGuessing(seeded.id);
+
+      expect(day?.participation?.id).toBe(seeded.participation!.id);
+      expect(day?.participation?.tea?.ingredients.map(({ id }) => id).toSorted()).toEqual(
+        ingredients.map(({ id }) => id).toSorted(),
+      );
+    });
   });
 
   describe("getDaysForEdition", () => {

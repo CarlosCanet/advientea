@@ -9,15 +9,21 @@ import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import { INFORMATE_SURFACE, InformaTeHeading } from "@/components/day/InformaTe";
 import ChoiceGroup from "@/components/tea-form/ChoiceGroup";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { Allergen } from "@/generated/prisma/enums";
+import { ALLERGEN_LABELS } from "@/lib/utils";
 
 interface InformaTeFieldsProps {
   addMilk: boolean;
+  /** The `Allergen` values ticked. */
+  allergens: string[];
   canReinfuse: boolean;
   fields: TeaFieldHelpers;
   hasTheine: boolean;
   onAddMilkChange: (addMilk: boolean) => void;
+  onAllergensChange: (allergens: string[]) => void;
   onCanReinfuseChange: (canReinfuse: boolean) => void;
   onHasTheineChange: (hasTheine: boolean) => void;
   onReinfuseNumberChange: (reinfuseNumber: string) => void;
@@ -30,6 +36,8 @@ const DARK_ERROR = "text-(color:--destructive-border)";
 // The fields' edge is popover at half strength: 3.8:1 on the panel.
 const DARK_FIELD = "border-2 border-popover/50 bg-popover/10";
 const REINFUSE_MIN = 1;
+// In the enum's order, the one the EU list follows.
+const ALLERGENS = Object.values(Allergen);
 
 interface BigNumberFieldProps {
   fields: TeaFieldHelpers;
@@ -92,13 +100,75 @@ function toStepped(reinfuseNumber: string, step: -1 | 1): string {
 const STEP_BUTTON =
   "border-2 border-popover/50 bg-transparent text-popover hover:bg-popover/15 hover:text-popover data-disabled:opacity-50 data-disabled:hover:bg-transparent";
 
+interface AllergenFieldsProps {
+  allergens: string[];
+  fields: TeaFieldHelpers;
+  onAllergensChange: (allergens: string[]) => void;
+}
+
+/** The 14 allergens as checkboxes; each ticked one is submitted as its own hidden input, as the switches are. */
+function AllergenFields({ allergens, fields, onAllergensChange }: AllergenFieldsProps) {
+  const { errorIdOf, errorOf, fieldId } = fields;
+  const hintId = `${fieldId("allergens")}-hint`;
+  const error = errorOf("allergens");
+  const toggle = (allergen: Allergen, isChecked: boolean) => {
+    onAllergensChange(
+      isChecked
+        ? [...allergens.filter((value) => value !== allergen), allergen]
+        : allergens.filter((value) => value !== allergen),
+    );
+  };
+  return (
+    // The rule is on a wrapper: a fieldset's own border would run through its legend.
+    <div className="border-t border-popover/20 pt-4">
+      <fieldset
+        aria-describedby={[hintId, error ? errorIdOf("allergens") : undefined].filter(Boolean).join(" ")}
+        aria-invalid={error ? true : undefined}
+        className="flex flex-col gap-2"
+        id={fieldId("allergens")}
+      >
+        {/* A legend sits outside the fieldset's flex flow, so its gap is its own margin. */}
+        <legend className="mb-2 text-base font-semibold text-popover/80">
+          Alérgenos <span className="font-normal">(opcional)</span>
+        </legend>
+        <p className="text-sm text-popover/80" id={hintId}>
+          Copia los alérgenos de la etiqueta, también los de &quot;puede contener trazas&quot;.
+        </p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3">
+          {ALLERGENS.map((allergen) => (
+            <label
+              className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium pointer-coarse:min-h-11"
+              key={allergen}
+            >
+              <Checkbox
+                checked={allergens.includes(allergen)}
+                className="border-popover/70 data-checked:border-honey data-checked:bg-honey data-checked:text-honey-foreground dark:data-checked:bg-honey"
+                onCheckedChange={(isChecked) => toggle(allergen, isChecked)}
+              />
+              {ALLERGEN_LABELS[allergen]}
+            </label>
+          ))}
+        </div>
+        {allergens.map((allergen) => (
+          <input key={allergen} name="allergens" type="hidden" value={allergen} />
+        ))}
+        <FieldError className={DARK_ERROR} id={errorIdOf("allergens")}>
+          {error}
+        </FieldError>
+      </fieldset>
+    </div>
+  );
+}
+
 /** InformaTé being written: the day page's dark panel, with the brewing facts as fields. */
 export default function InformaTeFields({
   addMilk,
+  allergens,
   canReinfuse,
   fields,
   hasTheine,
   onAddMilkChange,
+  onAllergensChange,
   onCanReinfuseChange,
   onHasTheineChange,
   onReinfuseNumberChange,
@@ -246,6 +316,8 @@ export default function InformaTeFields({
           )}
         </div>
       </div>
+
+      <AllergenFields allergens={allergens} fields={fields} onAllergensChange={onAllergensChange} />
 
       <div className="flex flex-col gap-1.5 border-t border-popover/20 pt-4">
         <label className="text-base font-semibold text-popover/80" htmlFor={fieldId("moreIndications")}>

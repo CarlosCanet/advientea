@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
 import TeaGuessForm from "@/components/TeaGuessForm";
+import { IngredientCategory, TeaType } from "@/generated/prisma/enums";
 import { showActionToast } from "@/lib/action-toast";
 import { SelectOption, TeaGuessActionResponse } from "@/lib/types";
 
@@ -20,14 +21,25 @@ interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
+  /** Whether the day's tea lists ingredients; without them the ingredients field is not shown. */
+  hasIngredients: boolean;
+  ingredientCatalogue: Array<{ category: IngredientCategory; id: string; name: string }>;
+  /** The participations that may be the author, the viewer's own excluded. */
+  participants: Array<{ id: string; name: string }>;
+  previousGuess?: null | {
+    ingredientIds?: string[];
+    participationId?: string;
+    personName?: string;
+    teaName?: string;
+    teaType?: TeaType;
+  };
   teaTypeOptions: SelectOption[];
-  users: SelectOption[];
 }
 
 const DAY_ID = "day-7";
-const USERS: SelectOption[] = [
-  { id: "user-1", name: "Ana" },
-  { id: "user-2", name: "Bruno" },
+const PARTICIPANTS: Array<{ id: string; name: string }> = [
+  { id: "participation-1", name: "Ana" },
+  { id: "participation-2", name: "Bruno" },
 ];
 const TEA_TYPES: SelectOption[] = [
   { id: "GREEN", name: "Verde" },
@@ -45,8 +57,10 @@ function renderForm(overrides: Partial<TeaGuessFormProps> = {}) {
     canUserGuessPerson: true,
     canUserGuessTea: true,
     dayId: DAY_ID,
+    hasIngredients: false,
+    ingredientCatalogue: [],
+    participants: PARTICIPANTS,
     teaTypeOptions: TEA_TYPES,
-    users: USERS,
     ...overrides,
   };
   render(<TeaGuessForm {...props} />);
@@ -54,7 +68,7 @@ function renderForm(overrides: Partial<TeaGuessFormProps> = {}) {
 
 const personSelect = () => screen.getByRole("combobox", { name: "Persona proponenTé" });
 const teaNameInput = () => screen.getByRole("textbox", { name: "Nombre del té" });
-const teaTypeSelect = () => screen.getByRole("combobox", { name: "Tipo de Té" });
+const teaTypeSelect = () => screen.getByRole("combobox", { name: "Tipo de té" });
 const submitButton = () => screen.getByRole("button", { name: "AdivinaTé" });
 
 async function choose(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, optionName: string) {
@@ -115,7 +129,7 @@ describe("TeaGuessForm", () => {
     expect(personSelect()).toBeInTheDocument();
   });
 
-  it("submits the chosen person's name, the typed tea name and the chosen type's id for the day", async () => {
+  it("submits the chosen author's participation id, the typed tea name and the chosen type's id for the day", async () => {
     const user = userEvent.setup();
     renderForm();
 
@@ -127,7 +141,8 @@ describe("TeaGuessForm", () => {
     const { dayId, formData } = submittedFormData();
     expect(dayId).toBe(DAY_ID);
     expect(formData).toBeInstanceOf(FormData);
-    expect(formData.get("personName")).toBe("Bruno");
+    expect(formData.get("participationId")).toBe("participation-2");
+    expect(formData.has("personName")).toBe(false);
     expect(formData.get("teaName")).toBe("Sencha Kyoto");
     expect(formData.get("teaType")).toBe("GREEN");
   });
@@ -189,7 +204,7 @@ describe("TeaGuessForm", () => {
       errors: {
         errors: [],
         properties: {
-          personName: { errors: ["Elige una persona"] },
+          participationId: { errors: ["Elige una persona"] },
           teaName: { errors: ["Escribe un nombre"] },
           teaType: { errors: ["Elige un tipo"] },
         },
@@ -236,7 +251,8 @@ describe("TeaGuessForm", () => {
     });
     const { dayId, formData } = submittedFormData(1);
     expect(dayId).toBe(DAY_ID);
-    expect(formData.get("personName")).toBe("Bruno");
+    expect(formData.get("participationId")).toBe("participation-2");
+    expect(formData.has("personName")).toBe(false);
     expect(formData.get("teaName")).toBe("Sencha Kyoto");
     expect(formData.get("teaType")).toBe("GREEN");
   });
@@ -252,5 +268,54 @@ describe("TeaGuessForm", () => {
     // Give any stray submission the chance to reach the action before asserting.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(submitTeaGuess).not.toHaveBeenCalled();
+  });
+
+  describe("the author of a previous guess", () => {
+    it("shows the previous author when they are still among the participants", () => {
+      renderForm({ previousGuess: { participationId: "participation-2", teaName: "Sencha" } });
+
+      expect(personSelect()).toHaveTextContent("Bruno");
+    });
+
+    it("shows no author, never the first option, when the previous one is no longer a participant", () => {
+      renderForm({ previousGuess: { participationId: "participation-gone", teaName: "Sencha" } });
+
+      expect(personSelect()).not.toHaveTextContent("Ana");
+      expect(personSelect()).not.toHaveTextContent("Bruno");
+    });
+
+    it("submits an empty author when the previous one is gone and the select is left untouched", async () => {
+      const user = userEvent.setup();
+      renderForm({ previousGuess: { participationId: "participation-gone", teaName: "Sencha" } });
+
+      await user.clear(teaNameInput());
+      await user.type(teaNameInput(), "Sencha Kyoto");
+      await user.click(submitButton());
+
+      await waitFor(() => {
+        expect(submitTeaGuess).toHaveBeenCalledTimes(1);
+      });
+      expect(submittedFormData().formData.get("participationId") ?? "").toBe("");
+    });
+  });
+
+  describe("the ingredients field", () => {
+    const CATALOGUE = [
+      { category: IngredientCategory.SPICE, id: "ing-cinnamon", name: "Canela" },
+      { category: IngredientCategory.HERB, id: "ing-mint", name: "Hierbabuena" },
+    ];
+
+    it("is shown when the day's tea lists ingredients", () => {
+      renderForm({ hasIngredients: true, ingredientCatalogue: CATALOGUE });
+
+      expect(screen.getAllByText(/ingredientes/i).length).toBeGreaterThan(0);
+    });
+
+    it("is not shown when the day's tea lists none, even with a catalogue", () => {
+      renderForm({ hasIngredients: false, ingredientCatalogue: CATALOGUE });
+
+      expect(screen.queryByText(/ingredientes/i)).not.toBeInTheDocument();
+      expect(screen.queryByText("Canela")).not.toBeInTheDocument();
+    });
   });
 });

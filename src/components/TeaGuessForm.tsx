@@ -4,25 +4,39 @@ import Form from "next/form";
 import { useActionState, useEffect, useId, useState } from "react";
 
 import { submitTeaGuess } from "@/app/actions/teaGuessActions";
+import IngredientPicker, { IngredientCounter } from "@/components/tea/IngredientPicker";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { showActionToast } from "@/lib/action-toast";
-import { initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
+import { IngredientOption, initialTeaGuessActionResponse, PreviousGuessValues, SelectOption } from "@/lib/types";
 
 interface TeaGuessFormProps {
   canUserGuessPerson: boolean;
   canUserGuessTea: boolean;
   dayId: string;
+  /** Whether the day's tea lists ingredients: a tea without them has nothing to guess there. */
+  hasIngredients: boolean;
+  ingredientCatalogue: Array<IngredientOption>;
+  /** The edition's participations but the viewer's, by id, sorted by name. */
+  participants: Array<SelectOption>;
   previousGuess?: null | PreviousGuessValues;
   teaTypeOptions: Array<SelectOption>;
-  users: Array<SelectOption>;
 }
 
 /** What the user changed since the form was filled from the previous attempt; a missing key still shows that attempt. */
-type GuessEdits = { personName?: null | string; teaName?: string; teaType?: null | string };
+type GuessEdits = {
+  ingredientIds?: string[];
+  participationId?: null | string;
+  teaName?: string;
+  teaType?: null | string;
+};
+
+/** The server's own limits: `MAX_TEA_NAME_LENGTH` and `MAX_GUESSED_INGREDIENTS` in tea-guess-service. */
+const MAX_TEA_NAME_LENGTH = 100;
+const MAX_GUESSED_INGREDIENTS = 10;
 
 // An empty field keeps the previous value, so it changes nothing, as on the server.
 function isKept(value: null | string, previousValue: string | undefined): boolean {
@@ -30,15 +44,40 @@ function isKept(value: null | string, previousValue: string | undefined): boolea
   return trimmed === "" || trimmed === (previousValue ?? "");
 }
 
+// The server compares the ingredients as a set, and an empty choice keeps the previous one.
+function isKeptSet(ids: string[], previousIds: string[] | undefined): boolean {
+  if (ids.length === 0) {
+    return true;
+  }
+  const previous = new Set(previousIds ?? []);
+  const current = new Set(ids);
+  return current.size === previous.size && [...current].every((id) => previous.has(id));
+}
+
 const READ_ONLY_INPUT = "bg-muted text-foreground";
+
+/** The ingredients of an attempt that can no longer change: shown, never sent. */
+function ReadOnlyIngredients({ labelId, names }: Readonly<{ labelId: string; names: string[] }>) {
+  return (
+    <ul aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
+      {names.map((name) => (
+        <li className="rounded-full bg-muted px-2.5 py-1 text-sm font-medium" key={name}>
+          {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function TeaGuessForm({
   canUserGuessPerson,
   canUserGuessTea,
   dayId,
+  hasIngredients,
+  ingredientCatalogue,
+  participants,
   previousGuess = null,
   teaTypeOptions,
-  users,
 }: TeaGuessFormProps) {
   const [state, action, isPending] = useActionState(submitTeaGuess.bind(null, dayId), initialTeaGuessActionResponse);
   const fieldId = useId();
@@ -58,32 +97,53 @@ export default function TeaGuessForm({
     }
   }, [state]);
 
-  // An author who left or was renamed is no longer an option: the select starts empty rather than on someone else.
-  const previousPersonName =
-    previousGuess?.personName && users.some((user) => user.name === previousGuess.personName)
-      ? previousGuess.personName
-      : null;
-  const personName = edits.personName !== undefined ? edits.personName : previousPersonName;
+  // An author who left the edition is no longer an option: the select starts empty rather than on someone else.
+  const previousParticipant = participants.find((participant) => participant.id === previousGuess?.participationId);
+  const participationId =
+    edits.participationId !== undefined ? edits.participationId : (previousParticipant?.id ?? null);
   const teaName = edits.teaName ?? previousGuess?.teaName ?? "";
   const teaType = edits.teaType !== undefined ? edits.teaType : (previousGuess?.teaType ?? null);
+  const ingredientIds = edits.ingredientIds ?? previousGuess?.ingredientIds ?? [];
 
   const isUnchanged =
     previousGuess !== null &&
-    (!canUserGuessPerson || isKept(personName, previousGuess.personName)) &&
-    (!canUserGuessTea || (isKept(teaName, previousGuess.teaName) && isKept(teaType, previousGuess.teaType)));
+    (!canUserGuessPerson || isKept(participationId, previousGuess.participationId)) &&
+    (!canUserGuessTea ||
+      (isKept(teaName, previousGuess.teaName) &&
+        isKept(teaType, previousGuess.teaType) &&
+        (!hasIngredients || isKeptSet(ingredientIds, previousGuess.ingredientIds))));
 
   // What can no longer change still shows, read-only and without a name, so it is never sent.
   const previousTeaTypeName = teaTypeOptions.find((type) => type.id === previousGuess?.teaType)?.name;
   const readOnlyTeaType = !canUserGuessTea ? previousTeaTypeName : undefined;
   const readOnlyTeaName = !canUserGuessTea ? previousGuess?.teaName : undefined;
-  const readOnlyPersonName = !canUserGuessPerson ? previousGuess?.personName : undefined;
+  const readOnlyIngredientNames =
+    !canUserGuessTea && hasIngredients
+      ? (previousGuess?.ingredientIds ?? []).flatMap(
+          (id) => ingredientCatalogue.find((ingredient) => ingredient.id === id)?.name ?? [],
+        )
+      : [];
+  // A 2025 guess named the author by name, with no participation behind it.
+  const previousPersonName = previousGuess?.participationId ? previousParticipant?.name : previousGuess?.personName;
+  const readOnlyPersonName = !canUserGuessPerson ? previousPersonName : undefined;
   const hasTeaTypeColumn = canUserGuessTea || Boolean(readOnlyTeaType);
   const hasPersonColumn = canUserGuessPerson || Boolean(readOnlyPersonName);
 
-  const personNameErrors = state?.errors?.properties?.personName?.errors;
-  const teaNameErrors = state?.errors?.properties?.teaName?.errors;
-  const teaTypeErrors = state?.errors?.properties?.teaType?.errors;
-  const formErrors = state?.errors?.errors;
+  const errors = state?.errors?.properties;
+  const participationIdErrors = errors?.participationId?.errors;
+  const teaNameErrors = errors?.teaName?.errors;
+  const teaTypeErrors = errors?.teaType?.errors;
+  const ingredientIdsErrors = errors?.ingredientIds?.errors;
+  // A refusal of the whole attempt («No has cambiado nada.») comes as the message, without field errors.
+  const generalError = state.errors
+    ? state.errors.errors.join(" ")
+    : !state.success && state.message
+      ? state.message
+      : "";
+
+  const ingredientsLabelId = `${fieldId}-ingredientIds-label`;
+  const ingredientsCounterId = `${fieldId}-ingredientIds-counter`;
+  const ingredientsErrorId = `${fieldId}-ingredientIds-error`;
 
   return (
     <Form action={action} className="@container flex w-full flex-col gap-4">
@@ -92,7 +152,7 @@ export default function TeaGuessForm({
         {/* teaType */}
         {canUserGuessTea && (
           <Field data-invalid={teaTypeErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de té</FieldLabel>
             <Select
               items={teaTypeOptions.map((type) => ({ label: type.name, value: type.id }))}
               name="teaType"
@@ -120,45 +180,45 @@ export default function TeaGuessForm({
         )}
         {readOnlyTeaType && (
           <Field>
-            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de Té</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de té</FieldLabel>
             <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaType`} readOnly type="text" value={readOnlyTeaType} />
           </Field>
         )}
-        {/* personName */}
+        {/* participationId */}
         {canUserGuessPerson && (
-          <Field data-invalid={personNameErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+          <Field data-invalid={participationIdErrors ? true : undefined}>
+            <FieldLabel htmlFor={`${fieldId}-participationId`}>Persona proponenTé</FieldLabel>
             <Select
-              items={users.map((user) => ({ label: user.name, value: user.name }))}
-              name="personName"
-              onValueChange={(value) => setEdits((current) => ({ ...current, personName: value }))}
-              value={personName}
+              items={participants.map((participant) => ({ label: participant.name, value: participant.id }))}
+              name="participationId"
+              onValueChange={(value) => setEdits((current) => ({ ...current, participationId: value }))}
+              value={participationId}
             >
               <SelectTrigger
-                aria-describedby={personNameErrors ? `${fieldId}-personName-error` : undefined}
-                aria-invalid={personNameErrors ? true : undefined}
+                aria-describedby={participationIdErrors ? `${fieldId}-participationId-error` : undefined}
+                aria-invalid={participationIdErrors ? true : undefined}
                 className="w-full bg-popover"
-                id={`${fieldId}-personName`}
+                id={`${fieldId}-participationId`}
               >
                 <SelectValue placeholder="Elige un nombre" />
               </SelectTrigger>
               <SelectContent>
-                {users.map((user, index) => (
-                  <SelectItem key={index} value={user.name}>
-                    {user.name}
+                {participants.map((participant) => (
+                  <SelectItem key={participant.id} value={participant.id}>
+                    {participant.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <FieldError id={`${fieldId}-personName-error`}>{personNameErrors?.join(" ")}</FieldError>
+            <FieldError id={`${fieldId}-participationId-error`}>{participationIdErrors?.join(" ")}</FieldError>
           </Field>
         )}
         {readOnlyPersonName && (
           <Field>
-            <FieldLabel htmlFor={`${fieldId}-personName`}>Persona proponenTé</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-participationId`}>Persona proponenTé</FieldLabel>
             <Input
               className={READ_ONLY_INPUT}
-              id={`${fieldId}-personName`}
+              id={`${fieldId}-participationId`}
               readOnly
               type="text"
               value={readOnlyPersonName}
@@ -176,6 +236,7 @@ export default function TeaGuessForm({
             autoComplete="off"
             className="bg-popover"
             id={`${fieldId}-teaName`}
+            maxLength={MAX_TEA_NAME_LENGTH}
             name="teaName"
             onChange={(event) => setEdits((current) => ({ ...current, teaName: event.target.value }))}
             placeholder="Nombre del té"
@@ -191,9 +252,47 @@ export default function TeaGuessForm({
           <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaName`} readOnly type="text" value={readOnlyTeaName} />
         </Field>
       )}
-      {formErrors && formErrors.length > 0 && (
+      {/* ingredientIds */}
+      {canUserGuessTea && hasIngredients && (
+        <Field data-invalid={ingredientIdsErrors ? true : undefined}>
+          <div className="flex items-baseline justify-between gap-3">
+            <FieldLabel htmlFor={`${fieldId}-ingredientIds`} id={ingredientsLabelId}>
+              Ingredientes
+            </FieldLabel>
+            <IngredientCounter
+              className="text-muted-foreground"
+              count={ingredientIds.length}
+              id={ingredientsCounterId}
+              max={MAX_GUESSED_INGREDIENTS}
+            />
+          </div>
+          <IngredientPicker
+            aria-describedby={[ingredientsCounterId, ingredientIdsErrors ? ingredientsErrorId : undefined]
+              .filter(Boolean)
+              .join(" ")}
+            aria-invalid={ingredientIdsErrors ? true : undefined}
+            catalogue={ingredientCatalogue}
+            chipsClassName="bg-popover"
+            id={`${fieldId}-ingredientIds`}
+            max={MAX_GUESSED_INGREDIENTS}
+            name="ingredientIds"
+            onValueChange={(ids) => setEdits((current) => ({ ...current, ingredientIds: ids }))}
+            value={ingredientIds}
+          />
+          <FieldError id={ingredientsErrorId}>{ingredientIdsErrors?.join(" ")}</FieldError>
+        </Field>
+      )}
+      {readOnlyIngredientNames.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium" id={ingredientsLabelId}>
+            Ingredientes
+          </p>
+          <ReadOnlyIngredients labelId={ingredientsLabelId} names={readOnlyIngredientNames} />
+        </div>
+      )}
+      {generalError && (
         <p className="text-center text-sm text-destructive" role="alert">
-          {formErrors.join(" ")}
+          {generalError}
         </p>
       )}
       <div className="mt-1">

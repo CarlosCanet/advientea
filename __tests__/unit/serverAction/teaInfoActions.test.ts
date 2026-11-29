@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { editTeaInfoAction, saveGuestTeaAction, saveMyTeaAction } from "@/app/actions/teaInfoActions";
-import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
+import { Allergen, EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { deleteAsset, uploadImage } from "@/lib/cloudinary";
 import { getGuestParticipationByToken, getOpenParticipationByUserId, getTeaById, requireSession } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
@@ -126,12 +126,15 @@ const guestParticipation = {
   year: 2026,
 } as unknown as GuestParticipation;
 
-/** The tea form as the page sends it, with every text and number field filled in and no image. */
+/** The tea form as the page sends it, with every text and number field, the type and two ingredients filled in, no
+ * allergen and no image. */
 function teaForm() {
   const form = new FormData();
   form.set("teaName", "Té editado");
-  form.set("teaType", "GREEN");
+  form.set("teaType", TeaType.GREEN);
   form.set("description", "Con canela y vainilla");
+  form.append("ingredientIds", "mint-id");
+  form.append("ingredientIds", "ginger-id");
   form.set("infusionTime", "4");
   form.set("temperature", "85");
   form.set("moreIndications", "Sin azúcar");
@@ -190,9 +193,12 @@ function pngOfSize(size: number, name = "big.png") {
 
 const TOO_LARGE = "Tamaño de imagen demasiado grande (max 2 MB).";
 
-/** `teaForm()` with the three checkboxes ticked, the number of infusions, a new image and an image already saved. */
+/** `teaForm()` with the three checkboxes ticked, the number of infusions, two allergens, a new image and an image
+ * already saved. */
 function typedForm(image: File = png("new.png")) {
   const form = teaForm();
+  form.append("allergens", Allergen.MILK);
+  form.append("allergens", Allergen.SOY);
   form.set("hasTheine", "on");
   form.set("addMilk", "on");
   form.set("canReinfuse", "on");
@@ -213,9 +219,11 @@ function typedEditForm(teaId = "tea-id") {
 /** What `typedForm()` carries, as the form reads it back after a refused save. */
 const TYPED = {
   addMilk: true,
+  allergens: [Allergen.MILK, Allergen.SOY],
   canReinfuse: true,
   hasTheine: true,
   infusionTime: 4,
+  ingredientIds: ["mint-id", "ginger-id"],
   moreIndications: "Sin azúcar",
   onlyMusic: false,
   reinfuseNumber: 2,
@@ -224,6 +232,7 @@ const TYPED = {
   storyPart2: "un té",
   storyPart3: "que nadie adivinó",
   teaName: "Té editado",
+  teaType: TeaType.GREEN,
   temperature: 85,
   urlStore: "https://www.example.com/te-editado",
   youtubeURL: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
@@ -1098,5 +1107,209 @@ describe("saveGuestTeaAction", () => {
 
     expect(result).toMatchObject({ message: "Té guardado.", success: true });
     expectNoImagesIn(result.inputs);
+  });
+});
+
+const NO_TYPE = "Elige el tipo de té.";
+const NO_INGREDIENT = "Elige al menos un ingrediente.";
+const BAD_ALLERGEN = "Algún alérgeno no es válido.";
+const NOT_IN_CATALOGUE = "Algún ingrediente no está en el catálogo.";
+
+/** Each action that saves the tea form, with what it needs to reach the service. */
+const SAVING_ACTIONS = [
+  {
+    arrange: () => {
+      vi.mocked(requireSession).mockResolvedValue(session);
+      vi.mocked(getTeaById).mockResolvedValue(loadedTea);
+    },
+    name: "editTeaInfoAction",
+    run: (form: FormData) => {
+      form.set("tea_id", "tea-id");
+      return editTeaInfoAction(null, form);
+    },
+  },
+  {
+    arrange: () => {
+      vi.mocked(requireSession).mockResolvedValue(session);
+      vi.mocked(getOpenParticipationByUserId).mockResolvedValue(openParticipation);
+    },
+    name: "saveMyTeaAction",
+    run: (form: FormData) => saveMyTeaAction(null, form),
+  },
+  {
+    arrange: () => {
+      cookieJar.clear();
+      cookieJar.set(GUEST_COOKIE, "cookie-token");
+      vi.mocked(requireSession).mockRejectedValue(new UnauthenticatedError());
+      vi.mocked(getGuestParticipationByToken).mockResolvedValue(guestParticipation);
+    },
+    name: "saveGuestTeaAction",
+    run: (form: FormData) => saveGuestTeaAction(null, form),
+  },
+];
+
+describe.each(SAVING_ACTIONS)("$name: the type, the ingredients and the allergens", ({ arrange, name, run }) => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    arrange();
+    vi.mocked(saveTeaForParticipation).mockResolvedValue({ created: true });
+  });
+
+  /** The refused answer of an invalid form: the message, the field message among the errors, and nothing written. */
+  function expectRefused(result: Awaited<ReturnType<typeof run>>, fieldMessage: string) {
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(JSON.stringify(result.errors)).toContain(fieldMessage);
+    expectNoWrites(name);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  }
+
+  it("hands the service the type, the ingredients and the allergens of the form", async () => {
+    const result = await run(typedForm());
+
+    expect(result.success).toBe(true);
+    const { content } = serviceCall().submission;
+    expect(content.teaType).toBe(TeaType.GREEN);
+    expect(content.ingredientIds.toSorted()).toEqual(["ginger-id", "mint-id"]);
+    expect(content.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+  });
+
+  it.each(Object.values(TeaType))("accepts the type %s", async (teaType) => {
+    const form = teaForm();
+    form.set("teaType", teaType);
+
+    const result = await run(form);
+
+    expect(result.success).toBe(true);
+    expect(serviceCall().submission.content.teaType).toBe(teaType);
+  });
+
+  it("accepts every allergen, and none at all", async () => {
+    const withAll = teaForm();
+    for (const allergen of Object.values(Allergen)) {
+      withAll.append("allergens", allergen);
+    }
+
+    expect((await run(withAll)).success).toBe(true);
+    expect(serviceCall().submission.content.allergens.toSorted()).toEqual(Object.values(Allergen).toSorted());
+
+    vi.mocked(saveTeaForParticipation).mockClear();
+    expect((await run(teaForm())).success).toBe(true);
+    expect(serviceCall().submission.content.allergens).toEqual([]);
+  });
+
+  it("drops the empty ingredient ids and the repeated ones, and the repeated allergens, without a word", async () => {
+    const form = teaForm();
+    form.delete("ingredientIds");
+    for (const id of ["mint-id", "", "ginger-id", "mint-id", "", "ginger-id"]) {
+      form.append("ingredientIds", id);
+    }
+    for (const allergen of [Allergen.MILK, Allergen.SOY, Allergen.MILK]) {
+      form.append("allergens", allergen);
+    }
+
+    const result = await run(form);
+
+    expect(result.success).toBe(true);
+    const { content } = serviceCall().submission;
+    expect(content.ingredientIds.toSorted()).toEqual(["ginger-id", "mint-id"]);
+    expect(content.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+  });
+
+  it("accepts a single ingredient", async () => {
+    const form = teaForm();
+    form.delete("ingredientIds");
+    form.append("ingredientIds", "mint-id");
+
+    expect((await run(form)).success).toBe(true);
+    expect(serviceCall().submission.content.ingredientIds).toEqual(["mint-id"]);
+  });
+
+  it.each([
+    { kind: "no type", value: null },
+    { kind: "an empty type", value: "" },
+    { kind: "an unknown type", value: "PURPLE" },
+    { kind: "a type in the wrong case", value: "green" },
+  ])("refuses $kind, keeping the ingredients and the allergens typed", async ({ value }) => {
+    const form = typedForm();
+    if (value === null) {
+      form.delete("teaType");
+    } else {
+      form.set("teaType", value);
+    }
+
+    const result = await run(form);
+
+    expectRefused(result, NO_TYPE);
+    expect(result.inputs).toMatchObject({ ingredientIds: TYPED.ingredientIds, teaName: TYPED.teaName });
+    expect(result.inputs?.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+    expectNoImagesIn(result.inputs);
+  });
+
+  it.each([
+    { ids: [], kind: "no ingredient" },
+    { ids: [""], kind: "only an empty ingredient id" },
+    { ids: ["", ""], kind: "only empty ingredient ids" },
+  ])("refuses $kind, keeping the type and the allergens typed", async ({ ids }) => {
+    const form = typedForm();
+    form.delete("ingredientIds");
+    for (const id of ids) {
+      form.append("ingredientIds", id);
+    }
+
+    const result = await run(form);
+
+    expectRefused(result, NO_INGREDIENT);
+    expect(result.inputs).toMatchObject({ teaName: TYPED.teaName, teaType: TeaType.GREEN });
+    expect(result.inputs?.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+    expectNoImagesIn(result.inputs);
+  });
+
+  it.each([
+    { allergens: ["PEANUT"], kind: "an unknown allergen" },
+    { allergens: [Allergen.MILK, "milk"], kind: "an allergen in the wrong case next to a valid one" },
+  ])("refuses $kind, keeping the type and the ingredients typed", async ({ allergens }) => {
+    const form = teaForm();
+    for (const allergen of allergens) {
+      form.append("allergens", allergen);
+    }
+
+    const result = await run(form);
+
+    expectRefused(result, BAD_ALLERGEN);
+    expect(result.inputs).toMatchObject({ teaType: TeaType.GREEN });
+    expect(result.inputs?.ingredientIds.toSorted()).toEqual(["ginger-id", "mint-id"]);
+  });
+
+  it("names every field that is wrong at once", async () => {
+    const form = teaForm();
+    form.set("teaType", "");
+    form.delete("ingredientIds");
+    form.append("allergens", "PEANUT");
+
+    const result = await run(form);
+
+    expectRefused(result, NO_TYPE);
+    expect(JSON.stringify(result.errors)).toContain(NO_INGREDIENT);
+    expect(JSON.stringify(result.errors)).toContain(BAD_ALLERGEN);
+  });
+
+  it("keeps the type, the ingredients and the allergens when the rest of the form is invalid", async () => {
+    const result = await run(invalid(typedForm()));
+
+    expect(result).toMatchObject({ message: INVALID_FORM, success: false });
+    expect(result.inputs).toMatchObject({ teaType: TeaType.GREEN });
+    expect(result.inputs?.ingredientIds.toSorted()).toEqual(["ginger-id", "mint-id"]);
+    expect(result.inputs?.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+    expectNoWrites(name);
+  });
+
+  it("passes the catalogue refusal of the service on as it is, with what was typed and without the images", async () => {
+    vi.mocked(saveTeaForParticipation).mockRejectedValue(new ConflictError(NOT_IN_CATALOGUE));
+
+    const result = await run(typedForm());
+
+    expect(result).toMatchObject({ message: NOT_IN_CATALOGUE, success: false });
+    expectTyped(result.inputs);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
