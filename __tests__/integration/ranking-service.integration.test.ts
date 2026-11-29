@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Day, TeaIngredient, TeaType, User } from "@/generated/prisma/client";
 import { createTeaGuess } from "@/lib/dal";
@@ -260,6 +260,95 @@ describe("Ranking service", () => {
       expect(ranking![0].userId).toBe(user2.id);
       expect(ranking![1].points).toBe(940);
       expect(ranking![1].userId).toBe(user1.id);
+    });
+  });
+  // The seed's 2025 edition is active with five days, so its names come out on 5 December at 20:00. Only Date is
+  // faked: the database driver keeps its real timers.
+  describe("while the names are hidden", () => {
+    let admin: User;
+    let sony: User;
+    beforeEach(async () => {
+      admin = await prisma.user.findFirstOrThrow({ where: { username: "CarlosC" } });
+      sony = await prisma.user.findFirstOrThrow({ where: { username: "Sony" } });
+      vi.stubEnv("ADVIENTEA_FAKE_NOW", "");
+      vi.useFakeTimers({ now: new Date("2025-12-03T12:00:00+01:00"), toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it("shows the daily points without the person score and keeps person-only guesses hidden", async () => {
+      // Day 1 belongs to Deinos: naming him exactly is worth 200.
+      await createTeaGuess(
+        user3.id,
+        day1.id,
+        { ingredients: [apple.id], personName: "Deinos", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
+        1000,
+      );
+      await createTeaGuess(
+        user2.id,
+        day1.id,
+        { ingredients: [apple.id], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
+        900,
+      );
+      await createTeaGuess(sony.id, day1.id, { ingredients: [], personName: "Deinos" }, 400);
+
+      const ranking = await getDailyRanking(day1.id);
+
+      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
+        { points: 900, rank: 1, userId: user2.id },
+        { points: 800, rank: 2, userId: user3.id },
+        { points: -1, rank: null, userId: sony.id },
+      ]);
+    });
+
+    it("takes the person score against the guest author of a day", async () => {
+      await createTeaGuess(
+        user3.id,
+        day2.id,
+        { ingredients: [cinnamon.id], personName: "Anónimo", teaName: "Pakistaní", teaType: TeaType.BLACK },
+        700,
+      );
+
+      const ranking = await getDailyRanking(day2.id);
+
+      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
+        { points: 500, rank: 1, userId: user3.id },
+      ]);
+    });
+
+    it("adds up the overall points without the person scores, with competition ranks", async () => {
+      // Ñita and CarlosC name both authors (Deinos on day 1, the guest Anónimo on day 2): 1600 - 400 each.
+      for (const player of [user3, admin]) {
+        await createTeaGuess(
+          player.id,
+          day1.id,
+          { ingredients: [apple.id], personName: "Deinos", teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
+          1000,
+        );
+        await createTeaGuess(
+          player.id,
+          day2.id,
+          { ingredients: [cinnamon.id], personName: "Anónimo", teaName: "Pakistaní", teaType: TeaType.BLACK },
+          600,
+        );
+      }
+      await createTeaGuess(
+        user2.id,
+        day1.id,
+        { ingredients: [apple.id], teaName: "Ruta del desierto", teaType: TeaType.ROOIBOS },
+        1000,
+      );
+      await createTeaGuess(user2.id, day2.id, { ingredients: [], teaName: "Chai", teaType: TeaType.BLACK }, 250);
+
+      const ranking = await getOverallRanking(2025);
+
+      expect(ranking!.map(({ points, rank, userId }) => ({ points, rank, userId }))).toEqual([
+        { points: 1250, rank: 1, userId: user2.id },
+        { points: 1200, rank: 2, userId: admin.id },
+        { points: 1200, rank: 2, userId: user3.id },
+      ]);
     });
   });
 });

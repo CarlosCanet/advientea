@@ -1,8 +1,11 @@
 import { Role } from "@/generated/prisma/enums";
 import { DEFAULT_IMAGE_PROFILE, RankingEntry } from "@/lib/types";
 
-import { getAdvienteaDayState } from "../advientea-rules";
-import { getDayById, getEditionInfo, getGuessesByDayId, getGuessesByYear } from "../dal";
+import { getAdvienteaDayState, getDaySchedule } from "../advientea-rules";
+import { getNow } from "../advientea-time";
+import { getAllParticipations, getDayForGuessing, getEditionInfo, getGuessesByDayId, getGuessesByYear } from "../dal";
+import { calculatePersonNameScore } from "../tea-guess-scoring";
+import { toParticipantName } from "../utils";
 
 // Ties are broken by name, then by id, so the order never depends on the order the database returned.
 function compareByUsername(entry1: { userId: string; username: string }, entry2: { userId: string; username: string }) {
@@ -16,11 +19,27 @@ function compareByUsername(entry1: { userId: string; username: string }, entry2:
   return entry1.userId < entry2.userId ? -1 : 1;
 }
 
+/**
+ * The points a ranking may show for a guess. Until the names are revealed they leave out the person score:
+ * the tea score is public by then, so the full points would tell whether the author was guessed.
+ */
+function toShownPoints(
+  guess: { guessedPersonName: null | string; points: number },
+  authorName: null | string,
+  isPersonNameReleased: boolean,
+): number {
+  if (isPersonNameReleased || !guess.guessedPersonName || !authorName) {
+    return guess.points;
+  }
+  return guess.points - calculatePersonNameScore(authorName, guess.guessedPersonName);
+}
+
 export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry> | null> {
-  const day = await getDayById(dayId);
+  const day = await getDayForGuessing(dayId);
   if (!day) return null;
   const advienteaDayState = getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER, false);
   const isPersonNameReleased = advienteaDayState.isPersonNameReleased;
+  const authorName = day.participation ? toParticipantName(day.participation) : null;
   const allGuesses = await getGuessesByDayId(dayId);
   const uniqueGuesses = new Map<string, (typeof allGuesses)[0]>();
   for (const guess of allGuesses) {
@@ -30,12 +49,14 @@ export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry
   }
   const scored: Array<RankingEntry> = [];
   const hidden: Array<RankingEntry> = [];
-  const latestGuesses = Array.from(uniqueGuesses.values()).toSorted((pos1, pos2) => {
-    if (pos2.points !== pos1.points) {
-      return pos2.points - pos1.points;
-    }
-    return pos1.createdAt.getTime() - pos2.createdAt.getTime();
-  });
+  const latestGuesses = Array.from(uniqueGuesses.values())
+    .map((guess) => ({ ...guess, points: toShownPoints(guess, authorName, isPersonNameReleased) }))
+    .toSorted((pos1, pos2) => {
+      if (pos2.points !== pos1.points) {
+        return pos2.points - pos1.points;
+      }
+      return pos1.createdAt.getTime() - pos2.createdAt.getTime();
+    });
   for (const guess of latestGuesses) {
     const entry = {
       avatar: guess.user.image ?? DEFAULT_IMAGE_PROFILE,
@@ -52,7 +73,17 @@ export async function getDailyRanking(dayId: string): Promise<Array<RankingEntry
 }
 
 export async function getOverallRanking(year: number): Promise<Array<RankingEntry>> {
+  const editionInfo = await getEditionInfo(year);
+  const isPersonNameReleased = getDaySchedule(editionInfo.lastDayNumber, editionInfo, getNow()).isPersonNameReleased;
   const allGuesses = await getGuessesByYear(year);
+  const authorNameByDayId = new Map<string, null | string>();
+  if (!isPersonNameReleased) {
+    for (const participation of await getAllParticipations(year)) {
+      if (participation.day) {
+        authorNameByDayId.set(participation.day.id, toParticipantName(participation));
+      }
+    }
+  }
   const uniqueGuesses = new Map<string, (typeof allGuesses)[0]>();
   for (const guess of allGuesses) {
     const compositeKey = `${guess.userId}_${guess.dayId}`;
@@ -63,7 +94,8 @@ export async function getOverallRanking(year: number): Promise<Array<RankingEntr
   const uniqueUserGuesses = new Map<string, (typeof allGuesses)[0]>();
   uniqueGuesses.forEach((guess) => {
     const currentPoints = uniqueUserGuesses.get(guess.userId)?.points ?? 0;
-    uniqueUserGuesses.set(guess.userId, { ...guess, points: currentPoints + guess.points });
+    const points = toShownPoints(guess, authorNameByDayId.get(guess.dayId) ?? null, isPersonNameReleased);
+    uniqueUserGuesses.set(guess.userId, { ...guess, points: currentPoints + points });
   });
 
   const sortedEntries = Array.from(uniqueUserGuesses.values())

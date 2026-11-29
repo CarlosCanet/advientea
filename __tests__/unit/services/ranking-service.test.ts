@@ -2,26 +2,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
-  getDayById,
+  DayForGuessing,
+  getAllParticipations,
+  getDayForGuessing,
   getEditionInfo,
   getGuessesByDayId,
   getGuessesByYear,
+  ParticipationWithDayAndTeaAndUser,
   TeaGuessWithGuessedIngredientsAndUser,
 } from "@/lib/dal";
 import { getDailyRanking, getOverallRanking } from "@/lib/services/ranking-service";
+import { calculatePersonNameScore } from "@/lib/tea-guess-scoring";
 
 vi.mock("@/lib/dal", () => ({
-  getDayById: vi.fn(),
+  getAllParticipations: vi.fn(),
+  getDayForGuessing: vi.fn(),
   getEditionInfo: vi.fn(),
   getGuessesByDayId: vi.fn(),
   getGuessesByYear: vi.fn(),
 }));
 
-type Day = Awaited<ReturnType<typeof getDayById>>;
-
 const DAY_ID = "day-5";
+const AUTHOR = "Marisol";
+const GUEST_AUTHOR = "Invitada";
 // Day 5 of an edition of 20 days: on 6 December the names are still hidden (they come out on day 20 at 20:00).
 const BEFORE_THE_NAMES = new Date("2026-12-06T12:00:00+01:00");
+const AFTER_THE_NAMES = new Date("2026-12-20T20:30:00+01:00");
 
 let sequence = 0;
 
@@ -29,7 +35,7 @@ let sequence = 0;
 function guess({
   dayId = DAY_ID,
   minutesAgo = 0,
-  personName = "Alguien",
+  personName = null,
   points,
   teaName = "Un té",
   teaType = TeaType.BLACK,
@@ -63,8 +69,8 @@ function guess({
 }
 
 /** Only the person guessed: while the names are hidden, its points are hidden too. */
-function personOnlyGuess(userId: string, username: string, points = 200, minutesAgo = 0) {
-  return guess({ minutesAgo, personName: "Alguien", points, teaName: null, teaType: null, userId, username });
+function personOnlyGuess(userId: string, username: string, points = 200, minutesAgo = 0, personName = "Alguien") {
+  return guess({ minutesAgo, personName, points, teaName: null, teaType: null, userId, username });
 }
 
 /** The DAL hands guesses newest first. */
@@ -72,9 +78,35 @@ function newestFirst(guesses: TeaGuessWithGuessedIngredientsAndUser[]) {
   return guesses.toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-function mockDay(status: EditionStatus) {
-  vi.mocked(getDayById).mockResolvedValue({ dayNumber: 5, id: DAY_ID, year: 2026 } as unknown as Day);
+type Author = { guestName: null | string; username: null | string };
+
+const USER_AUTHOR: Author = { guestName: null, username: AUTHOR };
+
+function mockEdition(status: EditionStatus) {
   vi.mocked(getEditionInfo).mockResolvedValue({ lastDayNumber: 20, status, year: 2026 });
+}
+
+function mockDay(status: EditionStatus, author: Author = USER_AUTHOR) {
+  const day: DayForGuessing = {
+    dayNumber: 5,
+    participation: {
+      guestName: author.guestName,
+      tea: { ingredients: [], name: "Un té", teaType: TeaType.BLACK },
+      user: author.username === null ? null : { id: "u-author", username: author.username },
+    },
+    year: 2026,
+  };
+  vi.mocked(getDayForGuessing).mockResolvedValue(day);
+  mockEdition(status);
+}
+
+/** Day d1 is held by the user AUTHOR, day d2 by the guest GUEST_AUTHOR; a third participation has no day yet. */
+function mockParticipations() {
+  vi.mocked(getAllParticipations).mockResolvedValue([
+    { day: { dayNumber: 1, id: "d1", year: 2026 }, guestName: null, id: "p1", user: { id: "u-x", username: AUTHOR } },
+    { day: { dayNumber: 2, id: "d2", year: 2026 }, guestName: GUEST_AUTHOR, id: "p2", user: null },
+    { day: null, guestName: null, id: "p3", user: { id: "u-y", username: "SinDía" } },
+  ] as unknown as ParticipationWithDayAndTeaAndUser[]);
 }
 
 function summary(ranking: Awaited<ReturnType<typeof getDailyRanking>>) {
@@ -95,7 +127,8 @@ describe("ranking-service", () => {
 
   describe("getDailyRanking", () => {
     it("returns null when the day does not exist", async () => {
-      vi.mocked(getDayById).mockResolvedValue(null);
+      vi.mocked(getDayForGuessing).mockResolvedValue(null);
+      mockEdition(EditionStatus.ACTIVE);
 
       expect(await getDailyRanking("missing")).toBeNull();
     });
@@ -156,21 +189,31 @@ describe("ranking-service", () => {
       ]);
     });
 
-    it("scores a guess that names the person and the tea while the names are hidden", async () => {
+    it("keeps a person-only guess hidden while the names are hidden, even when it names the author", async () => {
       mockDay(EditionStatus.ACTIVE);
       vi.mocked(getGuessesByDayId).mockResolvedValue(
         newestFirst([
-          guess({
-            minutesAgo: 10,
-            personName: "Alguien",
-            points: 350,
-            teaName: "Un té",
-            userId: "u-a",
-            username: "Ana",
-          }),
+          personOnlyGuess("u-hidden", "Aaron", 400, 10, AUTHOR),
+          guess({ minutesAgo: 20, points: 100, userId: "u-a", username: "Ana" }),
+        ]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([
+        { points: 100, rank: 1, userId: "u-a" },
+        { points: -1, rank: null, userId: "u-hidden" },
+      ]);
+    });
+
+    it("shows a guess that names the person and the tea without its person score while the names are hidden", async () => {
+      mockDay(EditionStatus.ACTIVE);
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([
+          guess({ minutesAgo: 10, personName: AUTHOR, points: 350, teaName: "Un té", userId: "u-a", username: "Ana" }),
           guess({
             minutesAgo: 20,
-            personName: "Alguien",
+            personName: AUTHOR,
             points: 250,
             teaName: null,
             teaType: TeaType.GREEN,
@@ -182,9 +225,107 @@ describe("ranking-service", () => {
 
       const ranking = await getDailyRanking(DAY_ID);
 
+      // The exact author name scores 200.
       expect(summary(ranking)).toEqual([
-        { points: 350, rank: 1, userId: "u-a" },
-        { points: 250, rank: 2, userId: "u-b" },
+        { points: 150, rank: 1, userId: "u-a" },
+        { points: 50, rank: 2, userId: "u-b" },
+      ]);
+    });
+
+    it("orders and ranks by the points without the person score while the names are hidden", async () => {
+      mockDay(EditionStatus.ACTIVE);
+      const partial = calculatePersonNameScore(AUTHOR, "Marisa");
+      expect(partial).toBeGreaterThan(0);
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([
+          guess({ minutesAgo: 30, personName: AUTHOR, points: 900, userId: "u-a", username: "Ana" }),
+          guess({ minutesAgo: 20, points: 800, userId: "u-b", username: "Beto" }),
+          guess({ minutesAgo: 10, personName: "Marisa", points: 760, userId: "u-c", username: "Carla" }),
+        ]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([
+        { points: 800, rank: 1, userId: "u-b" },
+        { points: 700, rank: 2, userId: "u-a" },
+        { points: 760 - partial, rank: 3, userId: "u-c" },
+      ]);
+    });
+
+    it("breaks a tie of the reduced points by the earlier guess", async () => {
+      mockDay(EditionStatus.ACTIVE);
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([
+          guess({ minutesAgo: 10, personName: AUTHOR, points: 1000, userId: "u-a", username: "Ana" }),
+          guess({ minutesAgo: 30, points: 800, userId: "u-b", username: "Beto" }),
+        ]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([
+        { points: 800, rank: 1, userId: "u-b" },
+        { points: 800, rank: 2, userId: "u-a" },
+      ]);
+    });
+
+    it("takes the person score against a guest author", async () => {
+      mockDay(EditionStatus.ACTIVE, { guestName: GUEST_AUTHOR, username: null });
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([guess({ minutesAgo: 10, personName: GUEST_AUTHOR, points: 600, userId: "u-a", username: "Ana" })]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([{ points: 400, rank: 1, userId: "u-a" }]);
+    });
+
+    it("takes nothing off when the day has no author name", async () => {
+      mockDay(EditionStatus.ACTIVE, { guestName: null, username: null });
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([guess({ minutesAgo: 10, personName: AUTHOR, points: 600, userId: "u-a", username: "Ana" })]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([{ points: 600, rank: 1, userId: "u-a" }]);
+    });
+
+    it("shows the stored points of every guess once the names are revealed", async () => {
+      vi.setSystemTime(AFTER_THE_NAMES);
+      mockDay(EditionStatus.ACTIVE);
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([
+          guess({ minutesAgo: 30, personName: AUTHOR, points: 900, userId: "u-a", username: "Ana" }),
+          guess({ minutesAgo: 20, points: 800, userId: "u-b", username: "Beto" }),
+          personOnlyGuess("u-c", "Carla", 400, 10, AUTHOR),
+        ]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([
+        { points: 900, rank: 1, userId: "u-a" },
+        { points: 800, rank: 2, userId: "u-b" },
+        { points: 400, rank: 3, userId: "u-c" },
+      ]);
+    });
+
+    it("shows the stored points in an archived edition", async () => {
+      mockDay(EditionStatus.ARCHIVED);
+      vi.mocked(getGuessesByDayId).mockResolvedValue(
+        newestFirst([
+          guess({ minutesAgo: 30, personName: AUTHOR, points: 900, userId: "u-a", username: "Ana" }),
+          guess({ minutesAgo: 20, points: 800, userId: "u-b", username: "Beto" }),
+        ]),
+      );
+
+      const ranking = await getDailyRanking(DAY_ID);
+
+      expect(summary(ranking)).toEqual([
+        { points: 900, rank: 1, userId: "u-a" },
+        { points: 800, rank: 2, userId: "u-b" },
       ]);
     });
 
@@ -240,6 +381,11 @@ describe("ranking-service", () => {
   });
 
   describe("getOverallRanking", () => {
+    beforeEach(() => {
+      mockEdition(EditionStatus.ARCHIVED);
+      mockParticipations();
+    });
+
     it("gives a standard competition rank: tied points share a rank and the next one skips", async () => {
       vi.mocked(getGuessesByYear).mockResolvedValue(
         newestFirst([
@@ -309,6 +455,98 @@ describe("ranking-service", () => {
         { points: 350, rank: 1, userId: "u-a" },
         { points: 300, rank: 2, userId: "u-b" },
       ]);
+    });
+
+    describe("person scores", () => {
+      // Ana names both authors right: 1000 - 200 on d1 and 500 - 200 on d2. Carla only the first: 900 - 200 + 400.
+      const guesses = () =>
+        newestFirst([
+          guess({ dayId: "d1", minutesAgo: 10, personName: AUTHOR, points: 1000, userId: "u-a", username: "Ana" }),
+          guess({ dayId: "d2", minutesAgo: 9, personName: GUEST_AUTHOR, points: 500, userId: "u-a", username: "Ana" }),
+          guess({ dayId: "d1", minutesAgo: 8, points: 1200, userId: "u-b", username: "Beto" }),
+          guess({ dayId: "d1", minutesAgo: 7, personName: AUTHOR, points: 900, userId: "u-c", username: "Carla" }),
+          guess({ dayId: "d2", minutesAgo: 6, points: 400, userId: "u-c", username: "Carla" }),
+          guess({ dayId: "d1", minutesAgo: 5, points: 300, userId: "u-d", username: "Dani" }),
+        ]);
+
+      it("adds up the points without the person score while the names are hidden, with competition ranks", async () => {
+        mockEdition(EditionStatus.ACTIVE);
+        vi.mocked(getGuessesByYear).mockResolvedValue(guesses());
+
+        const ranking = await getOverallRanking(2026);
+
+        expect(summary(ranking)).toEqual([
+          { points: 1200, rank: 1, userId: "u-b" },
+          { points: 1100, rank: 2, userId: "u-a" },
+          { points: 1100, rank: 2, userId: "u-c" },
+          { points: 300, rank: 4, userId: "u-d" },
+        ]);
+      });
+
+      it("adds up the stored points once the names are revealed", async () => {
+        vi.setSystemTime(AFTER_THE_NAMES);
+        mockEdition(EditionStatus.ACTIVE);
+        vi.mocked(getGuessesByYear).mockResolvedValue(guesses());
+
+        const ranking = await getOverallRanking(2026);
+
+        expect(summary(ranking)).toEqual([
+          { points: 1500, rank: 1, userId: "u-a" },
+          { points: 1300, rank: 2, userId: "u-c" },
+          { points: 1200, rank: 3, userId: "u-b" },
+          { points: 300, rank: 4, userId: "u-d" },
+        ]);
+      });
+
+      it("adds up the stored points in an archived edition", async () => {
+        vi.mocked(getGuessesByYear).mockResolvedValue(guesses());
+
+        const ranking = await getOverallRanking(2026);
+
+        expect(summary(ranking)).toEqual([
+          { points: 1500, rank: 1, userId: "u-a" },
+          { points: 1300, rank: 2, userId: "u-c" },
+          { points: 1200, rank: 3, userId: "u-b" },
+          { points: 300, rank: 4, userId: "u-d" },
+        ]);
+      });
+
+      it("takes the person score off the newest guess of each day, a person-only one included", async () => {
+        mockEdition(EditionStatus.ACTIVE);
+        vi.mocked(getGuessesByYear).mockResolvedValue(
+          newestFirst([
+            guess({ dayId: "d1", minutesAgo: 60, points: 1000, userId: "u-a", username: "Ana" }),
+            guess({ dayId: "d1", minutesAgo: 10, personName: AUTHOR, points: 700, userId: "u-a", username: "Ana" }),
+            guess({
+              dayId: "d2",
+              minutesAgo: 5,
+              personName: GUEST_AUTHOR,
+              points: 350,
+              teaName: null,
+              teaType: null,
+              userId: "u-a",
+              username: "Ana",
+            }),
+          ]),
+        );
+
+        const ranking = await getOverallRanking(2026);
+
+        expect(summary(ranking)).toEqual([{ points: 500 + 150, rank: 1, userId: "u-a" }]);
+      });
+
+      it("takes nothing off a guess of a day that no participation holds", async () => {
+        mockEdition(EditionStatus.ACTIVE);
+        vi.mocked(getGuessesByYear).mockResolvedValue(
+          newestFirst([
+            guess({ dayId: "d-empty", minutesAgo: 5, personName: AUTHOR, points: 600, userId: "u-a", username: "Ana" }),
+          ]),
+        );
+
+        const ranking = await getOverallRanking(2026);
+
+        expect(summary(ranking)).toEqual([{ points: 600, rank: 1, userId: "u-a" }]);
+      });
     });
   });
 });
