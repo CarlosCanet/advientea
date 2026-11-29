@@ -1,30 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditionStatus } from "@/generated/prisma/enums";
-import { type AdvienteaDayState, type EditionInfo } from "@/lib/advientea-rules";
+import { type EditionInfo } from "@/lib/advientea-rules";
 import {
   getGuessCardState,
-  getRevealSteps,
   getTodayDayNumber,
   type GuessCardInput,
   type GuessCardState,
-  type RevealStep,
   toDayDateLabel,
   toDayOpeningLabel,
   toNameRevealLabel,
 } from "@/lib/day-view";
-
-function state(overrides: Partial<AdvienteaDayState> = {}): AdvienteaDayState {
-  return {
-    isPart1Released: false,
-    isPart2Released: false,
-    isPart3Released: false,
-    isPersonNameReleased: false,
-    isReleased: false,
-    isTeaReleased: false,
-    ...overrides,
-  };
-}
 
 function edition(status: EditionStatus, year: number, lastDayNumber: number): EditionInfo {
   return { lastDayNumber, status, year };
@@ -40,130 +26,6 @@ function guessInput(overrides: Partial<GuessCardInput> = {}): GuessCardInput {
     ...overrides,
   };
 }
-
-const STEP_SHAPES = [
-  { hour: 7, label: "07:00", title: "Parte 1" },
-  { hour: 13, label: "13:00", title: "Parte 2" },
-  { hour: 18, label: "18:00", title: "Parte 3" },
-  { hour: 20, label: "20:00", title: "El té" },
-];
-
-function released(steps: RevealStep[]): boolean[] {
-  return steps.map((step) => step.isReleased);
-}
-
-function next(steps: RevealStep[]): boolean[] {
-  return steps.map((step) => step.isNext);
-}
-
-describe("getRevealSteps", () => {
-  it("always returns the four steps in order with their hours, labels and titles", () => {
-    const steps = getRevealSteps(state());
-
-    expect(steps).toHaveLength(4);
-    expect(steps.map(({ hour, label, title }) => ({ hour, label, title }))).toEqual(STEP_SHAPES);
-  });
-
-  it("returns the same hours, labels and titles whatever the state", () => {
-    const steps = getRevealSteps(
-      state({
-        isPart1Released: true,
-        isPart2Released: true,
-        isPart3Released: true,
-        isPersonNameReleased: true,
-        isReleased: true,
-        isTeaReleased: true,
-      }),
-    );
-
-    expect(steps.map(({ hour, label, title }) => ({ hour, label, title }))).toEqual(STEP_SHAPES);
-  });
-
-  it("marks the first step as next when nothing is released", () => {
-    const steps = getRevealSteps(state());
-
-    expect(released(steps)).toEqual([false, false, false, false]);
-    expect(next(steps)).toEqual([true, false, false, false]);
-  });
-
-  it("marks the second step as next when only part 1 is released", () => {
-    const steps = getRevealSteps(state({ isPart1Released: true, isReleased: true }));
-
-    expect(released(steps)).toEqual([true, false, false, false]);
-    expect(next(steps)).toEqual([false, true, false, false]);
-  });
-
-  it("marks the third step as next when parts 1 and 2 are released", () => {
-    const steps = getRevealSteps(state({ isPart1Released: true, isPart2Released: true, isReleased: true }));
-
-    expect(released(steps)).toEqual([true, true, false, false]);
-    expect(next(steps)).toEqual([false, false, true, false]);
-  });
-
-  it("marks the tea step as next when the three parts are released", () => {
-    const steps = getRevealSteps(
-      state({ isPart1Released: true, isPart2Released: true, isPart3Released: true, isReleased: true }),
-    );
-
-    expect(released(steps)).toEqual([true, true, true, false]);
-    expect(next(steps)).toEqual([false, false, false, true]);
-  });
-
-  it("marks no step as next when everything is released", () => {
-    const steps = getRevealSteps(
-      state({
-        isPart1Released: true,
-        isPart2Released: true,
-        isPart3Released: true,
-        isPersonNameReleased: true,
-        isReleased: true,
-        isTeaReleased: true,
-      }),
-    );
-
-    expect(released(steps)).toEqual([true, true, true, true]);
-    expect(next(steps)).toEqual([false, false, false, false]);
-  });
-
-  it("copies each flag as given in an inconsistent state and marks the first unreleased step as next", () => {
-    const steps = getRevealSteps(state({ isPart1Released: false, isPart2Released: true, isTeaReleased: true }));
-
-    expect(released(steps)).toEqual([false, true, false, true]);
-    expect(next(steps)).toEqual([true, false, false, false]);
-  });
-
-  it("picks the earliest gap as next when a later step is released past it", () => {
-    const steps = getRevealSteps(state({ isPart1Released: true, isPart3Released: true, isTeaReleased: true }));
-
-    expect(released(steps)).toEqual([true, false, true, true]);
-    expect(next(steps)).toEqual([false, true, false, false]);
-  });
-
-  it("ignores isReleased and isPersonNameReleased", () => {
-    const steps = getRevealSteps(state({ isPersonNameReleased: true, isReleased: true }));
-
-    expect(released(steps)).toEqual([false, false, false, false]);
-    expect(next(steps)).toEqual([true, false, false, false]);
-  });
-
-  it("marks at most one step as next for every combination of flags", () => {
-    for (let mask = 0; mask < 16; mask++) {
-      const flags = [0, 1, 2, 3].map((bit) => (mask & (1 << bit)) !== 0);
-      const steps = getRevealSteps(
-        state({
-          isPart1Released: flags[0],
-          isPart2Released: flags[1],
-          isPart3Released: flags[2],
-          isTeaReleased: flags[3],
-        }),
-      );
-      const firstUnreleased = flags.indexOf(false);
-
-      expect(released(steps)).toEqual(flags);
-      expect(next(steps)).toEqual(flags.map((_, index) => index === firstUnreleased));
-    }
-  });
-});
 
 describe("getGuessCardState", () => {
   it("is signedOut when the viewer is not signed in", () => {

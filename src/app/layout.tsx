@@ -37,7 +37,7 @@ export default async function RootLayout({
     <html className={`${figtree.variable} ${griffy.variable}`} lang="es">
       <body className="leaf-background min-h-screen antialiased">
         <Navbar />
-        <main className="pt-16">{children}</main>
+        <main className="pt-(--navbar-height)">{children}</main>
         <Toaster position="top-center" richColors />
         <SentryUser user={user ? { id: user.id, username: user.username } : null} />
       </body>

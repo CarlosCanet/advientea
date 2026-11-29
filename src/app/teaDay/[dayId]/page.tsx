@@ -103,7 +103,12 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                   story && "xl:grid-cols-[22rem_minmax(0,1fr)_22rem]",
                 )}
               >
-                <DayTabPanel className="min-w-0 lg:sticky lg:top-20 lg:row-span-2 xl:row-span-1" tab="informate">
+                {/* Sticky only within the viewport: on a short laptop screen it scrolls on its own, and its controls are
+                  focusable, so keyboard focus brings them into view. */}
+                <DayTabPanel
+                  className="min-w-0 lg:sticky lg:top-20 lg:row-span-2 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-3xl xl:row-span-1"
+                  tab="informate"
+                >
                   <InformaTe
                     dayId={day.id}
                     notes={

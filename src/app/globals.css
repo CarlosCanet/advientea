@@ -78,6 +78,8 @@
   --ring: #203c25; /* grass 12 */
   --focus: #203c25;
   --radius: 0.625rem;
+  /* The fixed navbar's height: the bar itself, main's top padding and whatever sticks right under it. */
+  --navbar-height: 4rem;
 }
 
 /* One 2px outline set 2px apart; green surfaces switch it to brand-foreground, 5.4:1 there (WCAG 1.4.11). */

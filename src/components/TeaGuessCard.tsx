@@ -20,7 +20,6 @@ interface TeaGuessCardProps {
   dayId: string;
 }
 
-/** The card's frame: a brand band with the title, then a light body. */
 function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <section
@@ -37,7 +36,6 @@ function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
   );
 }
 
-/** The quiet line under the card's main action. */
 function GuessCardNote({ children }: Readonly<{ children: React.ReactNode }>) {
   return <p className="text-center text-sm text-foreground">{children}</p>;
 }

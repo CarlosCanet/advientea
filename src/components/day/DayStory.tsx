@@ -2,9 +2,9 @@ import type { StoryTeaWithImages } from "@/lib/dal";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import RememberedCollapsible from "@/components/day/RememberedCollapsible";
+import StoryVideo from "@/components/day/StoryVideo";
 import CarouselComponent from "@/components/tea/CarouselComponent";
 import RevealLock from "@/components/tea/RevealLock";
-import YoutubeComponent from "@/components/YoutubeComponent";
 import { HOURS, toHourLabel } from "@/lib/advientea-rules";
 import { getYouTubeId } from "@/lib/utils";
 
@@ -85,7 +85,10 @@ export default function DayStory({ dayId, isPart1Released, isPart2Released, isPa
           )}
           {hasVideo && (
             <RememberedCollapsible dayId={dayId} section="video" title={story.onlyMusic ? "Música" : "Vídeo"}>
-              <YoutubeComponent
+              <StoryVideo
+                dayId={dayId}
+                onlyMusic={Boolean(story.onlyMusic)}
+                section="video"
                 youtubeURL={`https://www.youtube.com/embed/${videoId}?autoplay=0&loop=1&playlist=${videoId}&iv_load_policy=3`}
               />
             </RememberedCollapsible>

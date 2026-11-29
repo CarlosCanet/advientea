@@ -6,18 +6,23 @@ import { useCallback, useSyncExternalStore } from "react";
 const CHANGE_EVENT = "advientea:remembered-open";
 const CLOSED = "0";
 const OPEN = "1";
-// Where the state lives when the browser refuses storage (private mode, blocked site data): until the page reloads.
+// This page's choices, so they hold even when the browser refuses storage (private mode, quota, blocked site data).
 const rememberedInMemory = new Map<string, boolean>();
 
 function toStorageKey(dayId: string, section: string): string {
   return `advientea:day:${dayId}:${section}`;
 }
 
+// The map first: a browser can read storage but refuse to write it (quota), and the stale stored value would win.
 function readIsOpen(key: string): boolean {
+  const inMemory = rememberedInMemory.get(key);
+  if (inMemory !== undefined) {
+    return inMemory;
+  }
   try {
     return window.localStorage.getItem(key) !== CLOSED;
   } catch {
-    return rememberedInMemory.get(key) ?? true;
+    return true;
   }
 }
 
@@ -43,10 +48,11 @@ export function useRememberedOpen(dayId: string, section: string): [boolean, (is
   );
   const setIsOpen = useCallback(
     (nextIsOpen: boolean) => {
+      rememberedInMemory.set(key, nextIsOpen);
       try {
         window.localStorage.setItem(key, nextIsOpen ? OPEN : CLOSED);
       } catch {
-        rememberedInMemory.set(key, nextIsOpen);
+        // Kept in memory only: it lasts until the page reloads.
       }
       window.dispatchEvent(new Event(CHANGE_EVENT));
     },

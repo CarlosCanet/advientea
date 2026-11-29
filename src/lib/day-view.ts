@@ -1,15 +1,7 @@
 import { EditionStatus } from "@/generated/prisma/enums";
 
-import { type AdvienteaDayState, type EditionInfo, HOURS, toHourLabel } from "./advientea-rules";
+import { type EditionInfo, HOURS, toHourLabel } from "./advientea-rules";
 import { toDateNumber, toEditionDate, toMadridDateTime } from "./advientea-time";
-
-export interface RevealStep {
-  hour: number;
-  isNext: boolean;
-  isReleased: boolean;
-  label: string;
-  title: string;
-}
 
 export type GuessCardState = "assignee" | "authorOnly" | "closed" | "noTea" | "open" | "signedOut";
 
@@ -37,18 +29,6 @@ const MONTH_NAMES = [
 ];
 
 const WEEKDAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-
-/** The four moments of a day, in order; the first one not released yet is the next. */
-export function getRevealSteps(state: AdvienteaDayState): RevealStep[] {
-  const steps = [
-    { hour: HOURS.PART1, isReleased: state.isPart1Released, title: "Parte 1" },
-    { hour: HOURS.PART2, isReleased: state.isPart2Released, title: "Parte 2" },
-    { hour: HOURS.PART3, isReleased: state.isPart3Released, title: "Parte 3" },
-    { hour: HOURS.TEA, isReleased: state.isTeaReleased, title: "El té" },
-  ];
-  const nextIndex = steps.findIndex((step) => !step.isReleased);
-  return steps.map((step, index) => ({ ...step, isNext: index === nextIndex, label: toHourLabel(step.hour) }));
-}
 
 /** What the guess card shows; the first rule that matches wins. */
 export function getGuessCardState(input: GuessCardInput): GuessCardState {

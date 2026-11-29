@@ -9,15 +9,19 @@ import type { DayTab } from "@/components/day/day-sections";
 import { isTimerActive, useDayTimer } from "@/components/day/DayTimerContext";
 import { toClockLabel } from "@/components/Timer";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 interface DayTabsContextValue {
   activeTab: DayTab;
   setActiveTab: (tab: DayTab) => void;
-  /** Empty when there would be fewer than two: then every section shows, one under another. */
+  /** Empty when there are no tabs: fewer than two sections, or from `lg`, where every section has its column. */
   tabs: DayTab[];
 }
 
 const DayTabsContext = createContext<DayTabsContextValue>({ activeTab: "informate", setActiveTab: () => {}, tabs: [] });
+
+/** Tailwind's `lg`: from here there are no tabs. Phones first, so the server renders the tabs. */
+const DESKTOP_QUERY = "(min-width: 64rem)";
 
 function toTabId(tab: DayTab): string {
   return `day-tab-${tab}`;
@@ -34,16 +38,24 @@ export function DayTabsProvider({
   tabs,
 }: Readonly<{ children: React.ReactNode; defaultTab: DayTab; tabs: DayTab[] }>) {
   const [activeTab, setActiveTab] = useState<DayTab>(defaultTab);
+  const isDesktop = useMediaQuery(DESKTOP_QUERY, false);
   return (
-    <DayTabsContext.Provider value={{ activeTab, setActiveTab, tabs: tabs.length >= 2 ? tabs : [] }}>
+    <DayTabsContext.Provider value={{ activeTab, setActiveTab, tabs: !isDesktop && tabs.length >= 2 ? tabs : [] }}>
       {children}
     </DayTabsContext.Provider>
   );
 }
 
+/** Whether a section is on screen as far as the tabs go: always without tabs, otherwise only while its tab is active. */
+export function useIsTabShown(tab: DayTab): boolean {
+  const { activeTab, tabs } = useContext(DayTabsContext);
+  return !tabs.includes(tab) || activeTab === tab;
+}
+
 /**
- * A section as a tab panel below `lg`. Our own panel rather than Base UI's: its `hidden` attribute would hide the
- * section on desktop too, where preflight's `[hidden]` rule beats any utility.
+ * A section as a tab panel below `lg`; without tabs a plain box, labelled by its own heading. Our own panel rather
+ * than Base UI's: its `hidden` attribute would hide the section on desktop too, where preflight's `[hidden]` rule
+ * beats any utility.
  */
 export function DayTabPanel({
   children,
@@ -81,32 +93,37 @@ const TAB_ICONS: Record<DayTab, React.ComponentType<{ "aria-hidden": true }>> = 
   story: BookOpen,
 };
 
-/** The navbar's height (h-16): the tabs stick right under it. */
-const NAVBAR_HEIGHT = 64;
+/** The navbar's height in pixels, read from the sticky bar's own `top`, which is `--navbar-height`. */
+function toNavbarHeight(stickyBar: HTMLElement | null): number {
+  return stickyBar ? parseFloat(getComputedStyle(stickyBar).top) || 0 : 0;
+}
 
 /** The phone's tabs over the sections, stuck under the navbar while scrolling, with the brewing countdown while it runs. */
 export function DayTabBar() {
   const { activeTab, setActiveTab, tabs } = useContext(DayTabsContext);
   const { timerState } = useDayTimer();
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
   const [isStuck, setIsStuck] = useState(false);
+  const hasTabs = tabs.length > 0;
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel) {
       return;
     }
+    const navbarHeight = toNavbarHeight(stickyBarRef.current);
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setIsStuck(!entry.isIntersecting && entry.boundingClientRect.top < NAVBAR_HEIGHT);
+        setIsStuck(!entry.isIntersecting && entry.boundingClientRect.top < navbarHeight);
       },
-      { rootMargin: `-${NAVBAR_HEIGHT}px 0px 0px 0px` },
+      { rootMargin: `-${navbarHeight}px 0px 0px 0px` },
     );
     observer.observe(sentinel);
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [hasTabs]);
 
   if (tabs.length === 0) {
     return null;
@@ -120,7 +137,7 @@ export function DayTabBar() {
       if (!sentinel) {
         return;
       }
-      const top = sentinel.getBoundingClientRect().top + window.scrollY - NAVBAR_HEIGHT;
+      const top = sentinel.getBoundingClientRect().top + window.scrollY - toNavbarHeight(stickyBarRef.current);
       if (window.scrollY > top) {
         const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         window.scrollTo({ behavior: isReduced ? "auto" : "smooth", top });
@@ -132,13 +149,15 @@ export function DayTabBar() {
 
   return (
     <>
-      <div aria-hidden="true" className="lg:hidden" ref={sentinelRef} />
+      {/* The margin sits on the sentinel, so the bar counts as stuck exactly when it reaches the navbar. */}
+      <div aria-hidden="true" className="mt-3 lg:hidden" ref={sentinelRef} />
       {/* Full bleed and opaque once stuck, so the sections never show around or through it. */}
       <div
         className={cn(
-          "sticky top-16 mt-3 z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-5 sm:px-5 lg:hidden",
+          "sticky top-(--navbar-height) z-30 -mx-4 px-4 py-2 transition-[background-color,box-shadow] motion-reduce:transition-none sm:-mx-5 sm:px-5 lg:hidden",
           isStuck && "bg-background shadow-sm",
         )}
+        ref={stickyBarRef}
       >
         <Tabs onValueChange={(value) => changeTab(value as DayTab)} value={activeTab}>
           <TabsList
