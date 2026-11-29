@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown, Eye, EyeOff, KeyRound, User } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, KeyRound, Mail, User } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import Form from "next/form";
 import Image from "next/image";
@@ -256,15 +256,6 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
 
   return (
     <Form action={action} className="flex flex-col gap-6" onSubmit={blockInvalidSubmit}>
-      {/* Lets a password manager tie a changed password to the account, whose login is the email. */}
-      <input
-        autoComplete="username"
-        className="hidden"
-        id={`${id}-account-email`}
-        readOnly
-        type="email"
-        value={email}
-      />
       <FieldGroup className="gap-5">
         <Field data-invalid={!!imageError || undefined}>
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
@@ -320,6 +311,28 @@ export default function ProfileForm({ email, imageId, username: savedUsername }:
               )}
             </div>
           </div>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor={`${id}-account-email`}>Email</FieldLabel>
+          <InputGroup className="bg-muted/60">
+            {/* autoComplete lets a password manager tie a changed password to the account, whose login is the email. */}
+            <InputGroupInput
+              aria-describedby={`${id}-account-email-description`}
+              autoComplete="username"
+              className="cursor-default"
+              id={`${id}-account-email`}
+              readOnly
+              type="email"
+              value={email}
+            />
+            <InputGroupAddon>
+              <Mail />
+            </InputGroupAddon>
+          </InputGroup>
+          <FieldDescription id={`${id}-account-email-description`}>
+            Es con el que entras y no se puede cambiar.
+          </FieldDescription>
         </Field>
 
         <Field data-invalid={!!usernameError || undefined}>

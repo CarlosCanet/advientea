@@ -8,6 +8,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import ManagerRoleSwitch from "@/components/users/ManagerRoleSwitch";
 import { Role } from "@/generated/prisma/enums";
+import { toSearchable } from "@/lib/search";
 
 interface DirectoryUser {
   email: string;
@@ -20,14 +21,6 @@ interface UsersDirectoryProps {
   /** Only an admin changes roles; everyone else sees the list without the switches. */
   canChangeRoles: boolean;
   users: Array<DirectoryUser>;
-}
-
-/** Lower case and without accents, so "jose" finds "José". */
-function toSearchable(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("es");
 }
 
 function toCountLabel(shown: number, total: number): string {
@@ -49,7 +42,7 @@ export default function UsersDirectory({ canChangeRoles, users }: UsersDirectory
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 rounded-xl bg-muted p-3 sm:flex-row sm:items-center sm:justify-between">
         <InputGroup className="bg-popover sm:max-w-xs">
           <InputGroupInput
             aria-describedby={countId}
@@ -94,8 +87,8 @@ export default function UsersDirectory({ canChangeRoles, users }: UsersDirectory
 
           <div className="hidden md:block">
             <Table className="w-full">
-              <TableHeader>
-                <TableRow>
+              <TableHeader className="bg-muted">
+                <TableRow className="hover:bg-transparent">
                   <TableHead>Usuario</TableHead>
                   <TableHead>Email</TableHead>
                   {canChangeRoles && <TableHead className="w-1 text-center">Gerente</TableHead>}
@@ -103,7 +96,7 @@ export default function UsersDirectory({ canChangeRoles, users }: UsersDirectory
               </TableHeader>
               <TableBody>
                 {shown.map((user) => (
-                  <TableRow key={user.id}>
+                  <TableRow className="even:bg-popover/70" key={user.id}>
                     <TableCell className="font-medium">{user.username}</TableCell>
                     <TableCell className="max-w-80 truncate text-muted-foreground" title={user.email}>
                       {user.email}
