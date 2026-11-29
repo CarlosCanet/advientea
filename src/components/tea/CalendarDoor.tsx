@@ -30,13 +30,14 @@ type StepIn = { cupSize: number; from: DOMRect; height: number; width: number };
 const loadMotionFeatures = () => import("@/lib/motion-features").then((module) => module.default);
 
 const OPEN: Transition = { duration: 0.5, ease: [0.3, 0.7, 0.3, 1] };
+const OPEN_ANGLE = -100;
 // A locked door is pulled three times, a little less each time, and knocks back against its frame.
 const PULL: Transition = { duration: 0.7, ease: "easeOut", times: [0, 0.18, 0.3, 0.5, 0.62, 0.82, 1] };
 const PULL_ANGLES = [0, -16, 0, -9, 0, -3, 0];
 // Once the door is open we step through: the whole doorway, frame and light, grows as if we walked up to it, until the
-// frame passes the screen's edges and only the light is left. The cup grows with it,
-// from the door's 28 px to three quarters of the screen's shorter side, its stroke thinning from the door's 2 so it
-// does not turn heavy. Same timing for both, so the cup never outgrows the light.
+// frame passes the screen's edges and only the light is left. The cup grows with it, from the door's 28 px to three
+// quarters of the screen's shorter side, its stroke thinning from the door's 2 so it does not turn heavy. Same timing
+// for both, so the cup never outgrows the light.
 const STEP_IN: Transition = { duration: 0.45, ease: [0.5, 0, 0.75, 0] };
 const CUP_START_SIZE = 28;
 const CUP_SHARE_OF_SCREEN = 0.75;
@@ -54,7 +55,7 @@ const DIE_CUT = "border-dotted [border-left-style:solid]";
 const LIGHT = "bg-honey text-honey-foreground";
 // The growing light starts as solid as the door's and clears as it grows, so the calendar shows through as we step in.
 const STEP_IN_LIGHT_OPACITY = 0.6;
-// The frame's thickness and corners, as in FRAME (rounded-xl) and the light (inset-1.5, rounded-lg).
+// Must match FRAME (rounded-xl) and the light behind the door (inset-1.5, rounded-lg), so the doorway takes over unseen.
 const FRAME_INSET = 6;
 const FRAME_RADIUS = 14;
 const LIGHT_RADIUS = 10;
@@ -70,8 +71,8 @@ function CalendarDoor(props: CalendarDoorProps) {
   const reduceMotion = useReducedMotion();
   const [doorMotion, setDoorMotion] = useState<DoorMotion>("closed");
   const [stepIn, setStepIn] = useState<null | StepIn>(null);
-  // Measured on the press, shown once the door has swung open: before that the light would hide the door.
-  const pendingStepIn = useRef<null | StepIn>(null);
+  // Measured once the door has swung open, not on the press: the page may have scrolled meanwhile.
+  const frameRef = useRef<HTMLAnchorElement>(null);
   const entered = useRef(false);
 
   const href = props.href;
@@ -98,7 +99,7 @@ function CalendarDoor(props: CalendarDoorProps) {
     <m.span
       animate={
         doorMotion === "opening"
-          ? { filter: "brightness(0.8)", rotateY: -100 }
+          ? { filter: "brightness(0.8)", rotateY: OPEN_ANGLE }
           : doorMotion === "rattling"
             ? { filter: "brightness(1)", rotateY: PULL_ANGLES }
             : { filter: "brightness(1)", rotateY: 0 }
@@ -112,12 +113,20 @@ function CalendarDoor(props: CalendarDoorProps) {
             ? cn(DIE_CUT, "border-honey-foreground/35 bg-honey text-honey-foreground")
             : cn(DIE_CUT, "border-foreground/25 bg-popover"),
       )}
-      onAnimationComplete={() => {
-        if (doorMotion === "rattling") {
+      // Motion also reports the end of the hover tilt and of interrupted animations; only the swing's end counts.
+      onAnimationComplete={(definition) => {
+        const angle = typeof definition === "object" && "rotateY" in definition ? definition.rotateY : undefined;
+        if (doorMotion === "rattling" && Array.isArray(angle)) {
           setDoorMotion("closed");
         }
-        if (doorMotion === "opening") {
-          setStepIn(pendingStepIn.current);
+        if (doorMotion === "opening" && angle === OPEN_ANGLE && frameRef.current) {
+          const root = document.documentElement;
+          setStepIn({
+            cupSize: Math.round(Math.min(root.clientWidth, root.clientHeight) * CUP_SHARE_OF_SCREEN),
+            from: frameRef.current.getBoundingClientRect(),
+            height: root.clientHeight,
+            width: root.clientWidth,
+          });
         }
       }}
       transition={doorMotion === "rattling" ? PULL : OPEN}
@@ -168,7 +177,8 @@ function CalendarDoor(props: CalendarDoorProps) {
             aria-disabled="true"
             className={cn(FRAME, "w-full cursor-not-allowed")}
             onClick={() => {
-              toast(props.lockedMessage);
+              // One toast per door, however often it is pressed.
+              toast(props.lockedMessage, { id: `door-${dayNumber}` });
               if (!reduceMotion) {
                 setDoorMotion("rattling");
               }
@@ -184,23 +194,21 @@ function CalendarDoor(props: CalendarDoorProps) {
             className={FRAME}
             href={href}
             onClick={(event) => {
+              // A second press while the door opens would let the link navigate on its own, and then again at the end.
+              if (doorMotion === "opening") {
+                event.preventDefault();
+                return;
+              }
               const isPlainClick =
                 event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-              if (reduceMotion || !isPlainClick || doorMotion === "opening") {
+              if (reduceMotion || !isPlainClick) {
                 return;
               }
               event.preventDefault();
-              const root = document.documentElement;
-              pendingStepIn.current = {
-                cupSize: Math.round(Math.min(root.clientWidth, root.clientHeight) * CUP_SHARE_OF_SCREEN),
-                from: event.currentTarget.getBoundingClientRect(),
-                height: root.clientHeight,
-                width: root.clientWidth,
-              };
               setDoorMotion("opening");
             }}
+            ref={frameRef}
           >
-            {/* The light behind the door, seen as it swings open. */}
             <span
               aria-hidden="true"
               className={cn(

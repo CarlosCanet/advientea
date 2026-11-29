@@ -23,9 +23,13 @@ export default async function DaysList() {
   const revealTime = toHourLabel(HOURS.TEA);
   const daysByNumber = new Map(days.map((day) => [day.dayNumber, day]));
   // Every day of the calendar is a door, the ones not open yet too: they show only their number, and stay shut for
-  // everyone, managers included (they preview a day from its edition, with `?simulated=true`). Day rows above the
-  // edition's length are leftovers (see getEditionInfo), so the doors stop there.
-  const lastDayNumber = editionInfo.lastDayNumber;
+  // everyone, managers included (they preview a day from its edition, with `?simulated=true`). Doors run to the
+  // edition's length, and past it only to a day someone still holds: unenrolling can leave a holder beyond the length
+  // (`holdersOutsideCalendar`), while a row nobody holds there is a leftover (see getEditionInfo).
+  const lastDayNumber = Math.max(
+    editionInfo.lastDayNumber,
+    ...days.filter((day) => day.participation !== null).map((day) => day.dayNumber),
+  );
 
   return (
     <div className="mx-auto mt-5 flex w-full max-w-xl flex-col items-center gap-3 px-4 pb-5 sm:px-5 lg:max-w-4xl">
@@ -41,11 +45,11 @@ export default async function DaysList() {
               : `El día ${dayNumber} ${toLowerFirst(toDayOpeningLabel(edition.year, dayNumber))}.`;
             return (
               <li key={dayNumber}>
-                <CalendarDoor dayNumber={dayNumber} href={null} isToday={false} lockedMessage={lockedMessage} />
+                <CalendarDoor dayNumber={dayNumber} href={null} isToday={isToday} lockedMessage={lockedMessage} />
               </li>
             );
           }
-          const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false);
+          const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session?.user.role, false, now);
           const content: CalendarDoorContent = advienteaDayState.isTeaReleased
             ? { kind: "tea", name: day.participation?.tea?.name ?? "Falta el té" }
             : { kind: "teaAt", time: revealTime };
