@@ -6,7 +6,11 @@ import { pingDatabase } from "@/lib/dal/dal-health";
 import { prisma } from "@/lib/prisma";
 
 vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: vi.fn() } }));
-vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+}));
 
 const queryRaw = vi.mocked(prisma.$queryRaw);
 
@@ -32,7 +36,20 @@ describe("pingDatabase", () => {
     queryRaw.mockRejectedValue(failure);
 
     expect(await pingDatabase()).toBe(false);
-    expect(Sentry.captureException).toHaveBeenCalledWith(failure);
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      failure,
+      expect.objectContaining({ tags: { where: "[pingDatabase] failed" } }),
+    );
+  });
+
+  it("logs the failure once, with the constant prefix", async () => {
+    const failure = new Error("connection refused at db.internal:5432");
+    queryRaw.mockRejectedValue(failure);
+
+    await pingDatabase();
+
+    expect(vi.mocked(console.error).mock.calls).toStrictEqual([["[pingDatabase] failed", failure]]);
   });
 
   it("is false after five seconds when the database never answers, and reports it", async () => {
@@ -48,6 +65,10 @@ describe("pingDatabase", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(result).toBe(false);
-    expect(Sentry.captureException).toHaveBeenCalled();
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tags: { where: "[pingDatabase] failed" } }),
+    );
   });
 });

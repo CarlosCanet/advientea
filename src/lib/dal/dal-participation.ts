@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { cache } from "react";
 
 import { EditionStatus, Participation, Prisma } from "@/generated/prisma/client";
 import { getNow } from "@/lib/advientea-time";
@@ -14,7 +15,7 @@ export type ParticipationWithDayAndTeaAndUser = Prisma.ParticipationGetPayload<{
 }>;
 export type ParticipationWithDayAndUser = Prisma.ParticipationGetPayload<{ include: { day: true; user: true } }>;
 export type Assignee = Prisma.ParticipationGetPayload<{
-  select: { guestName: true; user: { select: { username: true } }; userId: true };
+  select: { guestName: true; id: true; user: { select: { username: true } }; userId: true };
 }>;
 /** Only for the managers' edition page: it carries each guest's secret token, to build their link. */
 export type ParticipationForEdition = Prisma.ParticipationGetPayload<{
@@ -23,7 +24,16 @@ export type ParticipationForEdition = Prisma.ParticipationGetPayload<{
     guestName: true;
     guestToken: true;
     id: true;
-    tea: { select: { id: true; name: true } };
+    tea: {
+      select: {
+        _count: { select: { ingredients: true } };
+        id: true;
+        infusionTime: true;
+        name: true;
+        teaType: true;
+        temperature: true;
+      };
+    };
     user: { select: { username: true } };
     userId: true;
   };
@@ -53,6 +63,14 @@ export async function getParticipationByUserId(
   }
 }
 
+export const hasParticipation = cache(async function hasParticipation(userId: string, year: number): Promise<boolean> {
+  const participation = await prisma.participation.findUnique({
+    select: { id: true },
+    where: { userId_year: { userId, year } },
+  });
+  return participation !== null;
+});
+
 export async function getAllParticipations(year: number): Promise<Array<ParticipationWithDayAndTeaAndUser>> {
   try {
     const participations = await prisma.participation.findMany({
@@ -68,10 +86,19 @@ export async function getAllParticipations(year: number): Promise<Array<Particip
 
 export async function getAssignees(year: number): Promise<Array<Assignee>> {
   const result = await prisma.participation.findMany({
-    select: { guestName: true, user: { select: { username: true } }, userId: true },
+    select: { guestName: true, id: true, user: { select: { username: true } }, userId: true },
     where: { year },
   });
   return result;
+}
+
+/** The accounts enrolled in an edition; guests have no account and are left out. */
+export async function getParticipantUserIds(year: number): Promise<Array<string>> {
+  const participations = await prisma.participation.findMany({
+    select: { userId: true },
+    where: { userId: { not: null }, year },
+  });
+  return participations.flatMap((participation) => (participation.userId ? [participation.userId] : []));
 }
 
 export async function getParticipationsForEdition(year: number): Promise<Array<ParticipationForEdition>> {
@@ -81,7 +108,16 @@ export async function getParticipationsForEdition(year: number): Promise<Array<P
       guestName: true,
       guestToken: true,
       id: true,
-      tea: { select: { id: true, name: true } },
+      tea: {
+        select: {
+          _count: { select: { ingredients: true } },
+          id: true,
+          infusionTime: true,
+          name: true,
+          teaType: true,
+          temperature: true,
+        },
+      },
       user: { select: { username: true } },
       userId: true,
     },
@@ -104,7 +140,7 @@ async function assertDayCanChange(
     throw new ConflictError("Ese día ya ha pasado o es hoy y no se puede cambiar.");
   }
   if (lock === "guesses") {
-    throw new ConflictError(`El día ${dayNumber} ya tiene apuestas y no se puede cambiar.`);
+    throw new ConflictError(`El día ${dayNumber} ya tiene adivinaciones y no se puede cambiar.`);
   }
 }
 
@@ -355,8 +391,7 @@ export async function enrolGuest(year: number, name: string): Promise<Participat
   try {
     return await prisma.$transaction(async (tx) => {
       await assertEditionAcceptsEnrolments(tx, year);
-      // The author guess is scored by name, compared with cleanGuessName: two participants whose names
-      // are equal that way could not be told apart, whether the other one is a guest or an account.
+      // Two participations with the same name could not be told apart in the author select of the guess form.
       const participants = await tx.participation.findMany({
         select: { guestName: true, user: { select: { username: true } } },
         where: { year },
@@ -420,20 +455,58 @@ export async function regenerateGuestToken(
   }
 }
 
+/**
+ * Deletes the Day rows of an edition that nobody holds and that have no guesses, among the one given and those
+ * above its last day. Returns their numbers, ascending.
+ */
+async function deleteLeftoverDays(
+  tx: Prisma.TransactionClient,
+  year: number,
+  lastDayNumber: number,
+  freedDayId: null | string,
+): Promise<Array<number>> {
+  // Locked before they are checked, as deleteDay does: placing someone on a day or guessing it takes a key-share
+  // lock on the row, which FOR UPDATE excludes, so neither can slip in between the check and ON DELETE SET NULL
+  // or CASCADE undoing it in silence.
+  await tx.$queryRaw`
+    SELECT "id" FROM "Day"
+    WHERE "year" = ${year} AND ("dayNumber" > ${lastDayNumber} OR "id" = ${freedDayId})
+    ORDER BY "dayNumber"
+    FOR UPDATE
+  `;
+  const leftovers = await tx.day.findMany({
+    orderBy: { dayNumber: "asc" },
+    select: { dayNumber: true, id: true },
+    where: {
+      guesses: { none: {} },
+      OR: [{ dayNumber: { gt: lastDayNumber } }, ...(freedDayId ? [{ id: freedDayId }] : [])],
+      participation: { is: null },
+      year,
+    },
+  });
+  if (leftovers.length > 0) {
+    await tx.day.deleteMany({ where: { id: { in: leftovers.map((leftover) => leftover.id) } } });
+  }
+  return leftovers.map((leftover) => leftover.dayNumber);
+}
+
 export type Unenrolment = {
   /** Participants of the edition who now hold a day above its last day, lowest day first. */
   holdersOutsideCalendar: Array<{ dayNumber: number; name: null | string }>;
   /** The edition's last day once the participation is gone: its number of participants. */
   lastDayNumber: number;
   participation: ParticipationWithDayAndTeaAndUser;
+  /** Day rows deleted with the participation: the one it held, and those left free above the new last day. Ascending. */
+  removedDayNumbers: Array<number>;
   /** Cloudinary assets of the deleted tea's story, for the caller to delete once this has committed. */
   storyImagePublicIds: Array<string>;
 };
 
 /**
- * Takes a participation out of its edition, with its tea when the caller has confirmed that. The Day row it
- * held stays, held by nobody, and the edition has one day less: whoever holds a day above the new last one
- * stays on it, outside the calendar, and is reported. Returns the participation as it was.
+ * Takes a participation out of its edition, with its tea when the caller has confirmed that. The edition has one
+ * day less, and no Day row is left behind: the one it held is deleted, and so is every row above the new last
+ * day that nobody holds and that has no guesses. Whoever holds a day above the new last one stays on it,
+ * outside the calendar, and is reported. Returns the participation as it was.
  */
 export async function unenrolParticipant(
   participationId: string,
@@ -475,7 +548,7 @@ export async function unenrolParticipant(
         }
         if (lock === "guesses") {
           throw new ConflictError(
-            `${name} tiene el día ${day.dayNumber}, que ya tiene apuestas: su inscripción no se puede quitar.`,
+            `${name} tiene el día ${day.dayNumber}, que ya tiene adivinaciones: su inscripción no se puede quitar.`,
           );
         }
       }
@@ -497,6 +570,7 @@ export async function unenrolParticipant(
       await tx.participation.delete({ where: { id: participation.id } });
 
       const lastDayNumber = await tx.participation.count({ where: { year } });
+      const removedDayNumbers = await deleteLeftoverDays(tx, year, lastDayNumber, day?.id ?? null);
       const daysOutsideCalendar = await tx.day.findMany({
         orderBy: { dayNumber: "asc" },
         select: {
@@ -510,7 +584,13 @@ export async function unenrolParticipant(
           ? [{ dayNumber: dayOutside.dayNumber, name: toParticipantName(dayOutside.participation) }]
           : [],
       );
-      return { holdersOutsideCalendar, lastDayNumber, participation: { ...participation, tea }, storyImagePublicIds };
+      return {
+        holdersOutsideCalendar,
+        lastDayNumber,
+        participation: { ...participation, tea },
+        removedDayNumbers,
+        storyImagePublicIds,
+      };
     });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {

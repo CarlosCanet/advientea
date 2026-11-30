@@ -17,13 +17,40 @@ export type EditionInfo = {
   year: number;
 };
 
-const HOURS = {
+export const HOURS = {
   NAME: 20,
   PART1: 7,
   PART2: 13,
   PART3: 18,
   TEA: 20,
-};
+} as const;
+
+/** A reveal hour as the calendar shows it: 7 is "07:00". */
+export function toHourLabel(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+/** An hour as people read it in the app: always with its «h», e.g. "07:00 h". `toHourLabel` stays for `dateTime`. */
+export function toHourText(hour: number): string {
+  return `${toHourLabel(hour)} h`;
+}
+
+/** The Madrid hours at which something can be revealed: a day opens at 0, then every gate in `HOURS`. */
+export const REVEAL_HOURS: ReadonlyArray<number> = [...new Set([0, ...Object.values(HOURS)])].toSorted((a, b) => a - b);
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Milliseconds from `now` to the next reveal hour in Madrid, strictly after `now`. Madrid is a whole number of hours
+ * off UTC, so the instant's own seconds and milliseconds are Madrid's; no daylight-saving change falls in an edition.
+ */
+export function toMsUntilNextReveal(now: Date): number {
+  const madrid = toMadridDateTime(now);
+  const msIntoDay =
+    (madrid.hour * 60 + madrid.minute) * 60 * 1000 + now.getUTCSeconds() * 1000 + now.getUTCMilliseconds();
+  const nextHour = REVEAL_HOURS.find((hour) => hour * HOUR_MS > msIntoDay) ?? REVEAL_HOURS[0] + 24;
+  return nextHour * HOUR_MS - msIntoDay;
+}
 
 function allFlags(value: boolean): AdvienteaDayState {
   return {

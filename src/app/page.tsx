@@ -1,102 +1,132 @@
-import Link from "next/link";
-import { GiCoffeeCup, GiNightSleep } from "react-icons/gi";
-import { MdOutlineHistoryEdu } from "react-icons/md";
+import type { LucideIcon } from "lucide-react";
 
-import { getSession } from "@/lib/dal";
+import { cn } from "cn";
+import { MoonStar, Sun, Sunrise, Sunset } from "lucide-react";
+import Link from "next/link";
+
+import PageContainer from "@/components/PageContainer";
+import AvatarNudge from "@/components/profile/AvatarNudge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { HOURS, toHourLabel, toHourText } from "@/lib/advientea-rules";
+import { getActiveEdition, getOpenParticipationByUserId, getSession } from "@/lib/dal";
+import { needsProfilePhoto } from "@/lib/types";
+
+const HEADER_ACTION =
+  "h-auto min-h-11 px-8 py-3 text-center text-lg font-semibold whitespace-normal shadow-xl pointer-coarse:h-auto";
+// "Ahora no" hands the focus here: the nudge leaves with the button that had it.
+const HOME_TITLE_ID = "home-title";
+const HONEY_ACTION = "bg-honey text-honey-foreground hover:bg-honey/85";
+
+type Moment = { description: string; hour: number; icon: LucideIcon; name: string };
+
+const MOMENTS: Array<Moment> = [
+  {
+    description:
+      "Temperatura y tiempo de infusión, así como si hay o no cafeína presente. Y un primer copo de nieve de inspiración, con sus imágenes y su vídeo si los hay.",
+    hour: HOURS.PART1,
+    icon: Sunrise,
+    name: "Madrugón",
+  },
+  {
+    description: "Un segundo copo de nieve de inspiración, para hacer el día más llevadero.",
+    hour: HOURS.PART2,
+    icon: Sun,
+    name: "Mediodía",
+  },
+  {
+    description:
+      "El último copo de nieve de inspiración: un toque de energía hasta que llegue el ansiado momento del descanso.",
+    hour: HOURS.PART3,
+    icon: Sunset,
+    name: "Tarde",
+  },
+  {
+    description: "Infusión seleccionada y lugar de compra (por si a alguien se le antoja).",
+    hour: HOURS.TEA,
+    icon: MoonStar,
+    name: "Noche nocturna",
+  },
+];
 
 export default async function Home() {
-  const session = await getSession();
+  const [session, edition] = await Promise.all([getSession(), getActiveEdition()]);
+  const isSignedIn = session !== null;
+  const isEditionActive = edition !== null;
+  // Off season only someone enrolled in the edition in preparation has a tea to prepare.
+  const hasTeaToPrepare =
+    isSignedIn && !isEditionActive && (await getOpenParticipationByUserId(session.user.id)) !== null;
+
   return (
-    <div className="flex flex-col items-center justify-center p-4 gap-6 mt-16">
-      <header className="card bg-neutral image-full max-w-md shadow-lg overflow-hidden before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:rotate-180 before:bg-no-repeat before:opacity-25 before:pointer-events-none">
-        <div className="card-body">
-          <h1 className="mb-4 text-4xl font-semibold text-center font-[Griffy] text-accent">
+    <PageContainer className="flex flex-col gap-6" width="reading">
+      {isSignedIn && needsProfilePhoto(session.user.image) && (
+        <AvatarNudge focusAfterDismissId={HOME_TITLE_ID} userId={session.user.id} />
+      )}
+      <header className="relative overflow-hidden rounded-2xl bg-brand text-brand-foreground shadow-lg before:content-[''] before:absolute before:inset-0 before:bg-[url('/BackgroundSemiCircleLeaves.svg')] before:-scale-x-100 before:bg-no-repeat before:bg-left before:bg-size-[auto_100%] before:opacity-10 before:[mask-image:linear-gradient(to_right,black_15%,transparent_65%)] before:pointer-events-none">
+        <div className="relative flex flex-col gap-2 p-6">
+          <h1
+            className="mb-4 text-center font-display text-4xl font-semibold text-brand-foreground outline-none"
+            id={HOME_TITLE_ID}
+            tabIndex={-1}
+          >
             Advien<i>té</i>
           </h1>
-          <p className="mb-6 text-lg text-center font-[Griffy] text-neutral-content">
-            Bienvenides, bienvenidas, bienvenidos, a este lugar de té e infusiones, con la excusa del frío, del fin del
-            otoño y de un diciembre acelerado.
+          <p className="mb-6 text-center font-display text-lg">
+            Bienvenides, bienvenidas, bienvenidos, a este lugar de <span className="italic">té</span> e infusiones, con
+            la excusa del frío, del fin del otoño y de un diciembre acelerado.
           </p>
-          <p className="mb-6 text-lg text-center font-[Griffy] text-neutral-content">
+          <p className="mb-6 text-center font-display text-lg">
             Esta web nos va a servir para compartir las temperaturas y tiempos máximos de las infusiones que hemos
             decidido compartir con el resto del mundo, y también para que compartamos y disfrutemos de aquellos retazos
             de inspiración que nos acunan mientras cogemos la taza caliente con las manos frías.
           </p>
-          <Link className="btn btn-accent px-8 py-10 text-lg place-self-center shadow-xl" href="/teaDay">
-            <span>
-              Pasa<span className="italic">Té</span> por
-              <br />
-              el Calendario
-            </span>
-          </Link>
+          <div className="flex flex-wrap justify-center gap-3">
+            {isEditionActive ? (
+              <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/teaDay">
+                <span>
+                  Pasa<span className="italic">Té</span> por
+                  <br />
+                  el Calendario
+                </span>
+              </Link>
+            ) : isSignedIn ? (
+              hasTeaToPrepare && (
+                <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/my-tea">
+                  Prepara tu <span className="italic">Té</span>
+                </Link>
+              )
+            ) : null}
+          </div>
         </div>
       </header>
 
-      <main className="max-w-md">
-        <div className="hero bg-base-100 rounded-2xl">
-          <div className="hero-content text-center ">
-            <div className="max-w-md">
-              <p className="pt-6 font-[Griffy]">
-                Día a día se irá publicando la información relevante a las distintas infusiones que hemos seleccionado,
-                con este orden:
-              </p>
-              <ul className="list">
-                <li className="list-row items-center">
-                  <div>
-                    <GiCoffeeCup className="size-10 rounded-box" />
-                  </div>
-                  <div>
-                    <div>Madrugón</div>
-                    <div className="text-xs font-semibold opacity-60">
-                      Temperatura y tiempo de infusión, así como si hay o no cafeína presente.
-                    </div>
-                  </div>
-                </li>
-                <li className="list-row items-center">
-                  <div>
-                    <MdOutlineHistoryEdu className="size-10 rounded-box" />
-                  </div>
-                  <div>
-                    <div>Media mañana</div>
-                    <div className="text-xs font-semibold opacity-60">Un leve copo de nieve de inspiración.</div>
-                  </div>
-                </li>
-                <li className="list-row items-center">
-                  <div>
-                    <GiNightSleep className="size-10 rounded-box" />
-                  </div>
-                  <div>
-                    <div>Noche nocturna</div>
-                    <div className="text-xs font-semibold opacity-60">
-                      Infusión seleccionada y lugar de compra (por si a alguien se le antoja).
-                    </div>
-                  </div>
-                </li>
-              </ul>
-              <p className="py-6 font-[Griffy]">
-                Mi idea es no desvelar quién ha elegido qué infusión hasta el último día.
-              </p>
-              <div className="flex flex-wrap gap-3 justify-center">
-                {!session && (
-                  <Link className="btn btn-primary" href="/sign-in">
-                    Entra
-                  </Link>
-                )}
-                {!session && (
-                  <Link className="btn btn-primary" href="/sign-up">
-                    Regístrate
-                  </Link>
-                )}
-                {session && (
-                  <Link className="btn btn-secondary" href="/my-tea">
-                    Añade tu té
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
+      <Card className="w-full text-center">
+        <CardContent className="flex flex-col gap-6">
+          <p className="text-base">
+            Día a día se irá publicando la información relevante a las distintas infusiones que hemos seleccionado, con
+            este orden:
+          </p>
+          <ol className="flex flex-col divide-y divide-foreground/10 text-left">
+            {MOMENTS.map(({ description, hour, icon: Icon, name }) => (
+              <li className="flex items-center gap-4 py-4 first:pt-0 last:pb-0" key={name}>
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-brand text-brand-foreground">
+                  <Icon aria-hidden="true" className="size-6" />
+                </span>
+                <div className="flex flex-col gap-1">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-base font-semibold">{name}</span>
+                    <time className="text-sm font-medium tabular-nums" dateTime={toHourLabel(hour)}>
+                      {toHourText(hour)}
+                    </time>
+                  </p>
+                  <p className="text-sm">{description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="text-base">La idea es no desvelar quién ha elegido qué infusión hasta el último día.</p>
+        </CardContent>
+      </Card>
+    </PageContainer>
   );
 }

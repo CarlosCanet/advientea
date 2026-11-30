@@ -29,6 +29,16 @@ import {
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 
+const { captureException, flush } = vi.hoisted(() => ({
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException,
+  flush,
+}));
 vi.mock("@/lib/dal", () => ({
   changeEditionStatus: vi.fn(),
   createEdition: vi.fn(),
@@ -1013,11 +1023,97 @@ describe("unenrolParticipantAction", () => {
     expect(JSON.stringify(result)).not.toContain("cloudinary is down");
   });
 
+  describe("reporting the images Cloudinary did not delete", () => {
+    const WHERE = "[unenrolParticipantAction] asset not deleted";
+    const PUBLIC_IDS = ["samples/one", "samples/two", "samples/three"];
+
+    type CaptureContext = { contexts?: Record<string, Record<string, unknown>>; extra?: Record<string, unknown> };
+
+    /** The details Sentry received, whether they went in as `extra` or as a named context. */
+    function toCapturedDetails(context: CaptureContext): Record<string, unknown> {
+      return { ...context.extra, ...Object.assign({}, ...Object.values(context.contexts ?? {})) };
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      vi.mocked(unenrolParticipant).mockResolvedValue(
+        unenrolment({ username: "Ana" }, { storyImagePublicIds: PUBLIC_IDS, teaName: "Ruta del desierto" }),
+      );
+    });
+
+    it("reports nothing again when a deletion resolves to nothing: deleteAsset already reported it", async () => {
+      vi.mocked(deleteAsset).mockResolvedValue(undefined as never);
+
+      await unenrolParticipantAction("participation-id", true);
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing when every deletion succeeds", async () => {
+      vi.mocked(deleteAsset).mockResolvedValue({ result: "ok" } as never);
+
+      await unenrolParticipantAction("participation-id", true);
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("reports a rejected deletion once, with the constant prefix as its tag and the public id as a detail", async () => {
+      const failure = new Error("cloudinary is down");
+      vi.mocked(deleteAsset).mockImplementation((async (publicId: string) => {
+        if (publicId === "samples/two") {
+          throw failure;
+        }
+        return { result: "ok" };
+      }) as never);
+
+      await unenrolParticipantAction("participation-id", true);
+
+      expect(vi.mocked(console.error).mock.calls).toStrictEqual([[WHERE, failure, { publicId: "samples/two" }]]);
+      expect(captureException).toHaveBeenCalledOnce();
+      const [captured, context] = captureException.mock.calls[0] as [unknown, CaptureContext & { tags?: unknown }];
+      expect(captured).toBe(failure);
+      expect(context.tags).toStrictEqual({ where: WHERE });
+      expect(toCapturedDetails(context)).toStrictEqual({ publicId: "samples/two" });
+    });
+
+    it("reports each rejected deletion with its own public id, under the same tag", async () => {
+      vi.mocked(deleteAsset).mockImplementation((async (publicId: string) => {
+        if (publicId === "samples/two") {
+          return undefined;
+        }
+        throw new Error(`cloudinary is down for ${publicId}`);
+      }) as never);
+
+      await unenrolParticipantAction("participation-id", true);
+
+      expect(captureException).toHaveBeenCalledTimes(2);
+      const reported = captureException.mock.calls.map(([captured, context]) => {
+        const { tags } = context as { tags?: unknown };
+        return { details: toCapturedDetails(context as CaptureContext), message: (captured as Error).message, tags };
+      });
+      expect(reported.toSorted((a, b) => a.message.localeCompare(b.message))).toStrictEqual([
+        {
+          details: { publicId: "samples/one" },
+          message: "cloudinary is down for samples/one",
+          tags: { where: WHERE },
+        },
+        {
+          details: { publicId: "samples/three" },
+          message: "cloudinary is down for samples/three",
+          tags: { where: WHERE },
+        },
+      ]);
+    });
+  });
+
   it.each([
     "Esa inscripción ya no existe.",
     "La edición 2026 está archivada.",
     "Ana tiene el día 3, que ya ha pasado o es hoy: su inscripción no se puede quitar.",
-    "Ana tiene el día 3, que ya tiene apuestas: su inscripción no se puede quitar.",
+    "Ana tiene el día 3, que ya tiene adivinaciones: su inscripción no se puede quitar.",
     "Ana ya ha subido su té. Recarga la página y vuelve a intentarlo.",
     "Esa inscripción acaba de cambiar. Recarga la página y vuelve a intentarlo.",
   ])("shows the conflict message from the DAL as it is: %s", async (message) => {

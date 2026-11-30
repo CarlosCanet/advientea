@@ -1,6 +1,5 @@
-import * as Sentry from "@sentry/nextjs";
-
 import { prisma } from "@/lib/prisma";
+import { reportError } from "@/lib/report-error";
 
 const PING_TIMEOUT_MS = 5_000;
 
@@ -21,8 +20,7 @@ export async function pingDatabase(): Promise<boolean> {
     await Promise.race([prisma.$queryRaw`SELECT 1`, timeout]);
     return true;
   } catch (error) {
-    console.error("Database ping failed:", error);
-    Sentry.captureException(error);
+    reportError("[pingDatabase] failed", error);
     return false;
   } finally {
     clearTimeout(timer);

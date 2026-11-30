@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Prisma } from "@/generated/prisma/client";
-import { EditionStatus } from "@/generated/prisma/enums";
+import { EditionStatus, TeaType } from "@/generated/prisma/enums";
 import {
   addTea,
   enrolGuest,
@@ -127,7 +127,7 @@ async function expectInvalidInput(call: Promise<unknown>, message: string) {
 }
 
 const DAY_HAS_OPENED = "Ese día ya ha pasado o es hoy y no se puede cambiar.";
-const dayHasGuesses = (dayNumber: number) => `El día ${dayNumber} ya tiene apuestas y no se puede cambiar.`;
+const dayHasGuesses = (dayNumber: number) => `El día ${dayNumber} ya tiene adivinaciones y no se puede cambiar.`;
 const NO_LONGER_THERE = "Esa inscripción o ese día ya no existen.";
 const NO_LONGER_ENROLLED = "Esa inscripción ya no existe.";
 const DAYS_JUST_CHANGED = "Los días acaban de cambiar. Recarga la página y vuelve a intentarlo.";
@@ -145,6 +145,14 @@ describe("dal Participation", () => {
       expect(assignees.map((assignee) => assignee.guestName ?? assignee.user?.username)).toContain("Anónimo");
       expect(assignees.map((assignee) => assignee.guestName)).not.toContain("Fantasma");
     });
+
+    it("returns the id of each participation", async () => {
+      const participations = await prisma.participation.findMany({ select: { id: true }, where: { year: 2025 } });
+
+      const assignees = await getAssignees(2025);
+
+      expect(assignees.map(({ id }) => id).toSorted()).toEqual(participations.map(({ id }) => id).toSorted());
+    });
   });
 
   describe("getParticipationsForEdition", () => {
@@ -154,6 +162,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Sin día",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 
@@ -230,20 +239,40 @@ describe("dal Participation", () => {
       expect(withTea.map((participation) => participation.day?.dayNumber ?? null).toSorted()).toEqual([1, 2, null]);
     });
 
-    it("gives the id and the name of the tea of whoever has one, and nothing else of it", async () => {
+    it("gives the id, name, type, temperature, time and ingredient count of the tea, and nothing else of it", async () => {
       const enrolled = await enrolGuest(2025, "Prima Lejana");
-      const added = await addTea(teaWithoutDay, [], enrolled.id);
+      const cinnamon = await prisma.teaIngredient.findUniqueOrThrow({ where: { name: "Canela" } });
+      const added = await addTea(teaWithoutDay, [cinnamon.id], enrolled.id);
       const manager = await participationOn(1);
       const guest = await participationOn(2);
       const teaOf = async (participationId: string) =>
-        prisma.tea.findUniqueOrThrow({ select: { id: true, name: true }, where: { participationId } });
+        prisma.tea.findUniqueOrThrow({
+          select: {
+            _count: { select: { ingredients: true } },
+            id: true,
+            infusionTime: true,
+            name: true,
+            teaType: true,
+            temperature: true,
+          },
+          where: { participationId },
+        });
 
       const participations = await getParticipationsForEdition(2025);
 
       const found = (id: string) => participations.find((participation) => participation.id === id);
-      expect(found(manager.id)?.tea).toEqual({ id: (await teaOf(manager.id)).id, name: "Ruta del desierto" });
-      expect(found(guest.id)?.tea).toEqual({ id: (await teaOf(guest.id)).id, name: "Pakistaní" });
-      expect(found(enrolled.id)?.tea).toEqual({ id: added.id, name: "Sin día" });
+      expect(found(manager.id)?.tea).toEqual(await teaOf(manager.id));
+      expect(found(manager.id)?.tea).toMatchObject({ _count: { ingredients: 2 }, name: "Ruta del desierto" });
+      expect(found(guest.id)?.tea).toEqual(await teaOf(guest.id));
+      expect(found(guest.id)?.tea).toMatchObject({ name: "Pakistaní" });
+      expect(found(enrolled.id)?.tea).toEqual({
+        _count: { ingredients: 1 },
+        id: added.id,
+        infusionTime: 3,
+        name: "Sin día",
+        teaType: TeaType.BLEND,
+        temperature: 80,
+      });
       expect(found(enrolled.id)?.day).toBeNull();
     });
 
@@ -1919,7 +1948,7 @@ describe("dal Participation", () => {
     const holdsOpenedDay = (name: string, dayNumber: number) =>
       `${name} tiene el día ${dayNumber}, que ya ha pasado o es hoy: su inscripción no se puede quitar.`;
     const holdsDayWithGuesses = (name: string, dayNumber: number) =>
-      `${name} tiene el día ${dayNumber}, que ya tiene apuestas: su inscripción no se puede quitar.`;
+      `${name} tiene el día ${dayNumber}, que ya tiene adivinaciones: su inscripción no se puede quitar.`;
     const teaAlreadyUploaded = (name: string) => `${name} ya ha subido su té. Recarga la página y vuelve a intentarlo.`;
 
     const teaData = {
@@ -1928,6 +1957,7 @@ describe("dal Participation", () => {
       hasTheine: true,
       infusionTime: 3,
       name: "Té de prueba",
+      teaType: TeaType.BLEND,
       temperature: 80,
     };
 
@@ -1950,14 +1980,32 @@ describe("dal Participation", () => {
 
     type Everything = Awaited<ReturnType<typeof everything>>;
 
-    /** `before` once the participation is gone, with its tea, story and images when it had them, and nothing else. */
+    /**
+     * `before` once the participation is gone, with its tea, story and images when it had them, the row of the day
+     * it held, and the rows of its edition left above the smaller calendar that nobody holds and nobody has guessed;
+     * nothing else.
+     */
     function without(before: Everything, participationId: string): Everything {
+      const removed = before.participations.find((participation) => participation.id === participationId);
+      if (!removed) {
+        throw new Error(`No participation ${participationId} before`);
+      }
+      const participations = before.participations.filter((participation) => participation.id !== participationId);
+      const lastDayNumber = participations.filter((participation) => participation.year === removed.year).length;
+      const heldDayIds = new Set(participations.map((participation) => participation.dayId));
+      const guessedDayIds = new Set(before.guesses.map((guess) => guess.dayId));
+      const isLeftover = (row: Everything["days"][number]) =>
+        row.year === removed.year &&
+        row.dayNumber > lastDayNumber &&
+        !heldDayIds.has(row.id) &&
+        !guessedDayIds.has(row.id);
       const teaIds = before.teas.filter((tea) => tea.participationId === participationId).map((tea) => tea.id);
       const storyIds = before.stories.filter((story) => teaIds.includes(story.teaId)).map((story) => story.id);
       return {
         ...before,
+        days: before.days.filter((row) => row.id !== removed.dayId && !isLeftover(row)),
         images: before.images.filter((image) => !storyIds.includes(image.storyTeaId)),
-        participations: before.participations.filter((participation) => participation.id !== participationId),
+        participations,
         stories: before.stories.filter((story) => !storyIds.includes(story.id)),
         teas: before.teas.filter((tea) => !teaIds.includes(tea.id)),
       };
@@ -2251,7 +2299,7 @@ describe("dal Participation", () => {
         expect(await everything()).toEqual(without(before, enrolled.id));
       });
 
-      it("removes someone who holds a day that has not opened: the day row stays, held by nobody", async () => {
+      it("removes someone who holds a day that has not opened, and the row of that day with them", async () => {
         const ana = await participationOn(3);
         const three = await day(3);
         const before = await everything();
@@ -2263,13 +2311,12 @@ describe("dal Participation", () => {
         expect(result.participation.user).toMatchObject({ id: ana.userId, username: "Ñita" });
         expect(result.storyImagePublicIds).toEqual([]);
         expect(await prisma.participation.findUnique({ where: { id: ana.id } })).toBeNull();
-        expect(await prisma.day.findUnique({ where: { id: three.id } })).toMatchObject({ dayNumber: 3, year: 2025 });
-        expect(await prisma.participation.findUnique({ where: { dayId: three.id } })).toBeNull();
+        expect(await prisma.day.findUnique({ where: { id: three.id } })).toBeNull();
         expect(await prisma.user.findUnique({ where: { id: ana.userId! } })).not.toBeNull();
         // The other four keep their days and their teas, and no row of any other table is touched.
         expect(await everything()).toEqual(without(before, ana.id));
         expect(await prisma.participation.count({ where: { year: 2025 } })).toBe(4);
-        expect(await prisma.day.count({ where: { year: 2025 } })).toBe(5);
+        expect(await prisma.day.count({ where: { year: 2025 } })).toBe(4);
         expect(await prisma.tea.count()).toBe(2);
       });
 
@@ -2283,7 +2330,7 @@ describe("dal Participation", () => {
 
         expect(result.participation).toMatchObject({ dayId: six, guestName: "Invitada 1", id: guest.id, user: null });
         expect(result.participation.day?.dayNumber).toBe(6);
-        expect(await prisma.participation.findUnique({ where: { dayId: six! } })).toBeNull();
+        expect(await prisma.day.findUnique({ where: { id: six! } })).toBeNull();
         expect(await everything()).toEqual(without(before, guest.id));
       });
 
@@ -2323,13 +2370,13 @@ describe("dal Participation", () => {
         expect(await prisma.tea.findUnique({ where: { id: tea.id } })).toBeNull();
         expect(await prisma.storyTea.findUnique({ where: { id: tea.story!.id } })).toBeNull();
         expect(await prisma.storyImage.count({ where: { storyTeaId: tea.story!.id } })).toBe(0);
-        // The other tea keeps its story and its image; day 1 stays, held by nobody; the account stays.
+        // The other tea keeps its story and its image; the row of day 1 goes with the manager; the account stays.
         const after = await everything();
         expect(after).toEqual(without(before, manager.id));
         expect(after.teas.map((item) => item.name)).toEqual(["Pakistaní"]);
         expect(after.stories).toHaveLength(1);
         expect(after.images.map((image) => image.publicId)).toEqual(["samples/breakfast"]);
-        expect(await prisma.participation.findUnique({ where: { dayId: manager.dayId! } })).toBeNull();
+        expect(await prisma.day.findUnique({ where: { id: manager.dayId! } })).toBeNull();
         expect(await prisma.user.findUnique({ where: { id: manager.userId! } })).not.toBeNull();
       });
 
@@ -2443,6 +2490,107 @@ describe("dal Participation", () => {
         ]);
         expect((await getEditionInfo(2030)).lastDayNumber).toBe(1);
         expect((await getEditionInfo(2025)).lastDayNumber).toBe(5);
+      });
+    });
+
+    describe("no leftover days", () => {
+      async function dayNumbers(year = 2025) {
+        const rows = await prisma.day.findMany({ orderBy: { dayNumber: "asc" }, where: { year } });
+        return rows.map((row) => row.dayNumber);
+      }
+
+      /** Seven participants with rows 1 to 7: the seed's five on 1 to 5, a guest without a day, and row 6 free. */
+      async function sevenWithRowsOneToSeven({ holderOfSeven }: { holderOfSeven: boolean }) {
+        const [waiting, last] = await enrolGuests(2);
+        await addFreeDay(6);
+        if (holderOfSeven) {
+          await putOnDay(last.id, 7);
+        } else {
+          await addFreeDay(7);
+        }
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(await prisma.participation.count({ where: { year: 2025 } })).toBe(7);
+        return { last, waiting };
+      }
+
+      it("deletes the row of the day the one removed held, and keeps a held row above the new calendar", async () => {
+        const { last } = await sevenWithRowsOneToSeven({ holderOfSeven: true });
+        const bea = await participationOn(3);
+        const seven = await day(7);
+
+        await unenrolParticipant(bea.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(await dayNumbers()).toEqual([1, 2, 4, 5, 6, 7]);
+        expect(await prisma.participation.findUniqueOrThrow({ where: { id: last.id } })).toMatchObject({
+          dayId: seven.id,
+        });
+      });
+
+      it("deletes the row of the last day when its holder goes, and keeps a free row inside the new calendar", async () => {
+        const { last } = await sevenWithRowsOneToSeven({ holderOfSeven: true });
+
+        const result = await unenrolParticipant(last.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(result.lastDayNumber).toBe(6);
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 6]);
+      });
+
+      it("deletes a free row left above the calendar when someone without a day goes", async () => {
+        const { waiting } = await sevenWithRowsOneToSeven({ holderOfSeven: false });
+
+        const result = await unenrolParticipant(waiting.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(result.lastDayNumber).toBe(6);
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 6]);
+      });
+
+      it("keeps a row with guesses above the new calendar", async () => {
+        const { waiting } = await sevenWithRowsOneToSeven({ holderOfSeven: false });
+        const guess = await addGuess(7);
+
+        await unenrolParticipant(waiting.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(await prisma.teaGuess.findUnique({ where: { id: guess.id } })).not.toBeNull();
+      });
+
+      it("keeps a held row above the new calendar when someone without a day goes", async () => {
+        const { last, waiting } = await sevenWithRowsOneToSeven({ holderOfSeven: true });
+        const seven = await day(7);
+
+        const result = await unenrolParticipant(waiting.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(await prisma.participation.findUniqueOrThrow({ where: { id: last.id } })).toMatchObject({
+          dayId: seven.id,
+        });
+        expect(result.holdersOutsideCalendar).toEqual([{ dayNumber: 7, name: "Invitada 2" }]);
+      });
+
+      it("deletes every free row without guesses above the new calendar, and only those", async () => {
+        const [waiting] = await enrolGuests(1);
+        await addFreeDay(6);
+        await addFreeDay(7);
+        await addFreeDay(9);
+        await addGuess(9);
+
+        await unenrolParticipant(waiting.id, { deleteTea: false }, beforeTheEdition);
+
+        // Five remain: rows 6 and 7 are free leftovers, row 9 has a guess.
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5, 9]);
+      });
+
+      it("never touches the rows of another edition", async () => {
+        await upsertEdition(2030, EditionStatus.PREPARING);
+        await prisma.day.create({ data: { dayNumber: 7, year: 2030 } });
+        const [waiting] = await enrolGuests(1);
+        await addFreeDay(6);
+        await addFreeDay(7);
+
+        await unenrolParticipant(waiting.id, { deleteTea: false }, beforeTheEdition);
+
+        expect(await dayNumbers()).toEqual([1, 2, 3, 4, 5]);
+        expect(await dayNumbers(2030)).toEqual([7]);
       });
     });
 
@@ -2713,6 +2861,9 @@ describe("dal Participation", () => {
             }
             const before = await everything();
 
+            const racerDayId = (await prisma.participation.findUniqueOrThrow({ where: { id: racer.id } })).dayId;
+            const sixBefore = await getDayByDayNumber({ dayNumber: 6, year: 2025 });
+
             const [unenrolled, placed] = await Promise.allSettled([
               unenrolParticipant(racer.id, { deleteTea: false }, beforeTheEdition),
               placeParticipant(racer.id, 6, beforeTheEdition),
@@ -2724,18 +2875,16 @@ describe("dal Participation", () => {
             // Gone whoever got in first, and nobody else moved: no day row is left pointing at the person.
             expect(await prisma.participation.findUnique({ where: { id: racer.id } })).toBeNull();
             expect(after.participations).toEqual(without(before, racer.id).participations);
-            // No day row was lost or renumbered, and the only one that may have appeared is the target's.
-            const known = new Set(before.days.map((row) => row.id));
-            expect(dayRows(after).filter((row) => known.has(row.id))).toEqual(dayRows(before));
-            const added = dayRows(after).filter((row) => !known.has(row.id));
-            expect(added.length).toBeLessThanOrEqual(1);
-            for (const row of added) {
-              expect(row).toMatchObject({ dayNumber: 6, year: 2025 });
-            }
+            // The day the person held goes with them: the one they had, or day 6 if the placement got in first,
+            // leaving the one they had free above the calendar. No other row is lost or renumbered, and none is added.
+            const gone = new Set([placed.status === "fulfilled" ? sixBefore?.id : null, racerDayId]);
+            expect(dayRows(after)).toEqual(dayRows(before).filter((row) => !gone.has(row.id)));
             const six = await getDayByDayNumber({ dayNumber: 6, year: 2025 });
             if (placed.status === "fulfilled") {
               expect(placed.value.id).toBe(racer.id);
-              expect(six).not.toBeNull();
+              expect(six).toBeNull();
+            } else {
+              expect(six?.id).toBe(sixBefore?.id);
             }
             if (six) {
               expect(await prisma.participation.findUnique({ where: { dayId: six.id } })).toBeNull();
@@ -2774,7 +2923,9 @@ describe("dal Participation", () => {
               id,
             })),
           );
-          expect(dayRows(after)).toEqual(dayRows(before));
+          // The row of the day the person held when they left goes with them; the partner's stays.
+          const racerLeftWith = swapped.status === "fulfilled" ? partnerDay : racerDay;
+          expect(dayRows(after)).toEqual(dayRows(before).filter((row) => row.id !== racerLeftWith));
           expect({ ...after, days: [], participations: [] }).toEqual({ ...before, days: [], participations: [] });
         }
       });
@@ -2918,7 +3069,7 @@ describe("dal Participation", () => {
         expect(await prisma.participation.findUnique({ where: { id: mover.id } })).toBeNull();
         await expectConflict(
           unenrolParticipant(locked.id, { deleteTea: false }, now),
-          `${lockedName} tiene el día 3, que ya tiene apuestas: su inscripción no se puede quitar.`,
+          `${lockedName} tiene el día 3, que ya tiene adivinaciones: su inscripción no se puede quitar.`,
         );
         expect(await dayIdOf(locked.id)).toBe(locked.dayId);
         expect(await prisma.teaGuess.count()).toBe(1);

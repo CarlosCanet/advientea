@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { Day, Prisma } from "@/generated/prisma/client";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +26,8 @@ export type DayForGuessing = Prisma.DayGetPayload<{
     participation: {
       select: {
         guestName: true;
-        tea: { select: { ingredients: true; name: true; teaType: true } };
+        id: true;
+        tea: { select: { ingredients: { select: { id: true } }; name: true; teaType: true } };
         user: { select: { id: true; username: true } };
       };
     };
@@ -40,14 +43,16 @@ export type DayYear = {
   year: number;
 };
 
-export async function getDayById(id: string): Promise<DayWithParticipationTeaStoryImages | null> {
+export const getDayById = cache(async function getDayById(
+  id: string,
+): Promise<DayWithParticipationTeaStoryImages | null> {
   const dayResponse = await prisma.day.findUnique({
     include: dayWithParticipationTeaStoryImagesInclude,
     where: { id },
   });
   if (!dayResponse) return null;
   return dayResponse;
-}
+});
 
 export async function getDayByDayNumber(dayYear: DayYear): Promise<DayWithParticipationTeaStoryImages | null> {
   const dayResponse = await prisma.day.findUnique({
@@ -58,14 +63,15 @@ export async function getDayByDayNumber(dayYear: DayYear): Promise<DayWithPartic
   return dayResponse;
 }
 
-export async function getDayForGuessing(id: string): Promise<DayForGuessing | null> {
+export const getDayForGuessing = cache(async function getDayForGuessing(id: string): Promise<DayForGuessing | null> {
   const dayResponse = await prisma.day.findUnique({
     select: {
       dayNumber: true,
       participation: {
         select: {
           guestName: true,
-          tea: { select: { ingredients: true, name: true, teaType: true } },
+          id: true,
+          tea: { select: { ingredients: { select: { id: true } }, name: true, teaType: true } },
           user: { select: { id: true, username: true } },
         },
       },
@@ -74,7 +80,7 @@ export async function getDayForGuessing(id: string): Promise<DayForGuessing | nu
     where: { id },
   });
   return dayResponse;
-}
+});
 
 export async function getAllDays(year: number): Promise<Array<DayWithParticipationTeaStoryImagesAndUser>> {
   const allDays = await prisma.day.findMany({

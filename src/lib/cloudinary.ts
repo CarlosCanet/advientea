@@ -1,6 +1,7 @@
 import "@/envConfig";
 import { v2 as cloudinary, UploadApiOptions, UploadApiResponse } from "cloudinary";
 
+import { reportError } from "@/lib/report-error";
 import { ALLOWED_IMAGE_TYPES, DEFAULT_IMAGE_PROFILE } from "@/lib/types";
 
 export type AssetFolder = { kind: "avatars" } | { kind: "teaDay"; year: number };
@@ -53,7 +54,7 @@ export async function uploadImage(file: File, folder: AssetFolder): Promise<stri
     const result = await cloudinary.uploader.upload(uploadSource, options);
     return result.public_id;
   } catch (error) {
-    console.error(error);
+    reportError("[uploadImage] failed", error);
   }
 }
 
@@ -62,18 +63,18 @@ export async function deleteAsset(publicId: string): Promise<undefined | UploadA
   // The trailing slash matters: "advientea" is a plain prefix of "advientea-staging".
   const root = `${assetRoot()}/`;
   if (!publicId.startsWith(root)) {
-    console.error(`[deleteAsset] refused ${publicId}: outside ${root}`);
+    console.warn(`[deleteAsset] refused ${publicId}: outside ${root}`);
     return undefined;
   }
   // Every user without an avatar renders this one; a profile row that stored it must not take it away.
   if (publicId === DEFAULT_IMAGE_PROFILE) {
-    console.error(`[deleteAsset] refused ${publicId}: shared default avatar`);
+    console.warn(`[deleteAsset] refused ${publicId}: shared default avatar`);
     return undefined;
   }
   try {
     const result = await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
     return result;
   } catch (error) {
-    console.error(error);
+    reportError("[deleteAsset] failed", error);
   }
 }

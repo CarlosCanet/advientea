@@ -24,13 +24,16 @@ describe("DAL Day", () => {
       participation: {
         tea: {
           addMilk: false,
+          allergens: [],
           canReinfuse: false,
           createdAt: new Date(),
+          description: null,
           hasTheine: true,
           id: "tea-1",
           infusionTime: 3,
           moreIndications: null,
           name: "Test Tea",
+          noAllergens: null,
           participationId: "participation-1",
           reinfuseNumber: null,
           storeName: null,

@@ -1,18 +1,43 @@
-import Link from "next/link";
+import { Hourglass } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
-import TeaInfoForm from "@/components/TeaInfoForm";
-import { canEditTea } from "@/lib/advientea-rules";
-import { getOpenParticipationByUserId, getSession, isParticipationDayPlayed } from "@/lib/dal";
+import PageContainer from "@/components/PageContainer";
+import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
+import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
+import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Role } from "@/generated/prisma/enums";
+import { canEditTea, getAdvienteaDayState } from "@/lib/advientea-rules";
+import {
+  getAllIngredients,
+  getEditionInfo,
+  getOpenParticipationByUserId,
+  getSession,
+  isParticipationDayPlayed,
+} from "@/lib/dal";
+import { toPlayedGuessText } from "@/lib/day-view";
+import { toIngredientOptions } from "@/lib/utils";
 
-function MyTeaNotice({ children }: { children: React.ReactNode }) {
+interface MyTeaNoticeProps {
+  children: React.ReactNode;
+  icon: React.ReactNode;
+  title: string;
+}
+
+function MyTeaNotice({ children, icon, title }: MyTeaNoticeProps) {
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
-      <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
-        <div className="card-body items-center text-center gap-4">{children}</div>
-      </div>
-    </div>
+    <PageContainer width="narrow">
+      <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">{icon}</EmptyMedia>
+          <EmptyTitle>
+            <h1 className="font-display text-3xl">{title}</h1>
+          </EmptyTitle>
+          <EmptyDescription className="text-base text-foreground">{children}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </PageContainer>
   );
 }
 
@@ -24,11 +49,9 @@ export default async function MyTeaPage() {
   const participation = await getOpenParticipationByUserId(session.user.id);
   if (!participation) {
     return (
-      <MyTeaNotice>
-        <p className="font-[Griffy] text-2xl">
-          Todavía no estás inscrito en ninguna edición. Cuando el Geren<span className="italic">Té</span> te inscriba,
-          podrás subir aquí tu té.
-        </p>
+      <MyTeaNotice icon={<Hourglass />} title="Sin inscripción">
+        Todavía no estás inscrito en ninguna edición. Cuando el Geren<span className="italic">Té</span> te inscriba,
+        podrás subir aquí tu <span className="italic">té</span>.
       </MyTeaNotice>
     );
   }
@@ -40,33 +63,38 @@ export default async function MyTeaPage() {
     isOwn: true,
   });
   if (!mayEdit) {
+    const banner = <TeaLockedBanner dayId={participation.day?.id} />;
+    if (!participation.tea) {
+      return <PageContainer width="reading">{banner}</PageContainer>;
+    }
+    const { day } = participation;
+    const schedule = day
+      ? getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER)
+      : { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true };
     return (
-      <MyTeaNotice>
-        <p className="font-[Griffy] text-2xl">
-          Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al Geren
-          <span className="italic">Té</span>.
-        </p>
-        {participation.day && (
-          <Link className="btn btn-ghost text-neutral-content mt-2" href={`/teaDay/${participation.day.id}`}>
-            Ver tu día
-          </Link>
-        )}
-      </MyTeaNotice>
+      <TeaDayPreview
+        bringerName={session.user.username}
+        day={day}
+        guessText={toPlayedGuessText(schedule)}
+        notice={banner}
+        tea={participation.tea}
+      />
     );
   }
 
   return (
-    <div className="flex justify-center">
-      <TeaInfoForm
-        action={saveMyTeaAction}
-        heading={`Tu té · ${participation.edition.name}`}
-        subheading={
-          participation.day
-            ? `Día ${participation.day.dayNumber}`
-            : "Aún no tienes día: el té se queda contigo cuando te lo den."
-        }
-        tea={participation.tea}
-      />
-    </div>
+    <TeaInfoForm
+      action={saveMyTeaAction}
+      cancelHref="/"
+      day={participation.day}
+      ingredientCatalogue={toIngredientOptions(await getAllIngredients())}
+      noDayText={NO_DAY_TEXT}
+      preview={
+        participation.tea && (
+          <TeaDayPreview bringerName={session.user.username} day={participation.day} tea={participation.tea} />
+        )
+      }
+      tea={participation.tea}
+    />
   );
 }

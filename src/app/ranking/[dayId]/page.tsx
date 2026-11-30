@@ -1,52 +1,112 @@
+import { Award, ChevronLeft, ChevronRight, Undo2 } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FaAward } from "react-icons/fa6";
 
+import PageContainer from "@/components/PageContainer";
+import PageHeader from "@/components/PageHeader";
+import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
 import RankingList from "@/components/RankingList";
-import { getAdvienteaDayState } from "@/lib/advientea-rules";
-import { getDayById, getEditionInfo, getSession } from "@/lib/dal";
+import RevealRefresh from "@/components/RevealRefresh";
+import RankingForParticipantsOnly from "@/components/states/RankingForParticipantsOnly";
+import RevealLock from "@/components/tea/RevealLock";
+import { Card } from "@/components/ui/card";
+import { EditionStatus } from "@/generated/prisma/enums";
+import { getAdvienteaDayState, HOURS, toHourText, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getNow, isClockFaked } from "@/lib/advientea-time";
+import { getDayById, getDaysForEdition, getEditionInfo, getSession } from "@/lib/dal";
+import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
 interface RankingPageProps {
   params: Promise<{ dayId: string }>;
 }
 
+const HEADER_LINK =
+  "grid size-11 shrink-0 place-items-center rounded-full text-brand-foreground hover:bg-brand-foreground/10 focus-visible:focus-ring";
+
 export default async function RankingPage({ params }: RankingPageProps) {
+  const now = getNow();
   const { dayId } = await params;
   const day = await getDayById(dayId);
   const session = await getSession();
   if (!day || !session) {
     notFound();
   }
-  const advienteaDayState = getAdvienteaDayState(
-    day.dayNumber,
-    await getEditionInfo(day.year),
-    session.user.role,
-    false,
-  );
-  const ranking = await getDailyRanking(dayId);
+  const isInsider = await isEditionInsider(toViewer(session), day.year);
+  const editionInfo = await getEditionInfo(day.year);
+  const advienteaDayState = getAdvienteaDayState(day.dayNumber, editionInfo, session.user.role, false, now);
+  const ranking = isInsider ? await getDailyRanking(dayId) : [];
+  // Neighbouring rankings worth a link: inside the calendar and already out (from the tea reveal), never only a lock.
+  const days = await getDaysForEdition(day.year);
+  const toNeighbour = (dayNumber: number) => {
+    const neighbour = days.find((candidate) => candidate.dayNumber === dayNumber);
+    const isOpen =
+      dayNumber >= 1 &&
+      dayNumber <= editionInfo.lastDayNumber &&
+      getAdvienteaDayState(dayNumber, editionInfo, session.user.role, false, now).isTeaReleased;
+    return neighbour && isOpen ? neighbour : null;
+  };
+  const previousDay = toNeighbour(day.dayNumber - 1);
+  const nextDay = toNeighbour(day.dayNumber + 1);
   if (!ranking) {
     notFound();
   }
   return (
-    <div className="flex flex-col justify-center items-center mx-5 mt-5 gap-3">
-      <div className="card w-full max-w-xl bg-neutral text-neutral-content card-xl shadow-sm">
-        <div className="card-body items-center">
-          <h2 className="card-title text-4xl">
-            <FaAward />
-            Día {day.dayNumber}
-            <FaAward />
-          </h2>
-          <h2 className="card-title text-lg">Ranking diario</h2>
-        </div>
-      </div>
-      {advienteaDayState.isTeaReleased ? (
-        <RankingList currentUserId={session.user.id} ranking={ranking} />
-      ) : (
-        <div className="bg-base-100 w-full max-w-xl p-5 rounded-2xl justify-center items-center text-center text-xl font-[Griffy]">
-          <div className="skeleton skeleton-text text-base-200">El ranking aún no está disponible.</div>
-          <div className="skeleton skeleton-text text-base-200">Ten paciencia y vuelve pronto.</div>
-        </div>
+    <PageContainer className="flex flex-col gap-4" width="reading">
+      {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
+        <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-    </div>
+      <PageHeader
+        icon={<Award />}
+        leading={
+          <Link aria-label={`Volver al día ${day.dayNumber}`} className={HEADER_LINK} href={`/teaDay/${day.id}`}>
+            <Undo2 aria-hidden="true" className="size-6" />
+          </Link>
+        }
+        sideEnd={
+          nextDay && (
+            <Link
+              aria-label={`Ranking del día ${nextDay.dayNumber}`}
+              className={HEADER_LINK}
+              href={`/ranking/${nextDay.id}`}
+            >
+              <ChevronRight aria-hidden="true" className="size-7" />
+            </Link>
+          )
+        }
+        sideStart={
+          previousDay && (
+            <Link
+              aria-label={`Ranking del día ${previousDay.dayNumber}`}
+              className={HEADER_LINK}
+              href={`/ranking/${previousDay.id}`}
+            >
+              <ChevronLeft aria-hidden="true" className="size-7" />
+            </Link>
+          )
+        }
+        subtitle="Ranking diario"
+        title={`Día ${day.dayNumber}`}
+      />
+      {!isInsider ? (
+        <RankingForParticipantsOnly />
+      ) : advienteaDayState.isTeaReleased ? (
+        <>
+          {!advienteaDayState.isPersonNameReleased && <ProvisionalRankingNotice />}
+          <RankingList currentUserId={session.user.id} ranking={ranking} />
+        </>
+      ) : (
+        <Card className="px-5 text-base">
+          {/* An opened day whose tea is still hidden can only be today; any other is still to come. */}
+          <RevealLock
+            label={
+              advienteaDayState.isReleased
+                ? `El ranking de hoy se desvela a las ${toHourText(HOURS.TEA)}`
+                : `El ranking de este día se desvela a las ${toHourText(HOURS.TEA)} de ese día`
+            }
+          />
+        </Card>
+      )}
+    </PageContainer>
   );
 }

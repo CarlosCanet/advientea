@@ -19,6 +19,12 @@ import { ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 
 // Public by design. Adding a name here is a reviewable decision.
 const PUBLIC_ACTIONS: Record<string, string> = {
+  requestPasswordResetAction:
+    "whoever forgot the password is signed out; it only asks better-auth to email a link, rate-limited",
+  resendVerificationEmailAction:
+    "the account cannot sign in until it confirms its email; authorised only by the signed pending-verification cookie, rate-limited",
+  resetPasswordAction:
+    "whoever follows the emailed link is signed out; the one-time token from that link is the proof, checked by better-auth",
   saveGuestTeaAction:
     "a guest has no account: the secret link's cookie names their participation, never the form; the only unauthenticated write path",
   signin: "authenticates; there is no session yet",
@@ -64,6 +70,7 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "addTea",
     "changeEditionStatus",
     "changeUserRole",
+    "consumeRateLimit",
     "createEdition",
     "createTeaGuess",
     "deleteDay",
@@ -74,11 +81,15 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "getActiveEdition",
     "getEdition",
     "getGuestParticipationByToken",
+    "getLastGuess",
     "getOpenParticipationByUserId",
     "getParticipationById",
     "getParticipationByUserId",
     "getTeaById",
+    "hasParticipation",
     "isParticipationDayPlayed",
+    "isUsernameTaken",
+    "peekRateLimit",
     "placeParticipant",
     "regenerateGuestToken",
     "replaceStoryImages",
@@ -119,6 +130,9 @@ vi.mock("@/lib/auth", () => ({
     api: {
       changePassword: vi.fn(),
       getSession: vi.fn().mockResolvedValue(null),
+      requestPasswordReset: vi.fn(),
+      resetPassword: vi.fn(),
+      sendVerificationEmail: vi.fn(),
       signInEmail: vi.fn(),
       signOut: vi.fn(),
       signUpEmail: vi.fn(),
@@ -128,9 +142,10 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn(), uploadImage: vi.fn() }));
 vi.mock("@/lib/services/user-service", () => ({ createUser: vi.fn() }));
 vi.mock("@/lib/services/tea-guess-service", () => ({
-  calculatePointsFromGuess: vi.fn(),
   canUserGuessPerson: vi.fn(),
   canUserGuessTea: vi.fn(),
+  toDayAnswer: vi.fn(),
+  toNextGuess: vi.fn(),
   validateTeaGuess: vi.fn().mockResolvedValue({ error: { errors: [] }, inputs: {}, success: false }),
 }));
 
