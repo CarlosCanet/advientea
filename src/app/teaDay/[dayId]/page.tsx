@@ -67,8 +67,8 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   // Asked only once the tea is out: the ingredients are a guess target, so they never reach the HTML before.
   const ingredientNames = tea && advienteaDayState.isTeaReleased ? await getIngredientNamesOfTea(tea.id) : [];
   const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
-  // Before 07:00 the card only says when the game opens; the guessing window itself is the service's.
-  // Signed out it invites to sign in; a signed-in outsider does not play this edition, so gets no game at all.
+  // The guess card picks its own state (signed out it says who plays, before 07:00 when guessing opens); a signed-in
+  // outsider does not play this edition, so gets no game at all.
   const isGameShown = !session || isInsider;
   const storyOfTea = tea?.story ?? null;
   const story = hasStoryContent(storyOfTea) ? storyOfTea : null;
