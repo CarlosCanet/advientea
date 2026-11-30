@@ -22,10 +22,13 @@ interface InformaTeFieldsProps {
   canReinfuse: boolean;
   fields: TeaFieldHelpers;
   hasTheine: boolean;
+  /** «Sin alérgenos» ticked; never together with an allergen. */
+  noAllergens: boolean;
   onAddMilkChange: (addMilk: boolean) => void;
   onAllergensChange: (allergens: string[]) => void;
   onCanReinfuseChange: (canReinfuse: boolean) => void;
   onHasTheineChange: (hasTheine: boolean) => void;
+  onNoAllergensChange: (noAllergens: boolean) => void;
   onReinfuseNumberChange: (reinfuseNumber: string) => void;
   reinfuseNumber: string;
   values: { infusionTime: string; moreIndications: string; temperature: string };
@@ -100,23 +103,47 @@ function toStepped(reinfuseNumber: string, step: -1 | 1): string {
 const STEP_BUTTON =
   "border-2 border-popover/50 bg-transparent text-popover hover:bg-popover/15 hover:text-popover data-disabled:opacity-50 data-disabled:hover:bg-transparent";
 
+const ALLERGEN_CHECKBOX =
+  "border-popover/70 data-checked:border-honey data-checked:bg-honey data-checked:text-honey-foreground dark:data-checked:bg-honey";
+const ALLERGEN_OPTION = "flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium pointer-coarse:min-h-11";
+
 interface AllergenFieldsProps {
   allergens: string[];
   fields: TeaFieldHelpers;
+  noAllergens: boolean;
   onAllergensChange: (allergens: string[]) => void;
+  onNoAllergensChange: (noAllergens: boolean) => void;
 }
 
-/** The 14 allergens as checkboxes; each ticked one is submitted as its own hidden input, as the switches are. */
-function AllergenFields({ allergens, fields, onAllergensChange }: AllergenFieldsProps) {
+/**
+ * «Sin alérgenos» and the 14 allergens as checkboxes, one excluding the other; each ticked allergen is submitted as
+ * its own hidden input, as the switches are.
+ */
+function AllergenFields({
+  allergens,
+  fields,
+  noAllergens,
+  onAllergensChange,
+  onNoAllergensChange,
+}: AllergenFieldsProps) {
   const { errorIdOf, errorOf, fieldId } = fields;
   const hintId = `${fieldId("allergens")}-hint`;
   const error = errorOf("allergens");
   const toggle = (allergen: Allergen, isChecked: boolean) => {
+    if (isChecked) {
+      onNoAllergensChange(false);
+    }
     onAllergensChange(
       isChecked
         ? [...allergens.filter((value) => value !== allergen), allergen]
         : allergens.filter((value) => value !== allergen),
     );
+  };
+  const toggleNone = (isChecked: boolean) => {
+    if (isChecked) {
+      onAllergensChange([]);
+    }
+    onNoAllergensChange(isChecked);
   };
   return (
     // The rule is on a wrapper: a fieldset's own border would run through its legend.
@@ -124,25 +151,26 @@ function AllergenFields({ allergens, fields, onAllergensChange }: AllergenFields
       <fieldset
         aria-describedby={[hintId, error ? errorIdOf("allergens") : undefined].filter(Boolean).join(" ")}
         aria-invalid={error ? true : undefined}
+        aria-required={true}
         className="flex flex-col gap-2"
         id={fieldId("allergens")}
       >
         {/* A legend sits outside the fieldset's flex flow, so its gap is its own margin. */}
-        <legend className="mb-2 text-base font-semibold text-popover/80">
-          Alérgenos <span className="font-normal">(opcional)</span>
-        </legend>
+        <legend className="mb-2 text-base font-semibold text-popover/80">Alérgenos</legend>
         <p className="text-sm text-popover/80" id={hintId}>
-          Copia los alérgenos de la etiqueta, también los de &quot;puede contener trazas&quot;.
+          Copia los alérgenos de la etiqueta, también los de &quot;puede contener trazas&quot;. Marca al menos uno, o
+          &quot;Sin alérgenos&quot;.
         </p>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3">
+          <label className={ALLERGEN_OPTION}>
+            <Checkbox checked={noAllergens} className={ALLERGEN_CHECKBOX} onCheckedChange={toggleNone} />
+            Sin alérgenos
+          </label>
           {ALLERGENS.map((allergen) => (
-            <label
-              className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium pointer-coarse:min-h-11"
-              key={allergen}
-            >
+            <label className={ALLERGEN_OPTION} key={allergen}>
               <Checkbox
                 checked={allergens.includes(allergen)}
-                className="border-popover/70 data-checked:border-honey data-checked:bg-honey data-checked:text-honey-foreground dark:data-checked:bg-honey"
+                className={ALLERGEN_CHECKBOX}
                 onCheckedChange={(isChecked) => toggle(allergen, isChecked)}
               />
               {ALLERGEN_LABELS[allergen]}
@@ -152,6 +180,7 @@ function AllergenFields({ allergens, fields, onAllergensChange }: AllergenFields
         {allergens.map((allergen) => (
           <input key={allergen} name="allergens" type="hidden" value={allergen} />
         ))}
+        <input name="noAllergens" type="hidden" value={String(noAllergens)} />
         <FieldError className={DARK_ERROR} id={errorIdOf("allergens")}>
           {error}
         </FieldError>
@@ -167,10 +196,12 @@ export default function InformaTeFields({
   canReinfuse,
   fields,
   hasTheine,
+  noAllergens,
   onAddMilkChange,
   onAllergensChange,
   onCanReinfuseChange,
   onHasTheineChange,
+  onNoAllergensChange,
   onReinfuseNumberChange,
   reinfuseNumber,
   values,
@@ -317,7 +348,13 @@ export default function InformaTeFields({
         </div>
       </div>
 
-      <AllergenFields allergens={allergens} fields={fields} onAllergensChange={onAllergensChange} />
+      <AllergenFields
+        allergens={allergens}
+        fields={fields}
+        noAllergens={noAllergens}
+        onAllergensChange={onAllergensChange}
+        onNoAllergensChange={onNoAllergensChange}
+      />
 
       <div className="flex flex-col gap-1.5 border-t border-popover/20 pt-4">
         <label className="text-base font-semibold text-popover/80" htmlFor={fieldId("moreIndications")}>

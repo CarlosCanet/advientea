@@ -11,7 +11,7 @@ import WaitForDayToCome from "@/components/states/WaitForDayToCome";
 import TeaGuessCard from "@/components/TeaGuessCard";
 import { Card } from "@/components/ui/card";
 import { EditionStatus } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, HOURS, toHourText, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getDayById, getEditionInfo, getIngredientNamesOfTea, getSession, getUsernameAssignedToTea } from "@/lib/dal";
 import { getTodayDayNumber, toDayDateLabel, toNameRevealLabel } from "@/lib/day-view";
@@ -67,9 +67,9 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
   // Asked only once the tea is out: the ingredients are a guess target, so they never reach the HTML before.
   const ingredientNames = tea && advienteaDayState.isTeaReleased ? await getIngredientNamesOfTea(tea.id) : [];
   const isToday = getTodayDayNumber(editionInfo, now) === day.dayNumber;
-  // Display only: the game shows from 07:00, with the rest of the day; the guessing window itself is the service's.
-  // Signed out it invites to sign in; a signed-in outsider does not play this edition, so gets no game at all.
-  const isGameShown = advienteaDayState.isPart1Released && (!session || isInsider);
+  // The guess card picks its own state (signed out it says who plays, before 07:00 when guessing opens); a signed-in
+  // outsider does not play this edition, so gets no game at all.
+  const isGameShown = !session || isInsider;
   const storyOfTea = tea?.story ?? null;
   const story = hasStoryContent(storyOfTea) ? storyOfTea : null;
 
@@ -85,7 +85,9 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
             empty={
               <Card className="mt-6 w-full px-5 text-center text-base">
                 <div>
-                  <p>Falta el té de este día.</p>
+                  <p>
+                    Falta el <span className="italic">té</span> de este día.
+                  </p>
                   <p>Ten paciencia y vuelve pronto.</p>
                 </div>
               </Card>
@@ -95,6 +97,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                 <TeaBox
                   bringer={bringer}
                   className="lg:flex-1"
+                  revealDayId={day.id}
                   tea={
                     advienteaDayState.isTeaReleased
                       ? {
@@ -124,12 +127,13 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                             hasTheine: tea.hasTheine,
                             infusionTime: tea.infusionTime,
                             moreIndications: tea.moreIndications,
+                            noAllergens: tea.noAllergens,
                             reinfuseNumber: tea.reinfuseNumber,
                             temperature: tea.temperature,
                           }
                         : null
                     }
-                    openingLabel={`InformaTé se abre a las ${toHourLabel(HOURS.PART1)}`}
+                    openingLabel={`InformaTé se abre a las ${toHourText(HOURS.PART1)}`}
                   />
                 ),
                 side: isGameShown && <TeaGuessCard dayId={day.id} />,
@@ -140,6 +144,7 @@ export default async function TeaDayPage({ params, searchParams }: TeaDayPagePro
                     isPart1Released={advienteaDayState.isPart1Released}
                     isPart2Released={advienteaDayState.isPart2Released}
                     isPart3Released={advienteaDayState.isPart3Released}
+                    revealDayId={day.id}
                     story={story}
                   />
                 ),

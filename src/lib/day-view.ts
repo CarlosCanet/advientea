@@ -1,6 +1,6 @@
 import { EditionStatus } from "@/generated/prisma/enums";
 
-import { type EditionInfo, HOURS, toHourLabel } from "./advientea-rules";
+import { type EditionInfo, HOURS, toHourText } from "./advientea-rules";
 import { toDateNumber, toEditionDate, toMadridDateTime } from "./advientea-time";
 
 export type GuessCardState = "assignee" | "authorOnly" | "closed" | "noTea" | "open" | "signedOut";
@@ -62,21 +62,27 @@ export function getGuessCardState(input: GuessCardInput): GuessCardState {
  */
 export function toPlayedGuessText(schedule: PlayedGuessSchedule): string {
   if (!schedule.isPart1Released) {
-    return `A partir de las ${toHourLabel(HOURS.PART1)} los demás adivinarán tu té y quién lo trae.`;
+    return `A partir de las ${toHourText(HOURS.PART1)} los demás adivinarán tu té y su ProponenTé.`;
   }
   if (!schedule.isTeaReleased) {
-    return "Hoy los demás adivinan tu té y quién lo trae.";
+    return "Hoy los demás adivinan tu té y su ProponenTé.";
   }
   if (!schedule.isPersonNameReleased) {
-    return "Tu té ya se ha desvelado; los demás aún pueden adivinar quién lo trae.";
+    return "Tu té ya se ha desvelado; los demás aún pueden adivinar su ProponenTé.";
   }
-  return "Los demás ya adivinaron tu té y quién lo trae.";
+  return "Los demás ya adivinaron tu té y su ProponenTé.";
 }
 
 /** When day N opens, in Spanish: "Se abre el 1 de diciembre". A day opens at midnight, so no hour. */
 export function toDayOpeningLabel(year: number, dayNumber: number): string {
   const date = toEditionDate(year, dayNumber);
   return `Se abre el ${date.day} de ${MONTH_NAMES[date.month - 1]}`;
+}
+
+/** Day N of the edition as a full date, year included: «3 de diciembre de 2026», «7 de enero de 2027». */
+export function toFullDateLabel(year: number, dayNumber: number): string {
+  const date = toEditionDate(year, dayNumber);
+  return `${date.day} de ${MONTH_NAMES[date.month - 1]} de ${date.year}`;
 }
 
 /** The date of day N as read under its title: "lunes, 7 de diciembre". The weekday comes from the UTC date, so no time zone moves it. */
@@ -89,7 +95,7 @@ export function toDayDateLabel(year: number, dayNumber: number): string {
 /** When the bringers' names come out: the edition's last day at 20:00, "Se desvela el 24 de diciembre a las 20:00". */
 export function toNameRevealLabel(year: number, lastDayNumber: number): string {
   const date = toEditionDate(year, lastDayNumber);
-  return `Se desvela el ${date.day} de ${MONTH_NAMES[date.month - 1]} a las ${toHourLabel(HOURS.NAME)}`;
+  return `Se desvela el ${date.day} de ${MONTH_NAMES[date.month - 1]} a las ${toHourText(HOURS.NAME)}`;
 }
 
 /** The day of an active edition whose date is today in Madrid, or null when no day falls today. */

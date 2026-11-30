@@ -1,17 +1,16 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, CircleAlert, CircleCheck, Eye, Info, Pencil, Plus } from "lucide-react";
-import Link from "next/link";
+import { Check, CircleAlert, CircleCheck, Pencil, Plus } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { useId } from "react";
 
 import type { TeaProgress, TeaProgressItem, TeaProgressKey, TeaProgressStatus } from "@/lib/tea-progress";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import SideCard from "@/components/day/SideCard";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { useGoBack } from "@/lib/use-go-back";
+import MotionScope from "@/components/motion/MotionScope";
 
 const ITEM_LABELS: Record<TeaProgressKey, string> = {
   informate: "InformaTé",
@@ -30,6 +29,14 @@ const STATUS_TEXTS: Record<TeaProgressStatus, string> = {
   saved: "Guardado",
   unsaved: "Sin guardar",
 };
+
+// A brief cross-fade when a row's status changes, such as «Sin guardar» turning «Guardado».
+const STATUS_FADE = {
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  initial: { opacity: 0 },
+  transition: { duration: 0.18, ease: "easeOut" },
+} as const;
 
 function StatusMark({ status }: Readonly<{ status: TeaProgressStatus }>) {
   const base = "flex size-7 shrink-0 items-center justify-center rounded-full [&_svg]:size-4";
@@ -76,11 +83,22 @@ function ProgressList({
               onClick={() => onGoTo(item.key)}
               type="button"
             >
-              <StatusMark status={item.status} />
+              {/* The old status leaves out of the flow, so the new one takes its place while both fade. */}
+              <span className="relative shrink-0">
+                <AnimatePresence initial={false} mode="popLayout">
+                  <m.span className="flex" key={item.status} {...STATUS_FADE}>
+                    <StatusMark status={item.status} />
+                  </m.span>
+                </AnimatePresence>
+              </span>
               <span className="min-w-0 flex-1 text-base font-medium">{ITEM_LABELS[item.key]}</span>
-              <span className="shrink-0 text-sm text-muted-foreground">
-                <span className="sr-only">: </span>
-                {STATUS_TEXTS[item.status]}
+              <span className="relative shrink-0 text-sm text-muted-foreground">
+                <AnimatePresence anchorX="right" initial={false} mode="popLayout">
+                  <m.span className="block" key={item.status} {...STATUS_FADE}>
+                    <span className="sr-only">: </span>
+                    {STATUS_TEXTS[item.status]}
+                  </m.span>
+                </AnimatePresence>
               </span>
             </button>
           </li>
@@ -110,102 +128,27 @@ function Verdict({ progress }: Readonly<{ progress: TeaProgress }>) {
 }
 
 interface TeaProgressCardProps {
-  /** Why the save cannot start: the new images weigh too much. */
-  budgetMessage: null | string;
-  budgetMessageId: string;
-  /** Where "Cancelar" goes when there is no page of this app to go back to, such as a tab opened from a link. */
-  cancelHref: string;
-  formError: string | undefined;
-  isPending: boolean;
+  /** Save, preview and cancel; shown here from `lg`, at the end of each tab on phones. */
+  actions?: React.ReactNode;
   onGoTo: (key: TeaProgressKey) => void;
-  onPreview: () => void;
-  /** Why "Ver mi día" cannot open, or null when it can. */
-  previewBlockedReason: null | string;
-  previewButtonRef: React.Ref<HTMLButtonElement>;
   progress: TeaProgress;
-  saveButtonRef: React.Ref<HTMLButtonElement>;
-  submitLabel: string;
 }
 
-/** "Cómo va tu día": what is saved, what changed, what is missing; and the form's buttons. In the place of the game. */
-export default function TeaProgressCard({
-  budgetMessage,
-  budgetMessageId,
-  cancelHref,
-  formError,
-  isPending,
-  onGoTo,
-  onPreview,
-  previewBlockedReason,
-  previewButtonRef,
-  progress,
-  saveButtonRef,
-  submitLabel,
-}: TeaProgressCardProps) {
-  const reasonId = useId();
-  const goBack = useGoBack();
+/** "Cómo va tu día": what is saved, what changed, what is missing. In the place of the game. */
+export default function TeaProgressCard({ actions, onGoTo, progress }: TeaProgressCardProps) {
   return (
-    // Sticky from xl, so it scrolls on its own when the screen is shorter than the card.
-    <SideCard
-      className="xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain"
-      headingId={DAY_SECTION_IDS.progress}
-      title="Cómo va tu día"
-    >
-      <Verdict progress={progress} />
-      <ProgressList items={progress.items.filter((item) => item.required)} onGoTo={onGoTo} title="Imprescindible" />
-      <ProgressList items={progress.items.filter((item) => !item.required)} onGoTo={onGoTo} title="Si te apetece" />
-
-      {formError && (
-        <p className="text-sm text-destructive" role="alert">
-          {formError}
-        </p>
-      )}
-      {budgetMessage && (
-        <p className="text-sm text-destructive" id={budgetMessageId}>
-          {budgetMessage}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2 border-t border-foreground/15 pt-4">
-        {/* Focusable while pending, so the focus is not dropped to the page when the save starts. */}
-        <Button
-          aria-describedby={budgetMessage ? budgetMessageId : undefined}
-          className="w-full data-disabled:opacity-50 data-disabled:active:not-aria-[haspopup]:translate-y-0"
-          disabled={isPending}
-          focusableWhenDisabled
-          ref={saveButtonRef}
-          size="lg"
-          type="submit"
-        >
-          {isPending && <Spinner data-icon="inline-start" />}
-          {submitLabel}
-        </Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Link className={buttonVariants({ size: "lg", variant: "outline" })} href={cancelHref} onClick={goBack}>
-            Cancelar
-          </Link>
-          <Button
-            aria-describedby={previewBlockedReason ? reasonId : undefined}
-            className="data-disabled:cursor-not-allowed data-disabled:opacity-60 data-disabled:hover:bg-transparent data-disabled:active:not-aria-[haspopup]:translate-y-0"
-            disabled={previewBlockedReason !== null}
-            focusableWhenDisabled
-            onClick={onPreview}
-            ref={previewButtonRef}
-            size="lg"
-            type="button"
-            variant="outline"
-          >
-            <Eye data-icon="inline-start" />
-            Ver mi día
-          </Button>
-        </div>
-        {previewBlockedReason && (
-          <p className="flex items-start gap-1.5 text-sm" id={reasonId}>
-            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {previewBlockedReason}
-          </p>
-        )}
-      </div>
-    </SideCard>
+    <MotionScope>
+      {/* Sticky from xl, so it scrolls on its own when the screen is shorter than the card. */}
+      <SideCard
+        className="xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain"
+        headingId={DAY_SECTION_IDS.progress}
+        title="Cómo va tu día"
+      >
+        <Verdict progress={progress} />
+        <ProgressList items={progress.items.filter((item) => item.required)} onGoTo={onGoTo} title="Imprescindible" />
+        <ProgressList items={progress.items.filter((item) => !item.required)} onGoTo={onGoTo} title="Si te apetece" />
+        {actions && <div className="border-t border-foreground/10 pt-4 max-lg:hidden">{actions}</div>}
+      </SideCard>
+    </MotionScope>
   );
 }

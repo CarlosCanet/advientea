@@ -7,8 +7,8 @@ import Link from "next/link";
 import PageContainer from "@/components/PageContainer";
 import AvatarNudge from "@/components/profile/AvatarNudge";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { Card, CardContent } from "@/components/ui/card";
+import { HOURS, toHourLabel, toHourText } from "@/lib/advientea-rules";
 import { getActiveEdition, getOpenParticipationByUserId, getSession } from "@/lib/dal";
 import { needsProfilePhoto } from "@/lib/types";
 
@@ -17,8 +17,6 @@ const HEADER_ACTION =
 // "Ahora no" hands the focus here: the nudge leaves with the button that had it.
 const HOME_TITLE_ID = "home-title";
 const HONEY_ACTION = "bg-honey text-honey-foreground hover:bg-honey/85";
-// Outline's own border is grass 12 and its hover a solid muted fill; on brand the border follows the text and the hover is the light veil of the navbar (7.35:1).
-const ON_BRAND_OUTLINE = "border-brand-foreground text-brand-foreground hover:bg-white/25 hover:text-brand-foreground";
 
 type Moment = { description: string; hour: number; icon: LucideIcon; name: string };
 
@@ -55,9 +53,6 @@ export default async function Home() {
   const [session, edition] = await Promise.all([getSession(), getActiveEdition()]);
   const isSignedIn = session !== null;
   const isEditionActive = edition !== null;
-  // Without an edition the header already offers signing in, or the participant's tea: the card does not repeat it.
-  const showSignInBelow = !isSignedIn && isEditionActive;
-  const showMyTeaBelow = isSignedIn && isEditionActive;
   // Off season only someone enrolled in the edition in preparation has a tea to prepare.
   const hasTeaToPrepare =
     isSignedIn && !isEditionActive && (await getOpenParticipationByUserId(session.user.id)) !== null;
@@ -77,8 +72,8 @@ export default async function Home() {
             Advien<i>té</i>
           </h1>
           <p className="mb-6 text-center font-display text-lg">
-            Bienvenides, bienvenidas, bienvenidos, a este lugar de té e infusiones, con la excusa del frío, del fin del
-            otoño y de un diciembre acelerado.
+            Bienvenides, bienvenidas, bienvenidos, a este lugar de <span className="italic">té</span> e infusiones, con
+            la excusa del frío, del fin del otoño y de un diciembre acelerado.
           </p>
           <p className="mb-6 text-center font-display text-lg">
             Esta web nos va a servir para compartir las temperaturas y tiempos máximos de las infusiones que hemos
@@ -97,22 +92,10 @@ export default async function Home() {
             ) : isSignedIn ? (
               hasTeaToPrepare && (
                 <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/my-tea">
-                  Prepara tu té
+                  Prepara tu <span className="italic">Té</span>
                 </Link>
               )
-            ) : (
-              <>
-                <Link className={cn(buttonVariants(), HEADER_ACTION, HONEY_ACTION)} href="/sign-in">
-                  Entrar
-                </Link>
-                <Link
-                  className={cn(buttonVariants({ variant: "outline" }), HEADER_ACTION, ON_BRAND_OUTLINE)}
-                  href="/sign-up"
-                >
-                  Crear cuenta
-                </Link>
-              </>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
@@ -133,7 +116,7 @@ export default async function Home() {
                   <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-base font-semibold">{name}</span>
                     <time className="text-sm font-medium tabular-nums" dateTime={toHourLabel(hour)}>
-                      {toHourLabel(hour)}
+                      {toHourText(hour)}
                     </time>
                   </p>
                   <p className="text-sm">{description}</p>
@@ -141,27 +124,8 @@ export default async function Home() {
               </li>
             ))}
           </ol>
-          <p className="text-base">Mi idea es no desvelar quién ha elegido qué infusión hasta el último día.</p>
+          <p className="text-base">La idea es no desvelar quién ha elegido qué infusión hasta el último día.</p>
         </CardContent>
-        {(showSignInBelow || showMyTeaBelow) && (
-          <CardFooter className="flex-wrap justify-center gap-3">
-            {showSignInBelow && (
-              <>
-                <Link className={buttonVariants()} href="/sign-in">
-                  Entrar
-                </Link>
-                <Link className={buttonVariants({ variant: "outline" })} href="/sign-up">
-                  Crear cuenta
-                </Link>
-              </>
-            )}
-            {showMyTeaBelow && (
-              <Link className={buttonVariants({ variant: "outline" })} href="/my-tea">
-                Mi té
-              </Link>
-            )}
-          </CardFooter>
-        )}
       </Card>
     </PageContainer>
   );

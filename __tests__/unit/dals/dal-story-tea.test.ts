@@ -36,6 +36,7 @@ describe("DAL StoryTea", () => {
         infusionTime: 3,
         moreIndications: null,
         name: "Earl Grey",
+        noAllergens: null,
         participationId: "participation-1",
         reinfuseNumber: null,
         storeName: null,

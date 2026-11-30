@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { Trophy } from "lucide-react";
 
 import ProfileImage from "@/components/profile/ProfileImage";
+import PodiumStep from "@/components/ranking/PodiumStep";
 import RankingPositionBar from "@/components/ranking/RankingPositionBar";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -30,7 +31,10 @@ const PODIUM_STEPS: Record<number, { avatar: string; step: string; surface: stri
 function ManagerPill() {
   return (
     <Badge variant="secondary">
-      Gerent<span className="italic">é</span>
+      {/* One text box: the badge spaces its children apart, which split «Geren» from its «Té». */}
+      <span>
+        Geren<span className="italic">Té</span>
+      </span>
     </Badge>
   );
 }
@@ -73,13 +77,14 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
           const place = { column: PODIUM_COLUMNS[index], ...(PODIUM_STEPS[entry.rank ?? 3] ?? PODIUM_STEPS[3]) };
           const isCurrentUser = entry.userId === currentUserId;
           return (
-            <li
+            <PodiumStep
               className={cn(
                 "row-start-1 flex min-w-0 flex-col items-center rounded-t-2xl rounded-b-md px-1.5 pt-4 text-center shadow-sm",
                 place.column,
                 place.surface,
               )}
               key={entry.userId}
+              position={index}
             >
               <span className="sr-only">{`Puesto ${entry.rank}: `}</span>
               <div className="relative">
@@ -91,7 +96,7 @@ export default function RankingList({ currentUserId, ranking }: RankingListProps
               <p aria-hidden="true" className={cn("flex items-center font-bold tabular-nums", place.step)}>
                 {entry.rank}º
               </p>
-            </li>
+            </PodiumStep>
           );
         })}
 

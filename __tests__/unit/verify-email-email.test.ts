@@ -11,7 +11,8 @@ const LOCAL_URL = `http://localhost:3700/api/auth/verify-email?token=${TOKEN}&ca
 
 const SUBJECT = "Confirma tu email en Advienté";
 const PREVIEW = "Confirma tu email para entrar en Advienté. El enlace caduca en una hora.";
-const INTRO = "Gracias por apuntarte a Advienté. Si has sido tú, pulsa el botón para confirmar que este email es tuyo:";
+const THANKS = "Gracias por apuntarte a Advienté.";
+const IF_YOU = "Si has sido tú, pulsa el botón para confirmar que este email es tuyo:";
 const BUTTON = "Confirmar mi email";
 const EXPIRY =
   "El enlace caduca en una hora. Si caduca, inicia sesión con tu email y tu contraseña y te enviaremos otro.";
@@ -97,7 +98,7 @@ describe("toEmailVerificationEmail", () => {
       const { html } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
       const visible = toVisibleText(html);
 
-      const positions = ["¡Hola, Ana!", INTRO, BUTTON, EXPIRY, FALLBACK, NOT_YOU, NO_REPLY].map((line) =>
+      const positions = ["¡Hola, Ana!", THANKS, NOT_YOU, IF_YOU, BUTTON, EXPIRY, FALLBACK, NO_REPLY].map((line) =>
         visible.indexOf(line),
       );
       for (const position of positions) {
@@ -110,8 +111,9 @@ describe("toEmailVerificationEmail", () => {
       const { html } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
       const visible = toVisibleText(html);
 
-      expect(visible).toContain(INTRO);
+      expect(visible).toContain(IF_YOU);
       expect(visible).toContain(NOT_YOU);
+      expect(visible.indexOf(NOT_YOU)).toBeLessThan(visible.indexOf(IF_YOU));
       expect(visible).not.toContain(OLD_INTRO);
       expect(visible).not.toContain(OLD_NOT_YOU);
     });
@@ -137,12 +139,32 @@ describe("toEmailVerificationEmail", () => {
       expect(html).toContain(`${TOKEN}&amp;callbackURL`);
     });
 
-    it("puts the 'not you' line after a separator", async () => {
+    it("puts the 'not you' line in the body, before the button and before any separator", async () => {
       const { html } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
-      const separator = html.search(/<hr[\s>/]/);
+      const notYou = html.indexOf("¿No has sido tú?");
+      const button = html.indexOf(BUTTON);
+      const firstSeparator = html.search(/<hr[\s>/]/);
 
-      expect(separator).toBeGreaterThanOrEqual(0);
-      expect(html.indexOf("¿No has sido tú?")).toBeGreaterThan(separator);
+      expect(notYou).toBeGreaterThanOrEqual(0);
+      expect(notYou).toBeLessThan(button);
+      expect(firstSeparator).toBeGreaterThan(notYou);
+    });
+
+    it("puts the fallback with the url last in the card, after a separator below the expiry notice", async () => {
+      const { html } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
+      const expiry = html.indexOf("El enlace caduca en una hora");
+      const fallback = html.indexOf(FALLBACK);
+      const separatorBetween = html.slice(expiry, fallback).search(/<hr[\s>/]/);
+
+      expect(expiry).toBeGreaterThanOrEqual(0);
+      expect(fallback).toBeGreaterThan(expiry);
+      expect(separatorBetween).toBeGreaterThanOrEqual(0);
+      // After the fallback come only its link and the footer.
+      const visibleAfter = toVisibleText(html.slice(fallback + FALLBACK.length));
+      expect(visibleAfter).toContain(ESCAPED_URL);
+      expect(visibleAfter).not.toContain(BUTTON);
+      expect(visibleAfter).not.toContain("¿No has sido tú?");
+      expect(visibleAfter).not.toContain("El enlace caduca");
     });
 
     it("ends with the no-reply notice and then the name of the app", async () => {
@@ -187,9 +209,11 @@ describe("toEmailVerificationEmail", () => {
       const { text } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
       const collapsed = toCollapsed(text);
 
-      for (const line of [INTRO, EXPIRY, FALLBACK, NOT_YOU, NO_REPLY]) {
-        expect(collapsed).toContain(line);
+      const positions = [THANKS, NOT_YOU, IF_YOU, EXPIRY, FALLBACK, NO_REPLY].map((line) => collapsed.indexOf(line));
+      for (const position of positions) {
+        expect(position).toBeGreaterThanOrEqual(0);
       }
+      expect(positions).toEqual(positions.toSorted((a, b) => a - b));
       const notice = collapsed.indexOf(NO_REPLY);
       expect(collapsed.indexOf("Advienté", notice + NO_REPLY.length)).toBeGreaterThan(notice);
     });
@@ -198,11 +222,11 @@ describe("toEmailVerificationEmail", () => {
       const { text } = await toEmailVerificationEmail({ url: URL, username: "Ana" });
       const collapsed = toCollapsed(text);
 
-      expect(collapsed).toContain(INTRO);
+      expect(collapsed).toContain(IF_YOU);
       expect(collapsed).toContain(NOT_YOU);
       expect(collapsed).not.toContain(OLD_INTRO);
       expect(collapsed).not.toContain(OLD_NOT_YOU);
-      expect(collapsed.indexOf(INTRO)).toBeLessThan(collapsed.indexOf(NOT_YOU));
+      expect(collapsed.indexOf(NOT_YOU)).toBeLessThan(collapsed.indexOf(IF_YOU));
     });
 
     it("contains no HTML tags", async () => {

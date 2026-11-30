@@ -1,10 +1,18 @@
 "use client";
 
 import { cn } from "cn";
-import { BadgeQuestionMark, BookOpen, ListChecks, Timer as TimerIcon } from "lucide-react";
+import {
+  BadgeQuestionMark,
+  BookOpen,
+  CalendarDays,
+  ListChecks,
+  Timer as TimerIcon,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
-import type { DayTab } from "@/components/day/day-sections";
+import type { SectionTab } from "@/components/day/day-sections";
 
 import { isTimerActive, useDayTimer } from "@/components/day/DayTimerContext";
 import { toClockLabel } from "@/components/Timer";
@@ -12,12 +20,12 @@ import { Tabs, TabsIndicator, TabsList, TabsTrigger } from "@/components/ui/tabs
 import { useMediaQuery } from "@/lib/use-media-query";
 
 interface DayTabsContextValue {
-  activeTab: DayTab;
+  activeTab: SectionTab;
   /** False until the reader changes tab: the panels fade in only then, never on the first load. */
   hasChangedTab: boolean;
-  setActiveTab: (tab: DayTab) => void;
+  setActiveTab: (tab: SectionTab) => void;
   /** Empty when there are no tabs: fewer than two sections, or from `lg`, where every section has its column. */
-  tabs: DayTab[];
+  tabs: SectionTab[];
 }
 
 const DayTabsContext = createContext<DayTabsContextValue>({
@@ -30,11 +38,11 @@ const DayTabsContext = createContext<DayTabsContextValue>({
 /** Tailwind's `lg`: from here there are no tabs. Phones first, so the server renders the tabs. */
 const DESKTOP_QUERY = "(min-width: 64rem)";
 
-function toTabId(tab: DayTab): string {
+function toTabId(tab: SectionTab): string {
   return `day-tab-${tab}`;
 }
 
-function toPanelId(tab: DayTab): string {
+function toPanelId(tab: SectionTab): string {
   return `day-panel-${tab}`;
 }
 
@@ -48,11 +56,11 @@ export function DayTabsProvider({
   children,
   defaultTab,
   tabs,
-}: Readonly<{ children: React.ReactNode; defaultTab: DayTab; tabs: DayTab[] }>) {
-  const [activeTab, setActiveTab] = useState<DayTab>(defaultTab);
+}: Readonly<{ children: React.ReactNode; defaultTab: SectionTab; tabs: SectionTab[] }>) {
+  const [activeTab, setActiveTab] = useState<SectionTab>(defaultTab);
   const [hasChangedTab, setHasChangedTab] = useState(false);
   const isDesktop = useMediaQuery(DESKTOP_QUERY, false);
-  const changeTab = (tab: DayTab) => {
+  const changeTab = (tab: SectionTab) => {
     setHasChangedTab(true);
     setActiveTab(tab);
   };
@@ -79,7 +87,7 @@ export function DayTabPanel({
   children,
   className,
   tab,
-}: Readonly<{ children: React.ReactNode; className?: string; tab: DayTab }>) {
+}: Readonly<{ children: React.ReactNode; className?: string; tab: SectionTab }>) {
   const { activeTab, hasChangedTab, tabs } = useContext(DayTabsContext);
   if (!tabs.includes(tab)) {
     return (
@@ -113,16 +121,23 @@ export function DayTabPanel({
 const TAB =
   "h-11 min-w-0 rounded-full px-2 text-sm font-semibold text-foreground transition-colors duration-250 hover:bg-secondary data-active:bg-transparent data-active:text-popover data-active:hover:bg-transparent motion-reduce:transition-none pointer-coarse:h-11";
 
-const TAB_LABELS: Record<DayTab, string> = {
+/** Each tab's name, as the bar shows it and as a message can name it. */
+export const DAY_TAB_LABELS: Record<SectionTab, string> = {
+  days: "Días",
   guess: "Adivinar",
   informate: "Preparar",
+  notices: "Avisos",
+  people: "Personas",
   progress: "Tu día",
   story: "Historia",
 };
 
-const TAB_ICONS: Record<DayTab, React.ComponentType<{ "aria-hidden": true }>> = {
+const TAB_ICONS: Record<SectionTab, React.ComponentType<{ "aria-hidden": true }>> = {
+  days: CalendarDays,
   guess: BadgeQuestionMark,
   informate: TimerIcon,
+  notices: TriangleAlert,
+  people: Users,
   progress: ListChecks,
   story: BookOpen,
 };
@@ -133,7 +148,7 @@ function toNavbarHeight(stickyBar: HTMLElement | null): number {
 }
 
 /** The phone's tabs over the sections, stuck under the navbar while scrolling, with the brewing countdown while it runs. */
-export function DayTabBar() {
+export function DayTabBar({ label = "Secciones del día" }: Readonly<{ label?: string }>) {
   const { activeTab, setActiveTab, tabs } = useContext(DayTabsContext);
   const { timerState } = useDayTimer();
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -163,7 +178,7 @@ export function DayTabBar() {
     return null;
   }
 
-  const changeTab = (value: DayTab) => {
+  const changeTab = (value: SectionTab) => {
     setActiveTab(value);
     // After the new panel renders: a shorter panel would otherwise clamp the scroll.
     requestAnimationFrame(() => {
@@ -194,9 +209,9 @@ export function DayTabBar() {
         )}
         ref={stickyBarRef}
       >
-        <Tabs onValueChange={(value) => changeTab(value as DayTab)} value={activeTab}>
+        <Tabs onValueChange={(value) => changeTab(value as SectionTab)} value={activeTab}>
           <TabsList
-            aria-label="Secciones del día"
+            aria-label={label}
             className="grid w-full auto-cols-fr grid-flow-col gap-1.5 rounded-full bg-card p-1 shadow-sm"
           >
             {/* Honey under the running Preparar tab, dark under any other. */}
@@ -221,11 +236,11 @@ export function DayTabBar() {
                   <Icon aria-hidden={true} />
                   {isCounting && timerState ? (
                     <span className="tabular-nums">
-                      <span className="sr-only">{TAB_LABELS[tab]}, quedan </span>
+                      <span className="sr-only">{DAY_TAB_LABELS[tab]}, quedan </span>
                       {toClockLabel(timerState.timeLeft)}
                     </span>
                   ) : (
-                    <span className="truncate">{TAB_LABELS[tab]}</span>
+                    <span className="truncate">{DAY_TAB_LABELS[tab]}</span>
                   )}
                 </TabsTrigger>
               );

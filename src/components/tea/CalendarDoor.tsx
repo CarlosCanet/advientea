@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
+import BrandText from "@/components/BrandText";
 import { Badge } from "@/components/ui/badge";
 
 /** What the face of a door that opens shows under its number. */
@@ -132,28 +133,31 @@ function CalendarDoor(props: CalendarDoorProps) {
       transition={doorMotion === "rattling" ? PULL : OPEN}
       whileHover={href !== null && doorMotion === "closed" ? { rotateY: -14 } : undefined}
     >
-      <span className="font-display text-4xl leading-none tabular-nums">
-        <span className="sr-only">Día </span>
-        {dayNumber}
-        <span className="sr-only">, </span>
-      </span>
-      {isToday && (
-        <Badge className="bg-honey-foreground text-honey">
-          Hoy<span className="sr-only">, </span>
-        </Badge>
-      )}
-      {href === null ? (
-        <m.span
-          animate={doorMotion === "rattling" ? { rotate: [0, -14, 10, -6, 0] } : { rotate: 0 }}
-          className="mt-auto flex items-center gap-1 text-xs"
-          transition={{ duration: 0.5, ease: "easeOut" }}
-        >
-          <Lock aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="sr-only">{props.lockedMessage}</span>
-        </m.span>
-      ) : (
-        <DoorLabel content={props.content} />
-      )}
+      {/* The number, the badge and the lock rattle as one piece, so the number never stays put while the lock shakes. */}
+      <m.span
+        animate={doorMotion === "rattling" ? { rotate: [0, -14, 10, -6, 0] } : { rotate: 0 }}
+        className="flex flex-1 flex-col items-center gap-1"
+        transition={{ duration: 0.5, ease: "easeOut" }}
+      >
+        <span className="font-display text-4xl leading-none tabular-nums">
+          <span className="sr-only">Día </span>
+          {dayNumber}
+          <span className="sr-only">, </span>
+        </span>
+        {isToday && (
+          <Badge className="bg-honey-foreground text-honey">
+            Hoy<span className="sr-only">, </span>
+          </Badge>
+        )}
+        {href === null ? (
+          <span className="mt-auto flex items-center gap-1 text-xs">
+            <Lock aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="sr-only">{props.lockedMessage}</span>
+          </span>
+        ) : (
+          <DoorLabel content={props.content} />
+        )}
+      </m.span>
     </m.span>
   );
 
@@ -178,7 +182,7 @@ function CalendarDoor(props: CalendarDoorProps) {
             className={cn(FRAME, "w-full cursor-not-allowed")}
             onClick={() => {
               // One toast per door, however often it is pressed.
-              toast(props.lockedMessage, { id: `door-${dayNumber}` });
+              toast(<BrandText>{props.lockedMessage}</BrandText>, { id: `door-${dayNumber}` });
               if (!reduceMotion) {
                 setDoorMotion("rattling");
               }

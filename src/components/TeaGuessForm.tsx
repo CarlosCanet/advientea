@@ -150,7 +150,9 @@ export default function TeaGuessForm({
         {/* teaType */}
         {canUserGuessTea && (
           <Field data-invalid={teaTypeErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de té</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>
+              Tipo de <span className="italic">Té</span>
+            </FieldLabel>
             <Select
               items={teaTypeOptions.map((type) => ({ label: type.name, value: type.id }))}
               name="teaType"
@@ -178,14 +180,18 @@ export default function TeaGuessForm({
         )}
         {readOnlyTeaType && (
           <Field>
-            <FieldLabel htmlFor={`${fieldId}-teaType`}>Tipo de té</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-teaType`}>
+              Tipo de <span className="italic">Té</span>
+            </FieldLabel>
             <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaType`} readOnly type="text" value={readOnlyTeaType} />
           </Field>
         )}
         {/* participationId */}
         {canUserGuessPerson && (
           <Field data-invalid={participationIdErrors ? true : undefined}>
-            <FieldLabel htmlFor={`${fieldId}-participationId`}>Persona proponenTé</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-participationId`}>
+              Proponen<span className="italic">Té</span>
+            </FieldLabel>
             <Select
               items={participants.map((participant) => ({ label: participant.name, value: participant.id }))}
               name="participationId"
@@ -213,7 +219,9 @@ export default function TeaGuessForm({
         )}
         {readOnlyPersonName && (
           <Field>
-            <FieldLabel htmlFor={`${fieldId}-participationId`}>Persona proponenTé</FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-participationId`}>
+              Proponen<span className="italic">Té</span>
+            </FieldLabel>
             <Input
               className={READ_ONLY_INPUT}
               id={`${fieldId}-participationId`}
@@ -227,7 +235,9 @@ export default function TeaGuessForm({
       {/* teaName */}
       {canUserGuessTea && (
         <Field data-invalid={teaNameErrors ? true : undefined}>
-          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>
+            Nombre del <span className="italic">Té</span>
+          </FieldLabel>
           <Input
             aria-describedby={teaNameErrors ? `${fieldId}-teaName-error` : undefined}
             aria-invalid={teaNameErrors ? true : undefined}
@@ -237,7 +247,7 @@ export default function TeaGuessForm({
             maxLength={MAX_TEA_NAME_LENGTH}
             name="teaName"
             onChange={(event) => edit({ teaName: event.target.value })}
-            placeholder="Nombre del té"
+            placeholder="Nombre del Té"
             type="text"
             value={teaName}
           />
@@ -246,7 +256,9 @@ export default function TeaGuessForm({
       )}
       {readOnlyTeaName && (
         <Field>
-          <FieldLabel htmlFor={`${fieldId}-teaName`}>Nombre del té</FieldLabel>
+          <FieldLabel htmlFor={`${fieldId}-teaName`}>
+            Nombre del <span className="italic">Té</span>
+          </FieldLabel>
           <Input className={READ_ONLY_INPUT} id={`${fieldId}-teaName`} readOnly type="text" value={readOnlyTeaName} />
         </Field>
       )}

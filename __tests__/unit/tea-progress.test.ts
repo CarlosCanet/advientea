@@ -12,11 +12,13 @@ import {
   toTeaProgress,
 } from "@/lib/tea-progress";
 
-// `description` is spelled out until the generated client has the column; afterwards the intersection is a no-op.
+// `description` and `noAllergens` are spelled out until the generated client has the columns; afterwards the
+// intersection is a no-op.
 type TeaWithStoryImages = Prisma.TeaGetPayload<{
   include: { ingredients: true; story: { include: { images: true } } };
 }> & {
   description: null | string;
+  noAllergens: boolean | null;
 };
 
 const ITEM_ORDER: TeaProgressKey[] = ["teaName", "informate", "store", "part1", "part2", "part3", "photos", "video"];
@@ -32,6 +34,7 @@ function draft(overrides: Partial<TeaDraft> = {}): TeaDraft {
     infusionTime: "",
     ingredientIds: [],
     moreIndications: "",
+    noAllergens: false,
     onlyMusic: false,
     reinfuseNumber: "",
     storeName: "",
@@ -47,11 +50,13 @@ function draft(overrides: Partial<TeaDraft> = {}): TeaDraft {
   };
 }
 
-/** A draft whose required items are filled: teaName, teaType, one ingredient, temperature and infusionTime. */
+/** A draft whose required items are filled: teaName, teaType, one ingredient, temperature, infusionTime and
+ * «Sin alérgenos». */
 function completeDraft(overrides: Partial<TeaDraft> = {}): TeaDraft {
   return draft({
     infusionTime: "2",
     ingredientIds: ["ing-green"],
+    noAllergens: true,
     teaName: "Sencha",
     teaType: "GREEN",
     temperature: "75",
@@ -91,6 +96,7 @@ function savedTea(overrides: Partial<TeaWithStoryImages> = {}): TeaWithStoryImag
     ],
     moreIndications: "Sin azúcar",
     name: "Sencha",
+    noAllergens: false,
     participationId: "participation-1",
     reinfuseNumber: 2,
     storeName: "La Tetería",
@@ -139,6 +145,7 @@ describe("EMPTY_TEA_DRAFT", () => {
       infusionTime: "",
       ingredientIds: [],
       moreIndications: "",
+      noAllergens: false,
       onlyMusic: false,
       reinfuseNumber: "",
       storeName: "",
@@ -170,6 +177,7 @@ describe("toTeaDraft", () => {
       infusionTime: "3",
       ingredientIds: ["ing-z", "ing-a"],
       moreIndications: "Sin azúcar",
+      noAllergens: false,
       onlyMusic: true,
       reinfuseNumber: "2",
       storeName: "La Tetería",
@@ -195,6 +203,7 @@ describe("toTeaDraft", () => {
       ingredients: [{ id: "only-ingredient" }],
       moreIndications: null,
       name: "Rooibos",
+      noAllergens: false,
       reinfuseNumber: null,
       storeName: null,
       story: {
@@ -228,6 +237,62 @@ describe("toTeaDraft", () => {
   it("gives no ingredients and no allergens for null", () => {
     expect(toTeaDraft(null).ingredientIds).toEqual([]);
     expect(toTeaDraft(null).allergens).toEqual([]);
+  });
+
+  it("does not tick «Sin alérgenos» for null", () => {
+    expect(toTeaDraft(null).noAllergens).toBe(false);
+  });
+
+  it("ticks «Sin alérgenos» when the stored value is true", () => {
+    const result = toTeaDraft(savedTea({ allergens: [], noAllergens: true }));
+
+    expect(result.noAllergens).toBe(true);
+    expect(result.allergens).toEqual([]);
+  });
+
+  it("does not tick «Sin alérgenos» for a saved tea with allergens", () => {
+    expect(toTeaDraft(savedTea({ allergens: [Allergen.MILK], noAllergens: false })).noAllergens).toBe(false);
+    expect(toTeaDraft(savedTea()).noAllergens).toBe(false);
+  });
+
+  it("ticks nothing for a tea that never declared its allergens", () => {
+    const result = toTeaDraft(savedTea({ allergens: [], noAllergens: null }));
+
+    expect(result.noAllergens).toBe(false);
+    expect(result.allergens).toEqual([]);
+  });
+
+  it("does not read an empty allergen list as «Sin alérgenos»", () => {
+    expect(toTeaDraft(savedTea({ allergens: [], noAllergens: null })).noAllergens).toBe(false);
+    expect(toTeaDraft(savedTea({ allergens: [], noAllergens: false })).noAllergens).toBe(false);
+  });
+
+  it("leaves the InformaTé item incomplete for a tea that never declared its allergens", () => {
+    const saved = toTeaDraft(savedTea({ allergens: [], noAllergens: null }));
+    const progress = toTeaProgress(saved, toTeaDraft(savedTea({ allergens: [], noAllergens: null })));
+
+    expect(statusOf(progress, "informate")).toBe("missing");
+    expect(progress.isChanged).toBe(false);
+    expect(progress.isComplete).toBe(false);
+  });
+
+  it("completes the InformaTé item once «Sin alérgenos» is ticked on a tea that never declared it", () => {
+    const saved = toTeaDraft(savedTea({ allergens: [], noAllergens: null }));
+    const progress = toTeaProgress(saved, { ...saved, noAllergens: true });
+
+    expect(statusOf(progress, "informate")).toBe("unsaved");
+    expect(progress.isChanged).toBe(true);
+  });
+
+  it("completes the InformaTé item for a tea stored with «Sin alérgenos» or with allergens", () => {
+    for (const stored of [
+      savedTea({ allergens: [], noAllergens: true }),
+      savedTea({ allergens: [Allergen.SOY], noAllergens: false }),
+    ]) {
+      const draft = toTeaDraft(stored);
+
+      expect(statusOf(toTeaProgress(draft, toTeaDraft(stored)), "informate")).toBe("saved");
+    }
   });
 
   it("copies the ingredient ids in their stored order, not sorted", () => {
@@ -679,6 +744,74 @@ describe("toTeaProgress: ingredients", () => {
   });
 });
 
+describe("toTeaProgress: «Sin alérgenos»", () => {
+  it("is missing with neither an allergen nor «Sin alérgenos», even unchanged", () => {
+    const saved = completeDraft({ allergens: [], noAllergens: false });
+    const progress = toTeaProgress(saved, { ...saved });
+
+    expect(statusOf(progress, "informate")).toBe("missing");
+    expect(progress.isChanged).toBe(false);
+    expect(progress.isComplete).toBe(false);
+  });
+
+  it("is saved with an allergen and «Sin alérgenos» unticked", () => {
+    const saved = completeDraft({ allergens: ["MILK"], noAllergens: false });
+    const progress = toTeaProgress(saved, { ...saved });
+
+    expect(statusOf(progress, "informate")).toBe("saved");
+    expect(progress.isComplete).toBe(true);
+  });
+
+  it("is not filled by «Sin alérgenos» without the temperature or the infusion time", () => {
+    const noTemperature = completeDraft({ temperature: "" });
+    const noTime = completeDraft({ infusionTime: " " });
+
+    expect(statusOf(toTeaProgress(noTemperature, { ...noTemperature }), "informate")).toBe("missing");
+    expect(statusOf(toTeaProgress(noTime, { ...noTime }), "informate")).toBe("missing");
+  });
+
+  it("is unsaved when «Sin alérgenos» is ticked on a saved tea that had allergens", () => {
+    const saved = completeDraft({ allergens: ["MILK"], noAllergens: false });
+    const progress = toTeaProgress(saved, { ...saved, allergens: [], noAllergens: true });
+
+    expect(statusOf(progress, "informate")).toBe("unsaved");
+    expect(progress.isChanged).toBe(true);
+    expect(progress.isComplete).toBe(false);
+  });
+
+  it("counts a change of «Sin alérgenos» alone as a change", () => {
+    const saved = completeDraft({ allergens: ["MILK"], noAllergens: false });
+
+    expect(statusOf(toTeaProgress(saved, { ...saved, noAllergens: true }), "informate")).toBe("unsaved");
+  });
+
+  it("is missing, and changed, when «Sin alérgenos» is unticked with no allergen", () => {
+    const saved = completeDraft({ allergens: [], noAllergens: true });
+    const progress = toTeaProgress(saved, { ...saved, noAllergens: false });
+
+    expect(statusOf(progress, "informate")).toBe("missing");
+    expect(progress.isChanged).toBe(true);
+    expect(progress.isComplete).toBe(false);
+  });
+
+  it("is unchanged against a draft from a saved tea stored with «Sin alérgenos»", () => {
+    const saved = toTeaDraft(savedTea({ allergens: [], noAllergens: true }));
+    const progress = toTeaProgress(saved, toTeaDraft(savedTea({ allergens: [], noAllergens: true })));
+
+    expect(progress.isChanged).toBe(false);
+    expect(statusOf(progress, "informate")).toBe("saved");
+  });
+
+  it("changes only the informate item when «Sin alérgenos» changes", () => {
+    const saved = completeDraft({ allergens: ["SOY"], noAllergens: false, storyPart1: "Hola" });
+    const progress = toTeaProgress(saved, { ...saved, allergens: [], noAllergens: true });
+
+    expect(statusOf(progress, "teaName")).toBe("saved");
+    expect(statusOf(progress, "part1")).toBe("saved");
+    expect(statusOf(progress, "informate")).toBe("unsaved");
+  });
+});
+
 describe("toTeaProgress: allergens", () => {
   it("is unsaved when an allergen is added", () => {
     const saved = completeDraft();
@@ -704,8 +837,8 @@ describe("toTeaProgress: allergens", () => {
     expect(toTeaProgress(saved, { ...saved, allergens: ["GLUTEN", "MILK", "GLUTEN"] }).isChanged).toBe(false);
   });
 
-  it("is saved without allergens: they are optional", () => {
-    const saved = completeDraft({ allergens: [] });
+  it("is saved with «Sin alérgenos» and no allergen", () => {
+    const saved = completeDraft({ allergens: [], noAllergens: true });
     const progress = toTeaProgress(saved, { ...saved, allergens: [] });
 
     expect(statusOf(progress, "informate")).toBe("saved");
@@ -977,7 +1110,7 @@ describe("toTeaProgress: required items", () => {
   });
 
   it("is missing when the tea name was never filled and nothing changed", () => {
-    const saved = draft({ infusionTime: "2", temperature: "75" });
+    const saved = draft({ infusionTime: "2", noAllergens: true, temperature: "75" });
     const progress = toTeaProgress(saved, { ...saved });
 
     expect(statusOf(progress, "teaName")).toBe("missing");

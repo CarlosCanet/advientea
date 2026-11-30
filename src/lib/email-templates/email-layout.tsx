@@ -136,6 +136,21 @@ export function EmailLink({ href }: { href: string }) {
   );
 }
 
+/** The button's address for mail clients that drop it. Its token makes it long, so it goes last, small and muted. */
+export function EmailFallbackLink({ href }: { href: string }) {
+  return (
+    <Text style={{ ...smallPrint, fontSize: "12px", lineHeight: "16px", margin: 0 }}>
+      Si el botón no funciona, copia esta dirección en el navegador:{" "}
+      <Link
+        href={href}
+        style={{ color: EMAIL_THEME.mutedForeground, textDecoration: "underline", wordBreak: "break-all" }}
+      >
+        {href}
+      </Link>
+    </Text>
+  );
+}
+
 export function EmailSeparator() {
   // <Hr> draws its line with its own border-top, so the colour goes there.
   return <Hr style={{ borderTop: `1px solid ${EMAIL_THEME.border}`, margin: "24px 0" }} />;

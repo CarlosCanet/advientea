@@ -26,7 +26,14 @@ function toConfirmMessage(dayNumber: number, guessCount: number): string {
   return `El día ${dayNumber} se borrará con sus ${guessCount} adivinaciones. No se puede deshacer.`;
 }
 
-export default function DeleteDayButton({ dayId, dayNumber, guessCount, isReleased }: DeleteDayButtonProps) {
+/** Deleting a day nobody holds, shared by the button and the calendar row's menu: same action, same confirmation. */
+export function useDeleteDay({
+  dayId,
+  dayNumber,
+  finalFocus,
+  guessCount,
+  isReleased,
+}: DeleteDayButtonProps & { finalFocus?: React.RefObject<HTMLElement | null> }) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -39,7 +46,7 @@ export default function DeleteDayButton({ dayId, dayNumber, guessCount, isReleas
     });
   };
 
-  const onClick = () => {
+  const requestDelete = () => {
     if (needsConfirmation) {
       setIsConfirmOpen(true);
       return;
@@ -47,29 +54,38 @@ export default function DeleteDayButton({ dayId, dayNumber, guessCount, isReleas
     deleteDay();
   };
 
+  const confirmDialog = needsConfirmation ? (
+    <ConfirmDialog
+      confirmLabel="Borrar"
+      description={toConfirmMessage(dayNumber, guessCount)}
+      finalFocus={finalFocus}
+      onConfirm={deleteDay}
+      onOpenChange={setIsConfirmOpen}
+      open={isConfirmOpen}
+      title={`¿Borrar el día ${dayNumber}?`}
+      variant="destructive"
+    />
+  ) : null;
+
+  return { confirmDialog, isPending, requestDelete };
+}
+
+export default function DeleteDayButton(props: DeleteDayButtonProps) {
+  const { confirmDialog, isPending, requestDelete } = useDeleteDay(props);
+
   return (
     <>
       <Button
-        aria-label={`Borrar el día ${dayNumber}`}
+        aria-label={`Borrar el día ${props.dayNumber}`}
         disabled={isPending}
-        onClick={onClick}
+        onClick={requestDelete}
         size="sm"
         type="button"
         variant="destructive"
       >
         Borrar
       </Button>
-      {needsConfirmation && (
-        <ConfirmDialog
-          confirmLabel="Borrar"
-          description={toConfirmMessage(dayNumber, guessCount)}
-          onConfirm={deleteDay}
-          onOpenChange={setIsConfirmOpen}
-          open={isConfirmOpen}
-          title={`¿Borrar el día ${dayNumber}?`}
-          variant="destructive"
-        />
-      )}
+      {confirmDialog}
     </>
   );
 }

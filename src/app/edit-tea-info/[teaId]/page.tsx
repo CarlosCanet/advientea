@@ -37,7 +37,7 @@ async function EditTeaInfoDayPage({ params }: { params: Promise<{ teaId: string 
           bannerText={`Así verán los demás ${name ? `el día de ${name}` : "este día"}, con todo desvelado. Solo se ve lo guardado.`}
           bringerName={name}
           day={tea.participation.day}
-          guessText="Aquí los demás adivinarán el té y quién lo trae."
+          guessText="Aquí los demás adivinarán el té y su ProponenTé."
           noDayTitle="Sin día"
           tea={tea}
         />

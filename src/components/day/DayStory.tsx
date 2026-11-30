@@ -2,10 +2,11 @@ import type { StoryTeaWithImages } from "@/lib/dal";
 
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import RememberedCollapsible from "@/components/day/RememberedCollapsible";
+import RevealOnce from "@/components/day/RevealOnce";
 import StoryVideo from "@/components/day/StoryVideo";
 import CarouselComponent from "@/components/tea/CarouselComponent";
 import RevealLock from "@/components/tea/RevealLock";
-import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { HOURS, toHourLabel, toHourText } from "@/lib/advientea-rules";
 import { getYouTubeId } from "@/lib/utils";
 
 interface DayStoryProps {
@@ -13,6 +14,8 @@ interface DayStoryProps {
   isPart1Released: boolean;
   isPart2Released: boolean;
   isPart3Released: boolean;
+  /** The day whose reveals this browser remembers seeing; left out where nothing is revealed, as in the preview. */
+  revealDayId?: string;
   story: StoryTeaWithImages;
 }
 
@@ -24,7 +27,14 @@ export function hasStoryContent(story: null | StoryTeaWithImages | undefined): s
 }
 
 /** "La historia": the three parts as the day releases them, then the photos and the video, which belong to the whole story. */
-export default function DayStory({ dayId, isPart1Released, isPart2Released, isPart3Released, story }: DayStoryProps) {
+export default function DayStory({
+  dayId,
+  isPart1Released,
+  isPart2Released,
+  isPart3Released,
+  revealDayId,
+  story,
+}: DayStoryProps) {
   const videoId = story.youtubeURL ? getYouTubeId(story.youtubeURL) : null;
   const parts = [
     { hour: HOURS.PART1, isReleased: isPart1Released, number: 1, text: story.storyPart1 },
@@ -43,35 +53,37 @@ export default function DayStory({ dayId, isPart1Released, isPart2Released, isPa
         La historia
       </h2>
       {!isPart1Released && parts.length === 0 && (
-        <RevealLock className="text-base" label={`La historia se abre a las ${toHourLabel(HOURS.PART1)}`} />
+        <RevealLock className="text-base" label={`La historia se abre a las ${toHourText(HOURS.PART1)}`} />
       )}
       {parts.length > 0 && (
         <ol className="flex flex-col divide-y divide-foreground/15">
           {parts.map((part) => (
             <li className="py-2 first:pt-0 last:pb-0" key={part.hour}>
-              {part.isReleased ? (
-                <RememberedCollapsible
-                  dayId={dayId}
-                  section={`part${part.number}`}
-                  title={
-                    <>
-                      <span className="sr-only">Parte {part.number}, </span>
-                      <time className="tabular-nums" dateTime={toHourLabel(part.hour)}>
-                        {toHourLabel(part.hour)}
-                      </time>
-                    </>
-                  }
-                >
-                  <div className="text-base leading-relaxed whitespace-pre-wrap">{part.text}</div>
-                </RememberedCollapsible>
-              ) : (
-                <div className="my-1 rounded-xl border-2 border-dashed border-foreground/70 px-4 py-3">
-                  <RevealLock
-                    className="text-base text-foreground"
-                    label={`La parte ${part.number} se desvela a las ${toHourLabel(part.hour)}`}
-                  />
-                </div>
-              )}
+              <PartReveal dayId={revealDayId} isReleased={part.isReleased} piece={`part${part.number}`}>
+                {part.isReleased ? (
+                  <RememberedCollapsible
+                    dayId={dayId}
+                    section={`part${part.number}`}
+                    title={
+                      <>
+                        <span className="sr-only">Parte {part.number}, </span>
+                        <time className="tabular-nums" dateTime={toHourLabel(part.hour)}>
+                          {toHourText(part.hour)}
+                        </time>
+                      </>
+                    }
+                  >
+                    <div className="text-base leading-relaxed whitespace-pre-wrap">{part.text}</div>
+                  </RememberedCollapsible>
+                ) : (
+                  <div className="my-1 rounded-xl border-2 border-dashed border-foreground/70 px-4 py-3">
+                    <RevealLock
+                      className="text-base text-foreground"
+                      label={`La parte ${part.number} se desvela a las ${toHourText(part.hour)}`}
+                    />
+                  </div>
+                )}
+              </PartReveal>
             </li>
           ))}
         </ol>
@@ -94,5 +106,21 @@ export default function DayStory({ dayId, isPart1Released, isPart2Released, isPa
         </div>
       )}
     </section>
+  );
+}
+
+function PartReveal({
+  children,
+  dayId,
+  isReleased,
+  piece,
+}: Readonly<{ children: React.ReactNode; dayId: string | undefined; isReleased: boolean; piece: string }>) {
+  if (!dayId) {
+    return children;
+  }
+  return (
+    <RevealOnce dayId={dayId} effect="unfold" isRevealed={isReleased} piece={piece}>
+      {children}
+    </RevealOnce>
   );
 }

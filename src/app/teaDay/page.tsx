@@ -6,10 +6,10 @@ import RevealRefresh from "@/components/RevealRefresh";
 import NoActiveEdition from "@/components/states/NoActiveEdition";
 import CalendarDoor from "@/components/tea/CalendarDoor";
 import { EditionStatus } from "@/generated/prisma/enums";
-import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel, toMsUntilNextReveal } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, getDaySchedule, HOURS, toHourText, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
 import { getActiveEdition, getAllDays, getEditionInfo, getSession } from "@/lib/dal";
-import { getTodayDayNumber, toDayOpeningLabel } from "@/lib/day-view";
+import { getTodayDayNumber, toFullDateLabel } from "@/lib/day-view";
 import { isEditionInsider, toViewer, toViewerRole } from "@/lib/services/edition-access-service";
 
 export default async function DaysList() {
@@ -26,7 +26,7 @@ export default async function DaysList() {
   const viewer = toViewer(session);
   const viewerRole = toViewerRole(viewer, await isEditionInsider(viewer, edition.year));
   const todayDayNumber = getTodayDayNumber(editionInfo, now);
-  const revealTime = toHourLabel(HOURS.TEA);
+  const revealTime = toHourText(HOURS.TEA);
   const daysByNumber = new Map(days.map((day) => [day.dayNumber, day]));
   // Every day of the calendar is a door, the ones not open yet too: they show only their number, and stay shut for
   // everyone, managers included (they preview a day from its edition, with `?simulated=true`). Doors run to the
@@ -43,7 +43,7 @@ export default async function DaysList() {
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
       <PageHeader title="Calendario de Advienté" />
-      <ol className="grid w-full grid-cols-3 gap-2 rounded-2xl bg-card p-2 text-card-foreground shadow-sm ring-1 ring-foreground/10 sm:grid-cols-4 sm:gap-3 sm:p-3 lg:grid-cols-5">
+      <ol className="grid w-full grid-cols-4 gap-2 rounded-2xl bg-card p-2 text-card-foreground shadow-sm ring-1 ring-foreground/10 sm:grid-cols-5 sm:gap-3 sm:p-3 lg:grid-cols-7">
         {Array.from({ length: lastDayNumber }, (_, index) => index + 1).map((dayNumber) => {
           const isToday = dayNumber === todayDayNumber;
           const day = daysByNumber.get(dayNumber);
@@ -51,7 +51,7 @@ export default async function DaysList() {
           if (!day || !hasOpened) {
             const lockedMessage = hasOpened
               ? `El día ${dayNumber} no tiene té.`
-              : `El día ${dayNumber} ${toLowerFirst(toDayOpeningLabel(edition.year, dayNumber))}.`;
+              : `¡ImpacienTé! Vuelve el día ${toFullDateLabel(edition.year, dayNumber)}.`;
             return (
               <li key={dayNumber}>
                 <CalendarDoor dayNumber={dayNumber} href={null} isToday={isToday} lockedMessage={lockedMessage} />
@@ -71,8 +71,4 @@ export default async function DaysList() {
       </ol>
     </PageContainer>
   );
-}
-
-function toLowerFirst(text: string): string {
-  return text.charAt(0).toLowerCase() + text.slice(1);
 }

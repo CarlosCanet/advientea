@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { HOURS, toHourLabel, toHourText } from "@/lib/advientea-rules";
 import { ImageStoryForm } from "@/lib/types";
 
 const STORY_PARTS = [
@@ -94,7 +94,7 @@ export default function StoryFields({
                 <label htmlFor={fieldId(part.name)}>
                   <span className="sr-only">Parte {part.number}, </span>
                   <time className="tabular-nums" dateTime={toHourLabel(part.hour)}>
-                    {toHourLabel(part.hour)}
+                    {toHourText(part.hour)}
                   </time>
                 </label>
               </h3>
@@ -115,7 +115,7 @@ export default function StoryFields({
       <div className="border-t border-foreground/15 pt-4">
         <TeaListImageForm
           error={imageError}
-          hourLabel={toHourLabel(HOURS.PART1)}
+          hourLabel={toHourText(HOURS.PART1)}
           images={images}
           inputId={fieldId("images")}
           ref={imageListRef}
@@ -125,7 +125,7 @@ export default function StoryFields({
 
       <div className="flex flex-col gap-3 border-t border-foreground/15 pt-4">
         <h3 className="text-base font-semibold">Vídeo o música</h3>
-        <HourPill id={youtubeHourId}>Se ve a partir de las {toHourLabel(HOURS.PART1)}</HourPill>
+        <HourPill id={youtubeHourId}>Se ve a partir de las {toHourText(HOURS.PART1)}</HourPill>
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-medium" htmlFor={fieldId("youtubeURL")}>
             Enlace de YouTube <span className="font-normal text-muted-foreground">(opcional)</span>

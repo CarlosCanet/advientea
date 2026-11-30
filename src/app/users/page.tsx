@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 
 import PageContainer from "@/components/PageContainer";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import PageHeader from "@/components/PageHeader";
+import { Card, CardContent } from "@/components/ui/card";
 import UsersDirectory from "@/components/users/UsersDirectory";
 import { Role } from "@/generated/prisma/enums";
 import { getAllUsers, getSession } from "@/lib/dal";
@@ -15,11 +16,9 @@ export default async function Users() {
   const users = await getAllUsers();
 
   return (
-    <PageContainer width="wide">
+    <PageContainer className="flex flex-col gap-4" width="wide">
+      <PageHeader title="Usuarios" />
       <Card className="w-full max-sm:[--card-spacing:--spacing(4)]">
-        <CardHeader>
-          <h1 className="text-center font-display text-2xl sm:text-3xl">Usuarios</h1>
-        </CardHeader>
         <CardContent>
           <UsersDirectory
             canChangeRoles={session.user.role === Role.ADMIN}

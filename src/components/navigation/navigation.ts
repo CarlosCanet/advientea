@@ -10,7 +10,7 @@ export type NavUser = { image: string; name: string; subtitle: null | string; us
 
 const CALENDAR: NavItem = { href: "/teaDay", icon: CalendarDaysIcon, label: "Calendario" };
 const RANKING: NavItem = { href: "/ranking", icon: TrophyIcon, label: "Ranking" };
-const MY_TEA: NavItem = { href: "/my-tea", icon: LeafIcon, label: "Mi té" };
+const MY_TEA: NavItem = { href: "/my-tea", icon: LeafIcon, label: "Mi Té" };
 const TIMER: NavItem = { href: "/timer", icon: TimerIcon, italicPrefix: "Té", label: "Témporizador" };
 
 export const MANAGEMENT_ITEMS: Array<NavItem> = [

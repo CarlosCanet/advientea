@@ -1,4 +1,4 @@
-import { Coffee } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 
 import PageContainer from "@/components/PageContainer";
@@ -10,8 +10,8 @@ function notFound() {
     <PageContainer width="narrow">
       <Empty className="w-full rounded-2xl bg-card p-6 text-card-foreground shadow-sm sm:p-10">
         <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Coffee />
+          <EmptyMedia>
+            <Image alt="" className="h-auto w-48 rounded-xl" height={480} priority src="/notFound.gif" width={332} />
           </EmptyMedia>
           <EmptyTitle>
             <h1 className="font-display text-3xl">

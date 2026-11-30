@@ -62,6 +62,7 @@ beforeEach(async () => {
     ingredientIds: [mintId, gingerId],
     moreIndications: "Sin azúcar",
     name: "Té de la casa",
+    noAllergens: false,
     reinfuseNumber: 2,
     storeName: "La tetera azul",
     teaType: TeaType.GREEN,
@@ -76,6 +77,7 @@ beforeEach(async () => {
     infusionTime: 3,
     ingredientIds: [mintId],
     name: "Té sin más",
+    noAllergens: true,
     teaType: TeaType.HERBAL,
     temperature: 90,
   };
@@ -498,6 +500,7 @@ describe("dal participation tea", () => {
         });
         expect(idsOf(tea!.ingredients)).toEqual([mintId, gingerId].toSorted());
         expect(tea!.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+        expect(tea!.noAllergens).toBe(false);
       });
 
       it("creates a tea with its single ingredient and no allergen", async () => {
@@ -509,6 +512,7 @@ describe("dal participation tea", () => {
         expect(tea.teaType).toBe(TeaType.HERBAL);
         expect(idsOf(tea.ingredients)).toEqual([mintId]);
         expect(tea.allergens).toEqual([]);
+        expect(tea.noAllergens).toBe(true);
       });
 
       it("connects the ingredients without changing the catalogue or the other teas' ingredients", async () => {
@@ -742,6 +746,7 @@ describe("dal participation tea", () => {
         expect(after.teaType).toBe(TeaType.GREEN);
         expect(idsOf(after.ingredients)).toEqual([mintId, gingerId].toSorted());
         expect(after.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+        expect(after.noAllergens).toBe(false);
         // The ingredients it dropped stay in the catalogue.
         expect(await prisma.teaIngredient.count({ where: { id: { in: [apple.id, lemon.id] } } })).toBe(2);
       });
@@ -763,6 +768,32 @@ describe("dal participation tea", () => {
         expect(after.teaType).toBe(TeaType.HERBAL);
         expect(idsOf(after.ingredients)).toEqual([apple.id, mintId].toSorted());
         expect(after.allergens).toEqual([]);
+        expect(after.noAllergens).toBe(true);
+      });
+
+      it("writes «Sin alérgenos» on every save, switching it with the allergens both ways", async () => {
+        const ana = await participationOn(3);
+
+        await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
+        expect(await teaWithStoryOf(ana.id)).toMatchObject({ allergens: [], noAllergens: true });
+
+        await saveParticipationTea(ana.id, teaInput({ content: fullContent }), REFUSE_PLAYED, beforeTheEdition);
+        const listed = (await teaWithStoryOf(ana.id))!;
+        expect(listed.noAllergens).toBe(false);
+        expect(listed.allergens.toSorted()).toEqual([Allergen.MILK, Allergen.SOY]);
+
+        await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
+        expect(await teaWithStoryOf(ana.id)).toMatchObject({ allergens: [], noAllergens: true });
+      });
+
+      it("writes the column over a tea that never declared its allergens", async () => {
+        const ana = await participationOn(3);
+        const tea = await addTea(bareTea, [], ana.id);
+        expect((await prisma.tea.findUniqueOrThrow({ where: { id: tea.id } })).noAllergens).toBeNull();
+
+        await saveParticipationTea(ana.id, teaInput({ content: bareContent }), REFUSE_PLAYED, beforeTheEdition);
+
+        expect((await prisma.tea.findUniqueOrThrow({ where: { id: tea.id } })).noAllergens).toBe(true);
       });
 
       it("replaces the ingredients of a tea that had none", async () => {

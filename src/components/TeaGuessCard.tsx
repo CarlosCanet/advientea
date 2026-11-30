@@ -4,7 +4,6 @@ import {
   ChevronDown,
   Flower2,
   Leaf,
-  LogIn,
   type LucideIcon,
   Repeat,
   Sprout,
@@ -14,11 +13,12 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import BrandText from "@/components/BrandText";
 import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import SideCard from "@/components/day/SideCard";
 import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { getAdvienteaDayState, getDaySchedule, HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { getAdvienteaDayState, getDaySchedule, HOURS, toHourText } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
 import {
   getAllIngredients,
@@ -39,6 +39,15 @@ import TeaGuessForm from "./TeaGuessForm";
 
 interface TeaGuessCardProps {
   dayId: string;
+}
+
+/** Before 07:00 the game is not open yet: the card only says when it opens. */
+export function GuessOpensSoonCard() {
+  return (
+    <GuessCardFrame>
+      <p className="text-center text-lg font-medium">Podrás adivinar a partir de las {toHourText(HOURS.PART1)}.</p>
+    </GuessCardFrame>
+  );
 }
 
 function GuessCardFrame({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -70,7 +79,7 @@ const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?
     points: "0-250 puntos",
     title: (
       <>
-        Nombre del <span className="italic">té</span>
+        Nombre del <span className="italic">Té</span>
       </>
     ),
   },
@@ -79,7 +88,7 @@ const SCORING_LINES: Array<{ detail?: React.ReactNode; icon: LucideIcon; points?
     points: "0-100 puntos",
     title: (
       <>
-        Tipo de <span className="italic">té</span>
+        Tipo de <span className="italic">Té</span>
       </>
     ),
   },
@@ -161,13 +170,6 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
         <p className="text-center text-lg font-medium">
           {isGuessingOver ? "Ya no se puede adivinar en este día." : "Juegan quienes participan en esta edición."}
         </p>
-        {/* No sign-up here: a new account plays only once a manager enrols it in the edition. */}
-        <div className="flex flex-wrap justify-center gap-3">
-          <Link className={buttonVariants()} href="/sign-in">
-            <LogIn data-icon="inline-start" />
-            Entrar
-          </Link>
-        </div>
       </GuessCardFrame>
     );
   }
@@ -209,6 +211,10 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
   if (cardState === "noTea") {
     return null;
   }
+  // Before part 1 nobody can guess yet; «Podrás adivinar» is for whoever will, the author gets their own card.
+  if (!advienteaDayState.isPart1Released && cardState !== "assignee") {
+    return <GuessOpensSoonCard />;
+  }
 
   // A 2025 tea may have none: there is nothing to guess then.
   const hasIngredients = (dayForGuessing?.participation?.tea?.ingredients.length ?? 0) > 0;
@@ -216,15 +222,19 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
 
   const deadlineNote =
     cardState === "open"
-      ? `Hasta las ${toHourLabel(HOURS.TEA)} puedes adivinar el té.`
-      : "El té ya se ha desvelado. Aún puedes adivinar quién lo propone.";
+      ? `Hasta las ${toHourText(HOURS.TEA)} puedes adivinar el té.`
+      : "El té ya se ha desvelado. Aún puedes adivinar su ProponenTé.";
 
   return (
     <GuessCardFrame>
       {cardState === "assignee" && (
         <div className="text-center">
-          <p className="mb-2 text-lg font-semibold">¡Gracias por aportar tu granito de té!</p>
-          <p className="text-base">Hoy el té lo propones tú, así que no juegas.</p>
+          <p className="mb-2 text-lg font-semibold">
+            ¡Gracias por aportar tu granito de <span className="italic">té</span>!
+          </p>
+          <p className="text-base">
+            Hoy el Proponen<span className="italic">Té</span> eres tú, así que no juegas.
+          </p>
         </div>
       )}
       {(cardState === "open" || cardState === "authorOnly") && (
@@ -239,7 +249,9 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             previousGuess={previousGuess}
             teaTypeOptions={teaTypeOptions}
           />
-          <GuessCardNote>{deadlineNote}</GuessCardNote>
+          <GuessCardNote>
+            <BrandText>{deadlineNote}</BrandText>
+          </GuessCardNote>
           <GuessScoringHelp />
         </>
       )}

@@ -51,7 +51,7 @@ export default async function MyTeaPage() {
     return (
       <MyTeaNotice icon={<Hourglass />} title="Sin inscripción">
         Todavía no estás inscrito en ninguna edición. Cuando el Geren<span className="italic">Té</span> te inscriba,
-        podrás subir aquí tu té.
+        podrás subir aquí tu <span className="italic">té</span>.
       </MyTeaNotice>
     );
   }

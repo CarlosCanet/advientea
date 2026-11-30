@@ -12,6 +12,8 @@ interface InformaTeNotes {
   hasTheine: boolean;
   infusionTime: number;
   moreIndications: null | string;
+  /** True: declared without allergens; false: allergens listed; null: never declared. */
+  noAllergens: boolean | null;
   reinfuseNumber: null | number;
   temperature: number;
 }
@@ -23,11 +25,13 @@ const NOTES: InformaTeNotes = {
   hasTheine: true,
   infusionTime: 3,
   moreIndications: null,
+  noAllergens: null,
   reinfuseNumber: 2,
   temperature: 80,
 };
 
-const NO_ALLERGENS_TEXT = "Le proponenTé no ha declarado alérgenos";
+const NO_ALLERGENS_CHIP = "Sin alérgenos";
+const OLD_NO_ALLERGENS_TEXT = "Le ProponenTé no ha declarado alérgenos";
 
 function renderInformaTe(notes: Partial<InformaTeNotes> = {}) {
   render(<InformaTe dayId="day-1" notes={{ ...NOTES, ...notes }} openingLabel="InformaTé se abre a las 07:00" />);
@@ -45,35 +49,64 @@ function queryAllByWholeText(text: string) {
   );
 }
 
-function isItalic(element: Element) {
-  return element.classList.contains("italic") || element.tagName === "EM" || element.tagName === "I";
-}
-
 describe("InformaTe allergens", () => {
-  it("says the proponenTé has declared no allergens when the list is empty", () => {
-    renderInformaTe({ allergens: [] });
+  it("shows a chip for each listed allergen, and no «Sin alérgenos» chip", () => {
+    renderInformaTe({ allergens: [Allergen.MILK, Allergen.GLUTEN], noAllergens: false });
 
-    const [sentence] = queryAllByWholeText(NO_ALLERGENS_TEXT);
-    expect(sentence).toBeDefined();
-    expect(sentence).toBeVisible();
+    for (const label of ["Leche", "Gluten"]) {
+      const chips = queryAllByWholeText(label);
+      expect(chips, label).toHaveLength(1);
+      expect(chips[0]).toBeVisible();
+    }
+    expect(queryAllByWholeText(NO_ALLERGENS_CHIP)).toHaveLength(0);
+    expect(screen.queryByText(/Sin alérgenos/)).not.toBeInTheDocument();
+  });
+
+  it("shows only the listed allergens", () => {
+    renderInformaTe({ allergens: [Allergen.SOY], noAllergens: false });
+
+    expect(queryAllByWholeText("Soja")).toHaveLength(1);
+    for (const label of ["Leche", "Gluten", "Apio", "Sésamo"]) {
+      expect(queryAllByWholeText(label), label).toHaveLength(0);
+    }
+  });
+
+  it("shows a single «Sin alérgenos» chip when the tea was declared without allergens", () => {
+    renderInformaTe({ allergens: [], noAllergens: true });
+
+    const chips = queryAllByWholeText(NO_ALLERGENS_CHIP);
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toBeVisible();
+  });
+
+  it("shows no allergens block at all when they were never declared", () => {
+    renderInformaTe({ allergens: [], noAllergens: null });
+
+    expect(queryAllByWholeText(NO_ALLERGENS_CHIP)).toHaveLength(0);
+    expect(screen.queryByText(/alérgeno/i)).not.toBeInTheDocument();
+    for (const label of ["Leche", "Gluten", "Soja"]) {
+      expect(queryAllByWholeText(label), label).toHaveLength(0);
+    }
+  });
+
+  it.each([
+    { noAllergens: null, what: "never declared" },
+    { noAllergens: true, what: "declared without allergens" },
+  ])("no longer writes the old sentence about undeclared allergens ($what)", ({ noAllergens }) => {
+    renderInformaTe({ allergens: [], noAllergens });
+
+    expect(queryAllByWholeText(OLD_NO_ALLERGENS_TEXT)).toHaveLength(0);
+    expect(screen.queryByText(/no ha declarado alérgenos/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Sin alérgenos declarados/)).not.toBeInTheDocument();
   });
 
-  it("writes the «Té» of proponenTé in italics, as the rest of the brand does", () => {
-    renderInformaTe({ allergens: [] });
+  it.each([
+    { allergens: [], noAllergens: true, what: "«Sin alérgenos»" },
+    { allergens: [Allergen.MILK, Allergen.GLUTEN], noAllergens: false, what: "listed allergens" },
+    { allergens: [], noAllergens: null, what: "nothing declared" },
+  ])("shows no «Contiene:» label with $what", ({ allergens, noAllergens }) => {
+    renderInformaTe({ allergens, noAllergens });
 
-    const [sentence] = queryAllByWholeText(NO_ALLERGENS_TEXT);
-    expect(sentence).toBeDefined();
-    const brandTe = Array.from(sentence.querySelectorAll("*")).filter((element) => element.textContent === "Té");
-    expect(brandTe).toHaveLength(1);
-    expect(isItalic(brandTe[0])).toBe(true);
-    expect(isItalic(sentence)).toBe(false);
-  });
-
-  it("does not say so when the tea declares allergens", () => {
-    renderInformaTe({ allergens: [Allergen.MILK] });
-
-    expect(queryAllByWholeText(NO_ALLERGENS_TEXT)).toHaveLength(0);
-    expect(screen.queryByText(/Sin alérgenos declarados/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contiene/)).not.toBeInTheDocument();
   });
 });

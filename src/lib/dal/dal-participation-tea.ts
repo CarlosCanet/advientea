@@ -88,6 +88,8 @@ export type ParticipationTeaInput = {
     ingredientIds: Array<string>;
     moreIndications?: string;
     name: string;
+    /** «Sin alérgenos»: stored as declared, and it empties `allergens`. */
+    noAllergens: boolean;
     reinfuseNumber?: number;
     storeName?: string;
     teaType: TeaType;
@@ -114,13 +116,15 @@ function toNullableText(value: string | undefined): null | string {
 function toTeaContentData(content: ParticipationTeaInput["content"]) {
   return {
     addMilk: content.addMilk,
-    allergens: content.allergens,
+    // Emptied here too, so that a stored «Sin alérgenos» never comes with an allergen.
+    allergens: content.noAllergens ? [] : content.allergens,
     canReinfuse: content.canReinfuse,
     description: toNullableText(content.description),
     hasTheine: content.hasTheine,
     infusionTime: content.infusionTime,
     moreIndications: toNullableText(content.moreIndications),
     name: content.name,
+    noAllergens: content.noAllergens,
     reinfuseNumber: content.reinfuseNumber ?? null,
     storeName: toNullableText(content.storeName),
     teaType: content.teaType,

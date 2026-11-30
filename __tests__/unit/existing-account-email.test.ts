@@ -9,6 +9,7 @@ const LOCAL_APP_URL = "http://localhost:3700";
 const SUBJECT = "Ya tienes una cuenta en Advienté";
 const PREVIEW = "Alguien ha intentado crear otra cuenta con tu email.";
 const INTRO = "Alguien, seguramente tú, ha intentado crear una cuenta en Advienté con este email, pero ya tienes una.";
+const IF_YOU = "Si has sido tú, entra con tu cuenta:";
 const BUTTON = "Iniciar sesión";
 const FORGOT = "Si no recuerdas la contraseña, pide un enlace para elegir una nueva:";
 const NOT_YOU = "¿No has sido tú? No tienes que hacer nada: tu cuenta y tu contraseña siguen igual.";
@@ -88,7 +89,9 @@ describe("toExistingAccountEmail", () => {
       const { html } = await toExistingAccountEmail({ appUrl: APP_URL, username: "Ana" });
       const visible = toVisibleText(html);
 
-      const positions = ["¡Hola, Ana!", INTRO, BUTTON, FORGOT, NOT_YOU, NO_REPLY].map((line) => visible.indexOf(line));
+      const positions = ["¡Hola, Ana!", INTRO, NOT_YOU, IF_YOU, BUTTON, FORGOT, NO_REPLY].map((line) =>
+        visible.indexOf(line),
+      );
       for (const position of positions) {
         expect(position).toBeGreaterThanOrEqual(0);
       }
@@ -115,12 +118,27 @@ describe("toExistingAccountEmail", () => {
       }
     });
 
-    it("puts the 'not you' line after a separator", async () => {
+    it("puts the 'not you' line in the body, before the button", async () => {
       const { html } = await toExistingAccountEmail({ appUrl: APP_URL, username: "Ana" });
-      const separator = html.search(/<hr[\s>/]/);
+      const notYou = html.indexOf("¿No has sido tú?");
 
-      expect(separator).toBeGreaterThanOrEqual(0);
-      expect(html.indexOf("¿No has sido tú?")).toBeGreaterThan(separator);
+      expect(notYou).toBeGreaterThanOrEqual(0);
+      expect(notYou).toBeLessThan(html.indexOf(BUTTON));
+    });
+
+    it("has no separator in the card and no fallback line", async () => {
+      const { html } = await toExistingAccountEmail({ appUrl: APP_URL, username: "Ana" });
+      const resetLink = html.indexOf(`${APP_URL}/reset-password`);
+
+      expect(resetLink).toBeGreaterThanOrEqual(0);
+      expect(html.slice(0, resetLink).search(/<hr[\s>/]/)).toBe(-1);
+      expect(toVisibleText(html)).not.toContain("Si el botón no funciona");
+    });
+
+    it("shows the reset password link in full", async () => {
+      const { html } = await toExistingAccountEmail({ appUrl: APP_URL, username: "Ana" });
+
+      expect(toAnchors(html)).toContainEqual({ href: `${APP_URL}/reset-password`, text: `${APP_URL}/reset-password` });
     });
 
     it("ends with the no-reply notice and then the name of the app", async () => {
@@ -166,9 +184,12 @@ describe("toExistingAccountEmail", () => {
       const { text } = await toExistingAccountEmail({ appUrl: APP_URL, username: "Ana" });
       const collapsed = toCollapsed(text);
 
-      for (const line of [INTRO, FORGOT, NOT_YOU, NO_REPLY]) {
-        expect(collapsed).toContain(line);
+      const positions = [INTRO, NOT_YOU, IF_YOU, FORGOT, NO_REPLY].map((line) => collapsed.indexOf(line));
+      for (const position of positions) {
+        expect(position).toBeGreaterThanOrEqual(0);
       }
+      expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+      expect(collapsed).not.toContain("Si el botón no funciona");
       const notice = collapsed.indexOf(NO_REPLY);
       expect(collapsed.indexOf("Advienté", notice + NO_REPLY.length)).toBeGreaterThan(notice);
     });

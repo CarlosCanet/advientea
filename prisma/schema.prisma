@@ -71,6 +71,8 @@ model Tea {
   storeName       String?
   url             String?
   allergens       Allergen[] @default([])
+  /// True when the owner declared no allergens, false when they listed some, null when never declared (an empty `allergens` alone cannot tell those apart).
+  noAllergens     Boolean?
   story           StoryTea?
 
   createdAt DateTime @default(now())

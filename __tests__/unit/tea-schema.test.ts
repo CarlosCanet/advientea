@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { TeaType } from "@/generated/prisma/enums";
+import { Allergen, TeaType } from "@/generated/prisma/enums";
 import { MAX_TEA_DESCRIPTION_LENGTH, teaFormSchema } from "@/lib/schemas/tea";
 
 const TEA_TYPE_MESSAGE = "Elige el tipo de té.";
 const DESCRIPTION_MESSAGE = "La descripción admite hasta 120 caracteres.";
+const NEITHER_ALLERGENS = "Marca los alérgenos o «Sin alérgenos».";
+const BOTH_ALLERGENS = '"Sin alérgenos" no se puede combinar con otros alérgenos.';
 
 /** A tea form with every other field valid, shaped as `TeaFormData` in src/lib/types.ts. */
 function teaForm(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -16,6 +18,7 @@ function teaForm(overrides: Record<string, unknown> = {}): Record<string, unknow
     infusionTime: 4,
     ingredientIds: ["mint-id"],
     moreIndications: "Sin azúcar",
+    noAllergens: true,
     onlyMusic: false,
     storeName: "La tienda de las especias",
     storyPart1: "Érase una vez",
@@ -232,5 +235,60 @@ describe("teaFormSchema: line breaks in the description", () => {
     const input = teaForm({ description: `${"a".repeat(60)}\r${"b".repeat(60)}` });
 
     expect(messagesAt("description", input)).toEqual([DESCRIPTION_MESSAGE]);
+  });
+});
+
+describe("teaFormSchema: allergens or «Sin alérgenos»", () => {
+  it("accepts «Sin alérgenos» with no allergen, and outputs both fields", () => {
+    const result = teaFormSchema.safeParse(teaForm({ allergens: [], noAllergens: true }));
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.noAllergens).toBe(true);
+      expect(result.data.allergens).toEqual([]);
+    }
+  });
+
+  it.each([
+    { allergens: [Allergen.MILK], what: "one allergen" },
+    { allergens: [Allergen.MILK, Allergen.GLUTEN, Allergen.SOY], what: "several allergens" },
+    { allergens: Object.values(Allergen), what: "every allergen" },
+  ])("accepts $what without «Sin alérgenos»", ({ allergens }) => {
+    const result = teaFormSchema.safeParse(teaForm({ allergens, noAllergens: false }));
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.noAllergens).toBe(false);
+      expect(result.data.allergens.toSorted()).toEqual(allergens.toSorted());
+    }
+  });
+
+  it("refuses neither an allergen nor «Sin alérgenos», with the message at allergens", () => {
+    const input = teaForm({ allergens: [], noAllergens: false });
+
+    expect(teaFormSchema.safeParse(input).success).toBe(false);
+    expect(messagesAt("allergens", input)).toEqual([NEITHER_ALLERGENS]);
+  });
+
+  it.each([
+    { allergens: [Allergen.MILK], what: "one allergen" },
+    { allergens: [Allergen.MILK, Allergen.SESAME], what: "two allergens" },
+  ])("refuses «Sin alérgenos» together with $what, with the message at allergens", ({ allergens }) => {
+    const input = teaForm({ allergens, noAllergens: true });
+
+    expect(teaFormSchema.safeParse(input).success).toBe(false);
+    expect(messagesAt("allergens", input)).toEqual([BOTH_ALLERGENS]);
+  });
+
+  it("still refuses an unknown allergen", () => {
+    const input = teaForm({ allergens: ["PEANUT"], noAllergens: false });
+
+    expect(teaFormSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("reports the allergens alongside the errors of other fields", () => {
+    expect(messagesAt("allergens", teaForm({ allergens: [], noAllergens: false, teaType: "" }))).toEqual([
+      NEITHER_ALLERGENS,
+    ]);
   });
 });

@@ -2,11 +2,13 @@ import { Leaf, Sprout, Store, UserRound } from "lucide-react";
 
 import type { TeaType } from "@/generated/prisma/enums";
 
+import BrandText from "@/components/BrandText";
 import ClampedText from "@/components/day/ClampedText";
+import RevealOnce from "@/components/day/RevealOnce";
 import TinLabel from "@/components/day/TinLabel";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HOURS, toHourLabel } from "@/lib/advientea-rules";
+import { HOURS, toHourText } from "@/lib/advientea-rules";
 import { TEA_TYPE_LABELS } from "@/lib/utils";
 
 /** The tea once its hour has come; before that the page passes nothing, so the name never reaches the HTML. */
@@ -28,6 +30,8 @@ export type BringerLine = { name: string } | { revealLabel: string };
 interface TeaBoxProps {
   bringer: BringerLine | null;
   className?: string;
+  /** The day whose reveal this browser remembers seeing; left out where nothing is revealed, as in the preview. */
+  revealDayId?: string;
   tea: null | RevealedTea;
 }
 
@@ -47,7 +51,7 @@ function MetaLine({ tea }: Readonly<{ tea: RevealedTea }>) {
     <p className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-sm">
       <span className="inline-flex items-center gap-1.5 font-semibold">
         <Leaf aria-hidden="true" className="size-4 shrink-0" />
-        {TEA_TYPE_LABELS[tea.teaType] ?? tea.teaType}
+        <BrandText>{TEA_TYPE_LABELS[tea.teaType] ?? tea.teaType}</BrandText>
       </span>
       {label && (
         <>
@@ -97,7 +101,9 @@ function Bringer({ bringer }: Readonly<{ bringer: BringerLine }>) {
     <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5 text-sm">
       <UserRound aria-hidden="true" className="size-4 shrink-0" />
       {"name" in bringer ? (
-        <p className="min-w-0 [overflow-wrap:anywhere]">Lo propuso {bringer.name}</p>
+        <p className="min-w-0 [overflow-wrap:anywhere]">
+          Proponen<span className="italic">Té</span>: {bringer.name}
+        </p>
       ) : (
         <BringerReveal revealLabel={bringer.revealLabel} />
       )}
@@ -108,7 +114,9 @@ function Bringer({ bringer }: Readonly<{ bringer: BringerLine }>) {
 function BringerReveal({ revealLabel }: Readonly<{ revealLabel: string }>) {
   return (
     <div className="flex items-center justify-center gap-2">
-      Lo propuso
+      <span>
+        Proponen<span className="italic">Té</span>:
+      </span>
       {/* A popover, not a tooltip: tooltips never open on touch, and most people are on their phones. It opens on hover,
           on a tap and from the keyboard. The bar does not pulse: it is not loading, it is waiting. */}
       <Popover>
@@ -131,37 +139,50 @@ function BringerReveal({ revealLabel }: Readonly<{ revealLabel: string }>) {
  * The day's tea as a tin's label on the brand band. Before 20:00 a "?" and when it comes out; then its name, a line
  * with its type and shop, its description, its ingredients and, as a signature, who brought it.
  */
-export default function TeaBox({ bringer, className, tea }: TeaBoxProps) {
+export default function TeaBox({ bringer, className, revealDayId, tea }: TeaBoxProps) {
+  const content = tea ? (
+    <>
+      <p className="max-w-full font-display text-2xl leading-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">
+        {tea.name}
+      </p>
+      <MetaLine tea={tea} />
+      {tea.description && (
+        <ClampedText
+          clampClassName="max-sm:line-clamp-2"
+          className="text-sm text-balance"
+          moreLabel="Leer más"
+          text={tea.description}
+          toggleClassName="self-center text-sm"
+          wrapperClassName="max-w-full items-center"
+        />
+      )}
+      {tea.ingredients.length > 0 && <IngredientsLine ingredients={tea.ingredients} />}
+      {bringer && <Bringer bringer={bringer} />}
+    </>
+  ) : (
+    <>
+      <p aria-hidden="true" className="font-display text-5xl leading-none">
+        ?
+      </p>
+      <p className="text-sm">
+        <span className="sr-only">Té desconocido. </span>Se desvela a las {toHourText(HOURS.TEA)}
+      </p>
+    </>
+  );
   return (
-    <TinLabel className={className}>
-      {tea ? (
-        <>
-          <p className="max-w-full font-display text-2xl leading-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">
-            {tea.name}
-          </p>
-          <MetaLine tea={tea} />
-          {tea.description && (
-            <ClampedText
-              clampClassName="max-sm:line-clamp-2"
-              className="text-sm text-balance"
-              moreLabel="Leer más"
-              text={tea.description}
-              toggleClassName="self-center text-sm"
-              wrapperClassName="max-w-full items-center"
-            />
-          )}
-          {tea.ingredients.length > 0 && <IngredientsLine ingredients={tea.ingredients} />}
-          {bringer && <Bringer bringer={bringer} />}
-        </>
+    <TinLabel className={className} peels>
+      {revealDayId ? (
+        <RevealOnce
+          className="flex min-w-0 flex-col items-center gap-1.5"
+          dayId={revealDayId}
+          effect="pop"
+          isRevealed={tea !== null}
+          piece="tea"
+        >
+          {content}
+        </RevealOnce>
       ) : (
-        <>
-          <p aria-hidden="true" className="font-display text-5xl leading-none">
-            ?
-          </p>
-          <p className="text-sm">
-            <span className="sr-only">Té desconocido. </span>Se desvela a las {toHourLabel(HOURS.TEA)} h
-          </p>
-        </>
+        content
       )}
     </TinLabel>
   );

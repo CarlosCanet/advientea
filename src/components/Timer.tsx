@@ -49,7 +49,7 @@ const DIAL_RADIUS = 52;
 const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
 // Honey is the main action on a dark surface; the outline ones keep a light border at 3:1 or more on it.
 const ON_DARK_MAIN = "bg-honey text-honey-foreground hover:bg-honey/85";
-const ON_DARK_OUTLINE =
+export const ON_DARK_OUTLINE =
   "border-popover/60 bg-transparent text-popover hover:bg-popover/15 hover:text-popover aria-expanded:bg-popover/15";
 
 export function toClockLabel(totalSeconds: number): string {
@@ -276,7 +276,9 @@ export default function Timer({
             <DialogTitle className="text-xl font-semibold">
               Es la hora de servir<span className="italic">Té</span>
             </DialogTitle>
-            <DialogDescription className="text-base text-foreground">¡El té está listo!</DialogDescription>
+            <DialogDescription className="text-base text-foreground">
+              ¡El <span className="italic">té</span> está listo!
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter className="sm:justify-center">
             <DialogClose render={<Button variant="outline" />}>Cerrar</DialogClose>

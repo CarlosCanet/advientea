@@ -33,6 +33,7 @@ describe("DAL Day", () => {
           infusionTime: 3,
           moreIndications: null,
           name: "Test Tea",
+          noAllergens: null,
           participationId: "participation-1",
           reinfuseNumber: null,
           storeName: null,

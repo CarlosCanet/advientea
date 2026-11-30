@@ -18,6 +18,16 @@ function toTextContent(html: string): string {
   return toVisibleMarkup(html).replace(/<[^>]*>/g, "");
 }
 
+const ASKED = "Nos has pedido cambiar la contraseña de tu cuenta de Advienté.";
+const NOT_YOU = "¿No has sido tú? No te preocupes: tu contraseña no cambia y puedes borrar este correo tranquilamenTé.";
+const IF_YOU = "Si has sido tú, pulsa el botón para elegir una nueva:";
+const BUTTON = "Elegir contraseña nueva";
+const EXPIRY = "El enlace caduca en una hora y solo sirve una vez.";
+const FALLBACK = "Si el botón no funciona, copia esta dirección en el navegador:";
+const NO_REPLY = "No respondas a este correo.";
+
+const toCollapsed = (text: string) => text.replace(/\s+/g, " ");
+
 function countOccurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
@@ -87,6 +97,49 @@ describe("toResetPasswordEmail", () => {
       expect(visible).toContain("caduca en una hora");
     });
 
+    it("says every line of the copy, in order", async () => {
+      const { html } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
+      const visible = toCollapsed(toTextContent(html));
+
+      const positions = ["¡Hola, Ana!", ASKED, NOT_YOU, IF_YOU, BUTTON, EXPIRY, FALLBACK, NO_REPLY].map((line) =>
+        visible.indexOf(line),
+      );
+      for (const position of positions) {
+        expect(position).toBeGreaterThanOrEqual(0);
+      }
+      expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+    });
+
+    it("writes the «Té» of tranquilamenTé in italics", async () => {
+      const { html } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
+
+      expect(toVisibleMarkup(html)).toMatch(/tranquilamen<i[^>]*>Té<\/i>/);
+    });
+
+    it("puts the 'not you' line in the body, before the button and before any separator", async () => {
+      const { html } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
+      const notYou = html.indexOf("¿No has sido tú?");
+
+      expect(notYou).toBeGreaterThanOrEqual(0);
+      expect(notYou).toBeLessThan(html.indexOf(BUTTON));
+      expect(html.search(/<hr[\s>/]/)).toBeGreaterThan(notYou);
+    });
+
+    it("puts the fallback with the url last in the card, after a separator below the expiry notice", async () => {
+      const { html } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
+      const expiry = html.indexOf(EXPIRY);
+      const fallback = html.indexOf(FALLBACK);
+
+      expect(expiry).toBeGreaterThanOrEqual(0);
+      expect(fallback).toBeGreaterThan(expiry);
+      expect(html.slice(expiry, fallback).search(/<hr[\s>/]/)).toBeGreaterThanOrEqual(0);
+      const visibleAfter = toTextContent(html.slice(fallback + FALLBACK.length));
+      expect(visibleAfter).toContain(SPEC_URL);
+      expect(visibleAfter).not.toContain(BUTTON);
+      expect(visibleAfter).not.toContain("¿No has sido tú?");
+      expect(visibleAfter).not.toContain("caduca");
+    });
+
     it("takes the logo from the origin of the url", async () => {
       const { html } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
 
@@ -112,6 +165,17 @@ describe("toResetPasswordEmail", () => {
       expect(text).not.toContain("&amp;");
       expect(text).toContain("Hola, Ana");
       expect(text).toContain("caduca en una hora");
+    });
+
+    it("says every line of the copy, in order", async () => {
+      const { text } = await toResetPasswordEmail({ url: SPEC_URL, username: "Ana" });
+      const collapsed = toCollapsed(text);
+
+      const positions = [ASKED, NOT_YOU, IF_YOU, EXPIRY, FALLBACK, NO_REPLY].map((line) => collapsed.indexOf(line));
+      for (const position of positions) {
+        expect(position).toBeGreaterThanOrEqual(0);
+      }
+      expect(positions).toEqual(positions.toSorted((a, b) => a - b));
     });
 
     it("contains no HTML tags", async () => {

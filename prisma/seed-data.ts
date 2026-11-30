@@ -1,7 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import { randomUUID } from "node:crypto";
 
-import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
+import { Allergen, EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import {
   addStoryTea,
   addTea,
@@ -83,6 +83,7 @@ export async function seedDatabase({ accounts = true, year = 2025 }: SeedOptions
       infusionTime: 3,
       moreIndications: "Disfrutar a la noche",
       name: "Ruta del desierto",
+      noAllergens: true,
       storeName: "La tienda de las especias",
       teaType: TeaType.ROOIBOS,
       temperature: 95,
@@ -110,11 +111,13 @@ export async function seedDatabase({ accounts = true, year = 2025 }: SeedOptions
   const tea2 = await addTea(
     {
       addMilk: true,
+      allergens: [Allergen.MILK],
       canReinfuse: true,
       hasTheine: true,
       infusionTime: 5,
       moreIndications: "En pakistán sabe mejor",
       name: "Pakistaní",
+      noAllergens: false,
       reinfuseNumber: 2,
       storeName: "La tienda de las especias",
       teaType: TeaType.BLACK,
