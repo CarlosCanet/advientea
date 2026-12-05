@@ -53,6 +53,7 @@ describe("DAL User", () => {
   describe("getAllUsers", () => {
     const mockUsersList: Awaited<ReturnType<typeof getAllUsers>> = [
       {
+        createdAt: new Date("2026-11-30T09:00:00Z"),
         email: "a@a.com",
         id: "1",
         image: null,
@@ -61,14 +62,14 @@ describe("DAL User", () => {
       },
     ];
 
-    it("selects email and role for the managers' user page", async () => {
+    it("selects email, role and createdAt for the managers' user page", async () => {
       prismaMock.user.findMany.mockResolvedValue(mockUsersList as unknown as Array<User>);
 
       await getAllUsers();
 
       expect(prismaMock.user.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          select: expect.objectContaining({ email: true, id: true, role: true }),
+          select: expect.objectContaining({ createdAt: true, email: true, id: true, role: true }),
         }),
       );
     });
