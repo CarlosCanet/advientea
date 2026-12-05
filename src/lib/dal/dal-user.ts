@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 export type UserBasic = Prisma.UserGetPayload<{ select: { id: true; username: true } }>;
 export type UserForManagement = Prisma.UserGetPayload<{
   select: {
+    createdAt: true;
     email: true;
     id: true;
     image: true;
@@ -37,6 +38,7 @@ export async function getAllUsers(): Promise<Array<UserForManagement>> {
   const data = await prisma.user.findMany({
     orderBy: { username: "asc" },
     select: {
+      createdAt: true,
       email: true,
       id: true,
       image: true,

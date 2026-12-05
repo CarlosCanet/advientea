@@ -6,13 +6,13 @@ import { prisma } from "@/lib/prisma";
 
 // The seed creates five users, in this order: CarlosC (admin), Deinos (manager), mikoalilla, Ñita and Sony.
 // All but the admin are enrolled in 2025.
-const USER_KEYS = ["email", "id", "image", "role", "username"];
+const USER_KEYS = ["createdAt", "email", "id", "image", "role", "username"];
 
 describe("dal User", () => {
   describe("getAllUsers", () => {
-    it("returns every user with exactly their email, id, image, role and username", async () => {
+    it("returns every user with exactly their createdAt, email, id, image, role and username", async () => {
       const rows = await prisma.user.findMany({
-        select: { email: true, id: true, image: true, role: true, username: true },
+        select: { createdAt: true, email: true, id: true, image: true, role: true, username: true },
       });
 
       const users = await getAllUsers();
@@ -23,6 +23,7 @@ describe("dal User", () => {
         expect(user).toEqual(rows.find((row) => row.id === user.id));
       }
       expect(users.find((user) => user.username === "Deinos")).toEqual({
+        createdAt: expect.any(Date),
         email: "gerente@example.com",
         id: expect.any(String),
         image: "94_dtpyjy",
@@ -52,6 +53,7 @@ describe("dal User", () => {
 
       const alba = users.find((user) => user.username === "Alba");
       expect(alba).toEqual({
+        createdAt: expect.any(Date),
         email: "alba@example.com",
         id: expect.any(String),
         image: null,
