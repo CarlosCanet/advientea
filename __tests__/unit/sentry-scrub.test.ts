@@ -258,6 +258,51 @@ describe("toScrubbedUrl", () => {
 });
 
 describe("toScrubbedEvent", () => {
+  describe("request headers that carry credentials", () => {
+    const CRON_SECRET = "c7f1-a-long-cron-secret-e94b";
+    const SESSION = "better-auth.session_token=abc.def";
+
+    function scrubbedHeaders(headers: Record<string, string>): Record<string, unknown> {
+      const event = deepFreeze({ request: { headers, method: "POST", url: "https://adviente.example/api/x" } });
+      const scrubbed = toScrubbedEvent(event) as { request?: { headers?: Record<string, unknown> } };
+      return scrubbed.request?.headers ?? {};
+    }
+
+    it("removes or masks the authorization header, whatever its case, and keeps the others", () => {
+      for (const name of ["authorization", "Authorization"]) {
+        const headers = scrubbedHeaders({ [name]: `Bearer ${CRON_SECRET}`, "user-agent": "vercel-cron/1.0" });
+
+        expect(JSON.stringify(headers)).not.toContain(CRON_SECRET);
+        expect(headers["user-agent"]).toBe("vercel-cron/1.0");
+      }
+    });
+
+    it("removes or masks the cookie header", () => {
+      for (const name of ["cookie", "Cookie"]) {
+        const headers = scrubbedHeaders({ accept: "application/json", [name]: SESSION });
+
+        expect(JSON.stringify(headers)).not.toContain("abc.def");
+        expect(headers.accept).toBe("application/json");
+      }
+    });
+
+    it("leaves the secret nowhere in the event", () => {
+      const event = deepFreeze({
+        request: {
+          headers: { authorization: `Bearer ${CRON_SECRET}`, cookie: SESSION },
+          method: "POST",
+          url: "https://adviente.example/api/schedules/badges",
+        },
+      });
+
+      const serialized = JSON.stringify(toScrubbedEvent(event));
+
+      expect(serialized).not.toContain(CRON_SECRET);
+      expect(serialized).not.toContain("abc.def");
+      expect(serialized).toContain("/api/schedules/badges");
+    });
+  });
+
   it("hides the guest token in every string of the event, nested arrays included, and keeps the other leaves", () => {
     const event = {
       breadcrumbs: [
