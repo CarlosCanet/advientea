@@ -1,19 +1,19 @@
-import { Badge, EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
-import { BadgeAward, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
+import { EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
+import { BadgeAward, BadgeParticipation, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 
 /** First key of the advisory lock that serialises the badge recalculations of an edition; the second is the year. */
 export const BADGE_LOCK_NAMESPACE = 7001;
 
-/** The badge catalogue of an edition in display order; empty when the edition has none. */
-export async function getBadges(year: number): Promise<Array<Badge>> {
-  return prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year } });
+/** The badge keys an edition has in the database, by key; empty when it has none. Texts and order live in code. */
+export async function getBadges(year: number): Promise<Array<{ key: string }>> {
+  return prisma.badge.findMany({ orderBy: { key: "asc" }, select: { key: true }, where: { year } });
 }
 
-/** The badges a user holds in an edition, in the catalogue's order. */
+/** The badges a user holds in an edition, by key. */
 export async function getUserBadges(userId: string, year: number): Promise<Array<UserBadge>> {
-  return prisma.userBadge.findMany({ orderBy: { badge: { order: "asc" } }, where: { userId, year } });
+  return prisma.userBadge.findMany({ orderBy: { badgeKey: "asc" }, where: { userId, year } });
 }
 
 const teaGuessForBadgesSelect = {
@@ -30,6 +30,42 @@ const teaGuessForBadgesSelect = {
   teaTypePoints: true,
   userId: true,
 } satisfies Prisma.TeaGuessSelect;
+
+// Only what HistorianTé reads of the story: its text, its video link and how many images it has, never the images.
+const participationForBadgesSelect = {
+  dayId: true,
+  id: true,
+  tea: {
+    select: {
+      story: {
+        select: {
+          _count: { select: { images: true } },
+          storyPart1: true,
+          storyPart2: true,
+          storyPart3: true,
+          youtubeURL: true,
+        },
+      },
+    },
+  },
+  userId: true,
+} satisfies Prisma.ParticipationSelect;
+
+type ParticipationForBadges = Prisma.ParticipationGetPayload<{ select: typeof participationForBadgesSelect }>;
+
+function toBadgeParticipation({ dayId, id, tea, userId }: ParticipationForBadges): BadgeParticipation {
+  const story = tea?.story ?? null;
+  return {
+    dayId,
+    id,
+    story: story && {
+      imageCount: story._count.images,
+      parts: [story.storyPart1, story.storyPart2, story.storyPart3],
+      youtubeURL: story.youtubeURL,
+    },
+    userId,
+  };
+}
 
 /**
  * Everything the badge rules read about an edition, or null when it does not exist: every stored attempt, not only
@@ -48,10 +84,7 @@ export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapsh
       }
       // One after the other: the transaction holds a single connection.
       const days = await tx.day.findMany({ select: { dayNumber: true, id: true }, where: { year } });
-      const participations = await tx.participation.findMany({
-        select: { dayId: true, id: true, userId: true },
-        where: { year },
-      });
+      const participations = await tx.participation.findMany({ select: participationForBadgesSelect, where: { year } });
       const guesses = await tx.teaGuess.findMany({ select: teaGuessForBadgesSelect, where: { day: { year } } });
       const users = await tx.user.findMany({
         select: { id: true, role: true, username: true },
@@ -62,7 +95,7 @@ export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapsh
         // As getEditionInfo: the calendar has as many days as enrolments, guests included.
         edition: { lastDayNumber: edition._count.participations, status: edition.status, year: edition.year },
         guesses,
-        participations,
+        participations: participations.map(toBadgeParticipation),
         users,
       };
     },

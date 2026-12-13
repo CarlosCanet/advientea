@@ -1,6 +1,7 @@
 import { Edition, UserBadge } from "@/generated/prisma/client";
 import { EditionStatus } from "@/generated/prisma/enums";
 import { toEditionBadgeAwards } from "@/lib/badge-awards";
+import { toEditionBadgeCatalogue } from "@/lib/badge-catalogue";
 import { toEditionBadgeKeys } from "@/lib/badge-rules";
 import { BadgeProgress, toBadgeProgress } from "@/lib/badge-view";
 import {
@@ -50,8 +51,8 @@ export interface BadgeSection {
 }
 
 /**
- * The viewer's own badges, one section per running or archived edition with a catalogue, the latest first. Only
- * reads, and only the viewer's rows: it never takes another user's id.
+ * The viewer's own badges, one section per running or archived edition with badges in the database and a catalogue
+ * in code, the latest first. Only reads, and only the viewer's rows: it never takes another user's id.
  */
 export async function getBadgePage(viewer: Viewer): Promise<Array<BadgeSection>> {
   const editions = (await getAllEditions()).filter(
@@ -63,10 +64,16 @@ export async function getBadgePage(viewer: Viewer): Promise<Array<BadgeSection>>
 
 async function toBadgeSection(viewer: Viewer, edition: Edition): Promise<BadgeSection | null> {
   const { year } = edition;
-  const badges = await getBadges(year);
-  if (badges.length === 0) {
+  const catalogue = toEditionBadgeCatalogue(year);
+  if (!catalogue) {
     return null;
   }
+  const storedKeys = new Set((await getBadges(year)).map((badge) => badge.key));
+  if (storedKeys.size === 0) {
+    return null;
+  }
+  // Only keys both sides know: the code gives the texts and the order, the database the keys awards can point to.
+  const badges = catalogue.filter((entry) => storedKeys.has(entry.key));
   const [isInsider, editionInfo] = await Promise.all([isEditionInsider(viewer, year), getEditionInfo(year)]);
   const lastDayNumber = editionInfo.lastDayNumber;
   // An outsider sees the thresholds of a participant with a day of their own, the usual case.

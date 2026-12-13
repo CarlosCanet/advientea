@@ -8,9 +8,11 @@ export const BADGE_KEYS = [
   "ingredients",
   "whole-tea",
   "early-guess",
+  "late-guess",
   "author",
   "daily-leader",
   "unguessed-tea",
+  "story",
 ] as const;
 export type BadgeKey = (typeof BADGE_KEYS)[number];
 export type BadgeTier = 1 | 2 | 3;
@@ -39,16 +41,22 @@ export const BADGE_RULES: Record<BadgeKey, BadgeRule> = {
   "early-guess": { thresholds: "thirds", waitsForNames: false },
   "guess-days": { thresholds: "thirds", waitsForNames: false },
   ingredients: { thresholds: "thirds", waitsForNames: false },
+  "late-guess": { thresholds: "thirds", waitsForNames: false },
   participant: { thresholds: [1], waitsForNames: false },
+  story: { thresholds: [1, 2, 3], waitsForNames: true },
   "tea-name": { thresholds: [1, 3, 7], waitsForNames: false },
   "tea-type": { thresholds: "thirds", waitsForNames: false },
   "unguessed-tea": { thresholds: [1], waitsForNames: true },
-  "whole-tea": { thresholds: [1, 3, 7], waitsForNames: false },
+  // Tea points of the best counted guess, not days: any point, past half of the 800 possible, all 800.
+  "whole-tea": { thresholds: [1, 401, 800], waitsForNames: false },
 };
 
 // Name and ingredients score partial credit, so a hit is half of their maximum; type and person score all or nothing.
 export const NAME_HIT_MIN_POINTS = TEA_NAME_POINTS / 2;
 export const INGREDIENTS_HIT_MIN_POINTS = INGREDIENTS_POINTS / 2;
+
+/** Madrid time from which a tea hit counts for ApuranTé: the last quarter of an hour before the tea closes at 20:00. */
+export const LATE_GUESS_FROM = { hour: 19, minute: 45 } as const;
 
 export function isBadgeKey(value: string): value is BadgeKey {
   return (BADGE_KEYS as ReadonlyArray<string>).includes(value);

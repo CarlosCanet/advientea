@@ -1,11 +1,12 @@
 import { Role } from "@/generated/prisma/enums";
 import { EditionInfo, getDaySchedule, HOURS } from "@/lib/advientea-rules";
-import { toMadridDateTime } from "@/lib/advientea-time";
+import { toDateNumber, toEditionDate, toMadridDateTime } from "@/lib/advientea-time";
 import {
   BADGE_RULES,
   BadgeKey,
   BadgeTier,
   GuessHits,
+  LATE_GUESS_FROM,
   toEditionBadgeKeys,
   toGuessHits,
   toTier,
@@ -17,9 +18,18 @@ export interface BadgeDay {
   id: string;
 }
 
+/** What HistorianTé reads of a participation's story: its three parts, its video link and how many images it has. */
+export interface BadgeStory {
+  imageCount: number;
+  parts: readonly [null | string, null | string, null | string];
+  youtubeURL: null | string;
+}
+
 export interface BadgeParticipation {
   dayId: null | string;
   id: string;
+  /** The story of the participation's tea; null without a tea or without a story. */
+  story: BadgeStory | null;
   userId: null | string;
 }
 
@@ -151,6 +161,58 @@ function isEarlyGuess({ guess, hits }: CountedGuess): boolean {
   );
 }
 
+/** A hit answered from `LATE_GUESS_FROM` on, Madrid time, on the tea's own date (`teaDate`, as `toDateNumber`). */
+function isLateHit(isHit: boolean, answeredAt: Date | null, teaDate: number): boolean {
+  if (!isHit || answeredAt === null) {
+    return false;
+  }
+  const madrid = toMadridDateTime(answeredAt);
+  if (toDateNumber(madrid) !== teaDate) {
+    return false;
+  }
+  return (
+    madrid.hour > LATE_GUESS_FROM.hour ||
+    (madrid.hour === LATE_GUESS_FROM.hour && madrid.minute >= LATE_GUESS_FROM.minute)
+  );
+}
+
+function isLateGuess({ guess, hits }: CountedGuess, teaDate: number): boolean {
+  return (
+    isLateHit(hits.teaName, guess.teaNameAnsweredAt, teaDate) ||
+    isLateHit(hits.teaType, guess.teaTypeAnsweredAt, teaDate) ||
+    isLateHit(hits.ingredients, guess.ingredientsAnsweredAt, teaDate)
+  );
+}
+
+/** A guess's points without the author's: name, type, ingredients and time. */
+function toTeaPoints(guess: BadgeGuess): number {
+  return guess.points - (guess.personPoints ?? 0);
+}
+
+function hasText(text: null | string): boolean {
+  return text !== null && text.trim() !== "";
+}
+
+/**
+ * How complete a story is: 1 with any part written, 2 with that and an image or a video link, 3 with the three parts,
+ * an image and a video link. 0 without a story or without any written part.
+ */
+export function toStoryLevel(story: BadgeStory | null): 0 | 1 | 2 | 3 {
+  if (story === null) {
+    return 0;
+  }
+  const writtenParts = story.parts.filter(hasText).length;
+  if (writtenParts === 0) {
+    return 0;
+  }
+  const hasImage = story.imageCount > 0;
+  const hasVideo = hasText(story.youtubeURL);
+  if (writtenParts === story.parts.length && hasImage && hasVideo) {
+    return 3;
+  }
+  return hasImage || hasVideo ? 2 : 1;
+}
+
 /** When the guesser settled the tea: the last of its three answer times, or `null` when it has none. */
 function toTeaAnsweredAt(guess: BadgeGuess): null | number {
   const times = [guess.teaNameAnsweredAt, guess.teaTypeAnsweredAt, guess.ingredientsAnsweredAt]
@@ -159,49 +221,70 @@ function toTeaAnsweredAt(guess: BadgeGuess): null | number {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
+/** Whether `instant` falls before the tea reveal of the day whose date is `teaDate` (as `toDateNumber`): 20:00 Madrid. */
+function isBeforeTeaReveal(instant: Date, teaDate: number): boolean {
+  const madrid = toMadridDateTime(instant);
+  const date = toDateNumber(madrid);
+  return date < teaDate || (date === teaDate && madrid.hour < HOURS.TEA);
+}
+
 /**
- * How many days each user tops the daily ranking as it shows at the tea reveal: tea points only (the author's are
- * still hidden then), then the earlier tea answer, then username and id. Mirrors `getDailyRanking` in
- * `ranking-service.ts` before the names reveal (after it, that page adds the author's points and may reorder; the
- * badge keeps the order shown at the tea reveal). Only guesses with a tea section answered take part: one that only
- * names the author was not in that ranking, so a day with nothing else has no leader. Managers hold no place there,
- * so they are left out here too.
+ * How many days each user tops the daily ranking as it stood at the day's tea reveal. Mirrors `getDailyRanking` in
+ * `ranking-service.ts` before the names reveal: tea points only (the author's are still hidden then), then the earlier
+ * tea answer (none goes last), then username and id. A ranked user takes part in a day when any of their attempts on
+ * it was stored before its tea reveal, even one that only names the author; they then rank with their counted guess.
+ * Someone whose first attempt came after the reveal was not in that ranking, and a day nobody entered has no leader.
+ * Managers hold no place there, so they are left out here too. `teaDateByDayId`: each counted day's date.
  */
 function toDailyLeaderDays(
+  guesses: ReadonlyArray<BadgeGuess>,
   countedGuesses: ReadonlyArray<CountedGuess>,
   rankedUsersById: ReadonlyMap<string, BadgeUser>,
+  teaDateByDayId: ReadonlyMap<string, number>,
 ): Map<string, number> {
-  const rankedByDay = new Map<
-    string,
-    Array<{ guess: BadgeGuess; teaAnsweredAt: number; teaPoints: number; user: BadgeUser }>
-  >();
+  const enteredKeys = new Set<string>();
+  for (const guess of guesses) {
+    const teaDate = teaDateByDayId.get(guess.dayId);
+    if (teaDate !== undefined && rankedUsersById.has(guess.userId) && isBeforeTeaReveal(guess.createdAt, teaDate)) {
+      enteredKeys.add(JSON.stringify([guess.userId, guess.dayId]));
+    }
+  }
+  const rankedByDay = new Map<string, Array<{ teaAnsweredAt: null | number; teaPoints: number; user: BadgeUser }>>();
   for (const { guess } of countedGuesses) {
     const user = rankedUsersById.get(guess.userId);
-    const teaAnsweredAt = toTeaAnsweredAt(guess);
-    if (!user || teaAnsweredAt === null) {
+    if (!user || !enteredKeys.has(JSON.stringify([guess.userId, guess.dayId]))) {
       continue;
     }
     const ranked = rankedByDay.get(guess.dayId) ?? [];
     rankedByDay.set(guess.dayId, ranked);
-    ranked.push({
-      guess,
-      teaAnsweredAt,
-      teaPoints: guess.points - (guess.personPoints ?? 0),
-      user,
-    });
+    ranked.push({ teaAnsweredAt: toTeaAnsweredAt(guess), teaPoints: toTeaPoints(guess), user });
   }
   const leaderDays = new Map<string, number>();
   for (const ranked of rankedByDay.values()) {
     const [leader] = ranked.toSorted(
       (entry1, entry2) =>
         entry2.teaPoints - entry1.teaPoints ||
-        entry1.teaAnsweredAt - entry2.teaAnsweredAt ||
+        compareTeaAnsweredAt(entry1.teaAnsweredAt, entry2.teaAnsweredAt) ||
         entry1.user.username.localeCompare(entry2.user.username, "es", { sensitivity: "base" }) ||
         compareIds(entry1.user.id, entry2.user.id),
     );
     leaderDays.set(leader.user.id, (leaderDays.get(leader.user.id) ?? 0) + 1);
   }
   return leaderDays;
+}
+
+/** The earlier tea answer first; a guess without one goes after any with one. */
+function compareTeaAnsweredAt(answeredAt1: null | number, answeredAt2: null | number): number {
+  if (answeredAt1 === answeredAt2) {
+    return 0;
+  }
+  if (answeredAt1 === null) {
+    return 1;
+  }
+  if (answeredAt2 === null) {
+    return -1;
+  }
+  return answeredAt1 - answeredAt2;
 }
 
 /** The days on which somebody guessed and nobody hit any section, the author included. */
@@ -217,16 +300,23 @@ function toUnguessedDayIds(countedGuesses: ReadonlyArray<CountedGuess>): Set<str
   return new Set([...guessedDayIds].filter((dayId) => !hitDayIds.has(dayId)));
 }
 
-function toGuessProgress(countedGuesses: ReadonlyArray<CountedGuess>): Record<BadgeKey, number> {
+/** `teaDateByDayId`: each counted day's calendar date, as `toDateNumber`. */
+function toGuessProgress(
+  countedGuesses: ReadonlyArray<CountedGuess>,
+  teaDateByDayId: ReadonlyMap<string, number>,
+): Record<BadgeKey, number> {
   const progress = toEmptyProgress();
   for (const countedGuess of countedGuesses) {
-    const { hits } = countedGuess;
+    const { guess, hits } = countedGuess;
+    const teaDate = teaDateByDayId.get(guess.dayId);
     progress["guess-days"] += 1;
     progress["tea-type"] += hits.teaType ? 1 : 0;
     progress["tea-name"] += hits.teaName ? 1 : 0;
     progress.ingredients += hits.ingredients ? 1 : 0;
-    progress["whole-tea"] += hits.teaName && hits.teaType && hits.ingredients ? 1 : 0;
+    // The best tea score of any day, not a count of days.
+    progress["whole-tea"] = Math.max(progress["whole-tea"], toTeaPoints(guess));
     progress["early-guess"] += isEarlyGuess(countedGuess) ? 1 : 0;
+    progress["late-guess"] += teaDate !== undefined && isLateGuess(countedGuess, teaDate) ? 1 : 0;
     progress.author += hits.person ? 1 : 0;
   }
   return progress;
@@ -239,7 +329,9 @@ function toEmptyProgress(): Record<BadgeKey, number> {
     "early-guess": 0,
     "guess-days": 0,
     ingredients: 0,
+    "late-guess": 0,
     participant: 0,
+    story: 0,
     "tea-name": 0,
     "tea-type": 0,
     "unguessed-tea": 0,
@@ -262,12 +354,15 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
   // A Day row above the last day is a leftover of a removed participant and is never part of the calendar.
   const calendarDays = snapshot.days.filter((day) => day.dayNumber >= 1 && day.dayNumber <= lastDayNumber);
   const calendarDayIds = new Set(calendarDays.map((day) => day.id));
-  const countedDayIds = new Set(
-    calendarDays.filter((day) => getDaySchedule(day.dayNumber, edition, now).isTeaReleased).map((day) => day.id),
+  const countedDays = calendarDays.filter((day) => getDaySchedule(day.dayNumber, edition, now).isTeaReleased);
+  const countedDayIds = new Set(countedDays.map((day) => day.id));
+  const teaDateByDayId = new Map(
+    countedDays.map((day) => [day.id, toDateNumber(toEditionDate(edition.year, day.dayNumber))]),
   );
 
   const enrolledUserIds = new Set<string>();
   const ownDayIdByUserId = new Map<string, string>();
+  const storyLevelByUserId = new Map<string, number>();
   for (const participation of snapshot.participations) {
     if (participation.userId === null) {
       continue;
@@ -275,6 +370,7 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
     enrolledUserIds.add(participation.userId);
     if (participation.dayId !== null && calendarDayIds.has(participation.dayId)) {
       ownDayIdByUserId.set(participation.userId, participation.dayId);
+      storyLevelByUserId.set(participation.userId, toStoryLevel(participation.story));
     }
   }
 
@@ -290,7 +386,7 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
       .filter((user) => enrolledUserIds.has(user.id) && !isManager(user.role))
       .map((user) => [user.id, user]),
   );
-  const leaderDays = toDailyLeaderDays(countedGuesses, rankedUsersById);
+  const leaderDays = toDailyLeaderDays(snapshot.guesses, countedGuesses, rankedUsersById, teaDateByDayId);
   const unguessedDayIds = toUnguessedDayIds(countedGuesses);
 
   const awards: Array<BadgeAward> = [];
@@ -298,10 +394,13 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
     const isEnrolled = enrolledUserIds.has(user.id);
     const isPlayer = isEnrolled || isManager(user.role);
     const ownDayId = ownDayIdByUserId.get(user.id);
-    const progress = isPlayer ? toGuessProgress(countedGuessesByUserId.get(user.id) ?? []) : toEmptyProgress();
+    const progress = isPlayer
+      ? toGuessProgress(countedGuessesByUserId.get(user.id) ?? [], teaDateByDayId)
+      : toEmptyProgress();
     progress.participant = isEnrolled ? 1 : 0;
     progress["daily-leader"] = leaderDays.get(user.id) ?? 0;
     progress["unguessed-tea"] = ownDayId !== undefined && unguessedDayIds.has(ownDayId) ? 1 : 0;
+    progress.story = storyLevelByUserId.get(user.id) ?? 0;
     const guessableDays = ownDayId === undefined ? lastDayNumber : lastDayNumber - 1;
     for (const badgeKey of badgeKeys) {
       if (BADGE_RULES[badgeKey].waitsForNames && !isNameReleased) {

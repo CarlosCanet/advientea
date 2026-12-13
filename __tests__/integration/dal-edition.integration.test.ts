@@ -143,12 +143,12 @@ describe("dal Edition", () => {
         const [first] = await twoAccounts();
         await createEdition("Advienté 2026", 2026);
         await grant(first.id, "participant");
-        const catalogueBefore = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
-        expect(catalogueBefore).toHaveLength(10);
+        const catalogueBefore = await prisma.badge.findMany({ orderBy: { key: "asc" }, where: { year: 2026 } });
+        expect(catalogueBefore).toHaveLength(12);
 
         await deleteEdition(2026);
 
-        expect(await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } })).toEqual(
+        expect(await prisma.badge.findMany({ orderBy: { key: "asc" }, where: { year: 2026 } })).toEqual(
           catalogueBefore,
         );
       });
@@ -157,7 +157,7 @@ describe("dal Edition", () => {
         const [first, second] = await twoAccounts();
         await createEdition("Advienté 2026", 2026);
         await prisma.badge.create({
-          data: { description: "Solo para este test", key: "participant", name: "ParticipanTé", order: 1, year: 2025 },
+          data: { key: "participant", year: 2025 },
         });
         const kept = [await grant(first.id, "participant", 2025), await grant(second.id, "participant", 2025)];
         await grant(first.id, "participant");
