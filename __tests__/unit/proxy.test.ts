@@ -127,4 +127,10 @@ describe("the proxy matcher", () => {
       expect(runsOn(url), url).toBe(false);
     }
   });
+
+  it("skips the scheduled jobs, which carry their own secret and no session", () => {
+    for (const url of ["/api/schedules/badges", "/api/schedules"]) {
+      expect(runsOn(url), url).toBe(false);
+    }
+  });
 });

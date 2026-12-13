@@ -9,6 +9,8 @@ const TOKEN_QUERY_PARAM = /((?:^|[?&])token=)(?!\[token\])[^&#\s"'<>]+/g;
 // Error messages and log breadcrumbs can quote a user's email. The top-level domain must be letters, so package
 // paths in stack frames (`@sentry+core@11.16.0`) are left alone.
 const EMAIL_ADDRESS = /[\w.%+-]+@(?:[a-z\d-]+\.)+[a-z]{2,}/gi;
+// Credentials in request headers: the schedule's bearer CRON_SECRET and the session cookie.
+const SECRET_HEADERS = new Set(["authorization", "cookie"]);
 
 /** The URL with every secret token replaced by a placeholder. */
 export function toScrubbedUrl(url: string): string {
@@ -30,7 +32,12 @@ export function toScrubbedEvent<T>(value: T): T {
     return value.map((item) => toScrubbedEvent(item)) as T;
   }
   if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toScrubbedEvent(item)])) as T;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        SECRET_HEADERS.has(key.toLowerCase()) && typeof item === "string" ? "[Filtered]" : toScrubbedEvent(item),
+      ]),
+    ) as T;
   }
   return value;
 }

@@ -4,5 +4,13 @@
     "deploymentEnabled": {
       "shadcn-*": false
     }
+  },
+  "schedules": {
+    "badges-recalculation": {
+      "schedule": "1,31 20 * 12 *",
+      "timezone": "Europe/Madrid",
+      "path": "/api/schedules/badges",
+      "requestMethod": "POST"
+    }
   }
 }
