@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Day, Prisma, User, UserBadge } from "@/generated/prisma/client";
 import { EditionStatus, Role } from "@/generated/prisma/enums";
@@ -25,6 +25,10 @@ import { seedDatabase } from "../../prisma/seed-data";
 
 const LOCK_BUSY = "Ya hay un recálculo de logros en marcha. Espera unos segundos y vuelve a intentarlo.";
 const DATA_CHANGED = "Los datos han cambiado durante el recálculo. Vuelve a intentarlo.";
+
+function notActive(year: number): string {
+  return `La edición ${year} no está activa: los logros solo se conceden con la edición en marcha.`;
+}
 
 const FIRST_RUN = new Date("2026-12-03T20:30:00+01:00");
 const SECOND_RUN = new Date("2026-12-04T20:30:00+01:00");
@@ -309,6 +313,127 @@ describe("dal Badge", () => {
         userId: newcomer.id,
       });
     });
+
+    it("gives as many days as the participations it carries, guests and enrolments without a day included", async () => {
+      const newcomer = await createAccount("Recién");
+      await prisma.participation.create({ data: { userId: newcomer.id, year: 2026 } });
+      await prisma.participation.create({ data: { guestName: "Visita", year: 2026 } });
+
+      const snapshot = await getEditionBadgeSnapshot(2026);
+
+      expect(snapshot?.participations).toHaveLength(7);
+      expect(snapshot?.edition.lastDayNumber).toBe(snapshot?.participations.length);
+    });
+
+    describe("one consistent read", () => {
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      type Work = (client: Prisma.TransactionClient) => Promise<unknown>;
+      type TransactionOptions = { isolationLevel?: Prisma.TransactionIsolationLevel };
+
+      /**
+       * Lets `$transaction` run for real, recording each call's options, and hands the work a client that, once its
+       * first query has answered, waits for `afterFirstQuery` (run on another connection) before going on.
+       */
+      function spyOnTransactions(afterFirstQuery: () => Promise<void> = async () => undefined) {
+        const calls: Array<{ interactive: boolean; options: TransactionOptions | undefined }> = [];
+        let interrupted = false;
+        const runTransaction = prisma.$transaction.bind(prisma) as unknown as (
+          work: unknown,
+          options?: TransactionOptions,
+        ) => Promise<unknown>;
+
+        function interrupting<T extends (...args: Array<unknown>) => unknown>(method: T, owner: object): T {
+          return ((...args: Array<unknown>) => {
+            const result = method.apply(owner, args);
+            if (!(result instanceof Object) || typeof (result as Promise<unknown>).then !== "function") {
+              return result;
+            }
+            return (result as Promise<unknown>).then(async (value) => {
+              if (!interrupted) {
+                interrupted = true;
+                await afterFirstQuery();
+              }
+              return value;
+            });
+          }) as T;
+        }
+
+        vi.spyOn(prisma, "$transaction").mockImplementation(((work: unknown, options?: TransactionOptions) => {
+          calls.push({ interactive: typeof work === "function", options });
+          if (typeof work !== "function") {
+            return runTransaction(work, options);
+          }
+          return runTransaction((client: Prisma.TransactionClient) => {
+            const wrapped = new Proxy(client, {
+              get(target, property) {
+                const value: unknown = Reflect.get(target, property);
+                if (typeof value === "function") {
+                  return interrupting(value as (...args: Array<unknown>) => unknown, target);
+                }
+                if (value === null || typeof value !== "object") {
+                  return value;
+                }
+                return new Proxy(value, {
+                  get(delegate, method) {
+                    const member: unknown = Reflect.get(delegate, method);
+                    return typeof member === "function"
+                      ? interrupting(member as (...args: Array<unknown>) => unknown, delegate)
+                      : member;
+                  },
+                });
+              },
+            });
+            return (work as Work)(wrapped);
+          }, options);
+        }) as never);
+
+        return { calls, wasInterrupted: () => interrupted };
+      }
+
+      it("reads inside one interactive transaction at repeatable read, with the same result", async () => {
+        const expected = await getEditionBadgeSnapshot(2026);
+        const { calls } = spyOnTransactions();
+
+        const snapshot = await getEditionBadgeSnapshot(2026);
+
+        expect(calls).toEqual([
+          {
+            interactive: true,
+            options: expect.objectContaining({ isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }),
+          },
+        ]);
+        expect(snapshot).toEqual(expected);
+      });
+
+      it("still returns null for a year with no edition", async () => {
+        spyOnTransactions();
+
+        expect(await getEditionBadgeSnapshot(2031)).toBeNull();
+      });
+
+      it("does not see an enrolment committed while it reads: the day count and the participations agree", async () => {
+        const newcomer = await createAccount("Recién");
+        const late = await createAccount("Tardío");
+        const { wasInterrupted } = spyOnTransactions(async () => {
+          await prisma.participation.create({ data: { userId: newcomer.id, year: 2026 } });
+          await storeGuess(late, day(3).id);
+        });
+
+        const snapshot = await getEditionBadgeSnapshot(2026);
+
+        // Without the interruption nothing would be proved.
+        expect(wasInterrupted()).toBe(true);
+        expect(snapshot?.edition.lastDayNumber).toBe(5);
+        expect(snapshot?.participations).toHaveLength(5);
+        expect(snapshot?.users.map((user) => user.id)).not.toContain(newcomer.id);
+        expect(snapshot?.users.map((user) => user.id)).not.toContain(late.id);
+        expect(snapshot?.guesses).toEqual([]);
+        expect(await prisma.participation.count({ where: { year: 2026 } })).toBe(6);
+      });
+    });
   });
 
   describe("saveBadgeAwards", () => {
@@ -477,12 +602,83 @@ describe("dal Badge", () => {
       expect(await prisma.userBadge.count()).toBe(0);
     });
 
-    it("refuses a year with no edition and writes nothing", async () => {
-      const error = await caught(saveBadgeAwards(2031, [award(nita, "participant", 1, 1)], FIRST_RUN));
+    describe("only on an active edition", () => {
+      async function setStatus(status: EditionStatus) {
+        await prisma.edition.update({ data: { status }, where: { year: 2026 } });
+      }
 
-      expect(error).toBeInstanceOf(ConflictError);
-      expect((error as ConflictError).message).toBe(DATA_CHANGED);
-      expect(await prisma.userBadge.count()).toBe(0);
+      it("refuses a year with no edition and writes nothing", async () => {
+        const error = await caught(saveBadgeAwards(2031, [award(nita, "participant", 1, 1)], FIRST_RUN));
+
+        expect(error).toBeInstanceOf(ConflictError);
+        expect((error as ConflictError).message).toBe(notActive(2031));
+        expect(await prisma.userBadge.count()).toBe(0);
+      });
+
+      it.each([EditionStatus.PREPARING, EditionStatus.ARCHIVED])(
+        "refuses the edition while %s and writes nothing, new rows or raises",
+        async (status) => {
+          await saveBadgeAwards(2026, [award(nita, "tea-type", 1, 1)], FIRST_RUN);
+          const before = await allStoredBadges();
+          await setStatus(status);
+
+          const error = await caught(
+            saveBadgeAwards(2026, [award(nita, "tea-type", 2, 9), award(sony, "participant", 1, 1)], SECOND_RUN),
+          );
+
+          expect(error).toBeInstanceOf(ConflictError);
+          expect((error as ConflictError).message).toBe(notActive(2026));
+          expect(await allStoredBadges()).toEqual(before);
+        },
+      );
+
+      it("writes again once the edition is active", async () => {
+        await setStatus(EditionStatus.PREPARING);
+        await caught(saveBadgeAwards(2026, [award(nita, "participant", 1, 1)], FIRST_RUN));
+        await setStatus(EditionStatus.ACTIVE);
+
+        const saved = await saveBadgeAwards(2026, [award(nita, "participant", 1, 1)], SECOND_RUN);
+
+        expect(saved).toEqual({ created: 1, raised: 0, updated: 0 });
+        expect(await storedBadge(nita, "participant")).toMatchObject({ awardedAt: SECOND_RUN, tier: 1 });
+      });
+
+      it("sees a status change that commits while it waits for the edition row, and writes nothing", async () => {
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let reportArchived!: () => void;
+        const archived = new Promise<void>((resolve) => {
+          reportArchived = resolve;
+        });
+        // Archives the edition in a transaction of its own, on another connection, and holds it open: the edition
+        // row stays locked until it commits.
+        const holder = prisma.$transaction(
+          async (tx) => {
+            await tx.edition.update({ data: { status: EditionStatus.ARCHIVED }, where: { year: 2026 } });
+            reportArchived();
+            await released;
+          },
+          { maxWait: 5_000, timeout: 20_000 },
+        );
+        let error: unknown;
+        try {
+          await Promise.race([archived, holder]);
+          const pending = caught(saveBadgeAwards(2026, [award(nita, "participant", 1, 1)], FIRST_RUN));
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          release();
+          await holder;
+          error = await pending;
+        } finally {
+          release();
+          await holder.catch(() => undefined);
+        }
+
+        expect(error).toBeInstanceOf(ConflictError);
+        expect((error as ConflictError).message).toBe(notActive(2026));
+        expect(await prisma.userBadge.count()).toBe(0);
+      });
     });
 
     describe("seenTier", () => {
@@ -575,6 +771,18 @@ describe("dal Badge", () => {
       }
 
       it("refuses with a conflict and writes nothing while another recalculation holds the edition's lock", async () => {
+        const error = await whileLockIsHeld(2026, () =>
+          caught(saveBadgeAwards(2026, [award(nita, "participant", 1, 1)], FIRST_RUN)),
+        );
+
+        expect(error).toBeInstanceOf(ConflictError);
+        expect((error as ConflictError).message).toBe(LOCK_BUSY);
+        expect(await prisma.userBadge.count()).toBe(0);
+      });
+
+      it("takes the lock before it checks the edition: a busy lock is reported even on an archived edition", async () => {
+        await prisma.edition.update({ data: { status: EditionStatus.ARCHIVED }, where: { year: 2026 } });
+
         const error = await whileLockIsHeld(2026, () =>
           caught(saveBadgeAwards(2026, [award(nita, "participant", 1, 1)], FIRST_RUN)),
         );

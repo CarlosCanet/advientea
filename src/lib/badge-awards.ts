@@ -159,24 +159,13 @@ function toTeaAnsweredAt(guess: BadgeGuess): null | number {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
-function compareByTeaAnsweredAt(answeredAt1: null | number, answeredAt2: null | number): number {
-  if (answeredAt1 === null && answeredAt2 === null) {
-    return 0;
-  }
-  if (answeredAt1 === null) {
-    return 1;
-  }
-  if (answeredAt2 === null) {
-    return -1;
-  }
-  return answeredAt1 - answeredAt2;
-}
-
 /**
  * How many days each user tops the daily ranking as it shows at the tea reveal: tea points only (the author's are
  * still hidden then), then the earlier tea answer, then username and id. Mirrors `getDailyRanking` in
  * `ranking-service.ts` before the names reveal (after it, that page adds the author's points and may reorder; the
- * badge keeps the order shown at the tea reveal); managers hold no place there, so they are left out here too.
+ * badge keeps the order shown at the tea reveal). Only guesses with a tea section answered take part: one that only
+ * names the author was not in that ranking, so a day with nothing else has no leader. Managers hold no place there,
+ * so they are left out here too.
  */
 function toDailyLeaderDays(
   countedGuesses: ReadonlyArray<CountedGuess>,
@@ -184,18 +173,19 @@ function toDailyLeaderDays(
 ): Map<string, number> {
   const rankedByDay = new Map<
     string,
-    Array<{ guess: BadgeGuess; teaAnsweredAt: null | number; teaPoints: number; user: BadgeUser }>
+    Array<{ guess: BadgeGuess; teaAnsweredAt: number; teaPoints: number; user: BadgeUser }>
   >();
   for (const { guess } of countedGuesses) {
     const user = rankedUsersById.get(guess.userId);
-    if (!user) {
+    const teaAnsweredAt = toTeaAnsweredAt(guess);
+    if (!user || teaAnsweredAt === null) {
       continue;
     }
     const ranked = rankedByDay.get(guess.dayId) ?? [];
     rankedByDay.set(guess.dayId, ranked);
     ranked.push({
       guess,
-      teaAnsweredAt: toTeaAnsweredAt(guess),
+      teaAnsweredAt,
       teaPoints: guess.points - (guess.personPoints ?? 0),
       user,
     });
@@ -205,7 +195,7 @@ function toDailyLeaderDays(
     const [leader] = ranked.toSorted(
       (entry1, entry2) =>
         entry2.teaPoints - entry1.teaPoints ||
-        compareByTeaAnsweredAt(entry1.teaAnsweredAt, entry2.teaAnsweredAt) ||
+        entry1.teaAnsweredAt - entry2.teaAnsweredAt ||
         entry1.user.username.localeCompare(entry2.user.username, "es", { sensitivity: "base" }) ||
         compareIds(entry1.user.id, entry2.user.id),
     );

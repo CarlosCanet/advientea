@@ -1,4 +1,4 @@
-import { Badge, Prisma, UserBadge } from "@/generated/prisma/client";
+import { Badge, EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
 import { BadgeAward, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -33,33 +33,41 @@ const teaGuessForBadgesSelect = {
 
 /**
  * Everything the badge rules read about an edition, or null when it does not exist: every stored attempt, not only
- * the latest, and the accounts that are enrolled or have guessed. Plain reads, outside any transaction.
+ * the latest, and the accounts that are enrolled or have guessed. Every read sees the same state (one repeatable
+ * read transaction), so the calendar length and the enrolments agree even if someone enrols meanwhile.
  */
 export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapshot | null> {
-  const edition = await prisma.edition.findUnique({
-    select: { _count: { select: { participations: true } }, status: true, year: true },
-    where: { year },
-  });
-  if (!edition) {
-    return null;
-  }
-  const [days, participations, guesses, users] = await Promise.all([
-    prisma.day.findMany({ select: { dayNumber: true, id: true }, where: { year } }),
-    prisma.participation.findMany({ select: { dayId: true, id: true, userId: true }, where: { year } }),
-    prisma.teaGuess.findMany({ select: teaGuessForBadgesSelect, where: { day: { year } } }),
-    prisma.user.findMany({
-      select: { id: true, role: true, username: true },
-      where: { OR: [{ participations: { some: { year } } }, { guesses: { some: { day: { year } } } }] },
-    }),
-  ]);
-  return {
-    days,
-    // As getEditionInfo: the calendar has as many days as enrolments, guests included.
-    edition: { lastDayNumber: edition._count.participations, status: edition.status, year: edition.year },
-    guesses,
-    participations,
-    users,
-  };
+  return prisma.$transaction(
+    async (tx) => {
+      const edition = await tx.edition.findUnique({
+        select: { _count: { select: { participations: true } }, status: true, year: true },
+        where: { year },
+      });
+      if (!edition) {
+        return null;
+      }
+      // One after the other: the transaction holds a single connection.
+      const days = await tx.day.findMany({ select: { dayNumber: true, id: true }, where: { year } });
+      const participations = await tx.participation.findMany({
+        select: { dayId: true, id: true, userId: true },
+        where: { year },
+      });
+      const guesses = await tx.teaGuess.findMany({ select: teaGuessForBadgesSelect, where: { day: { year } } });
+      const users = await tx.user.findMany({
+        select: { id: true, role: true, username: true },
+        where: { OR: [{ participations: { some: { year } } }, { guesses: { some: { day: { year } } } }] },
+      });
+      return {
+        days,
+        // As getEditionInfo: the calendar has as many days as enrolments, guests included.
+        edition: { lastDayNumber: edition._count.participations, status: edition.status, year: edition.year },
+        guesses,
+        participations,
+        users,
+      };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 5_000, timeout: 15_000 },
+  );
 }
 
 export type SavedBadgeAwards = { created: number; raised: number; updated: number };
@@ -70,7 +78,8 @@ const DATA_CHANGED = "Los datos han cambiado durante el recálculo. Vuelve a int
 /**
  * Merges the badges calculated for an edition into the stored ones in one transaction: tier and progress only go
  * up, nothing is deleted, and either every write lands or none. Two calls for the same edition never overlap: the
- * second finds the advisory lock taken and is refused instead of waiting, and no game row is locked.
+ * second finds the advisory lock taken and is refused instead of waiting. The only game row locked is the edition's,
+ * FOR SHARE: an edition that no longer exists or is no longer active is refused and nothing is written.
  */
 export async function saveBadgeAwards(
   year: number,
@@ -85,6 +94,15 @@ export async function saveBadgeAwards(
         `;
         if (!lock[0]?.locked) {
           throw new ConflictError(RECALCULATION_RUNNING);
+        }
+        // FOR SHARE: a status change made meanwhile waits for this transaction to end, or this one sees it.
+        const edition = await tx.$queryRaw<Array<{ status: EditionStatus }>>`
+          SELECT "status" FROM "Edition" WHERE "year" = ${year} FOR SHARE
+        `;
+        if (edition[0]?.status !== EditionStatus.ACTIVE) {
+          throw new ConflictError(
+            `La edición ${year} no está activa: los logros solo se conceden con la edición en marcha.`,
+          );
         }
         const stored = await tx.userBadge.findMany({
           select: { badgeKey: true, progress: true, tier: true, userId: true },
