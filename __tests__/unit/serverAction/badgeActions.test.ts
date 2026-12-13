@@ -94,10 +94,14 @@ describe("markBadgeSeenAction", () => {
     expect(JSON.stringify(vi.mocked(markBadgeSeen).mock.calls[0])).not.toContain("bea-id");
   });
 
-  it("never refreshes a page: the client clears the dot itself", async () => {
+  it("refreshes /achievements once after marking, so going back does not bring the dot from the cache", async () => {
     await markBadgeSeenAction(2026, "tea-type");
 
-    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledOnce();
+    expect(revalidatePath).toHaveBeenCalledWith("/achievements");
+    expect(vi.mocked(markBadgeSeen).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(revalidatePath).mock.invocationCallOrder[0],
+    );
   });
 
   it("answers someone without a session with the message of the refusal and marks nothing", async () => {
@@ -109,6 +113,7 @@ describe("markBadgeSeenAction", () => {
     expect(result).toEqual({ message: refusal.message, success: false });
     expect(markBadgeSeen).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("asks for the session before looking at the arguments: a refusal wins over a key that is not valid", async () => {
@@ -162,6 +167,7 @@ describe("markBadgeSeenAction", () => {
 
     expect(result.success).toBe(false);
     expect(markBadgeSeen).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -189,6 +195,7 @@ describe("markBadgeSeenAction", () => {
 
     expect(result).toEqual({ message: "La edición 2026 no existe.", success: false });
     expect(captureException).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("hides an unexpected error behind a message of its own and reports it once", async () => {
@@ -202,6 +209,7 @@ describe("markBadgeSeenAction", () => {
     expect(result.message).not.toContain("connection refused");
     expect(captureException).toHaveBeenCalledOnce();
     expect(captureException.mock.calls[0][0]).toBe(failure);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("answers without throwing when the session check fails for another reason, and marks nothing", async () => {
@@ -213,5 +221,6 @@ describe("markBadgeSeenAction", () => {
     expect(result.message).not.toContain("connection refused");
     expect(markBadgeSeen).not.toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

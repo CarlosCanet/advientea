@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 
-import { CalendarCogIcon, CalendarDaysIcon, LeafIcon, TimerIcon, TrophyIcon, UsersIcon } from "lucide-react";
+import { AwardIcon, CalendarCogIcon, CalendarDaysIcon, LeafIcon, TimerIcon, TrophyIcon, UsersIcon } from "lucide-react";
 
 /** `italicPrefix`, when set, is the start of `label` set in italics, the "Té" pun of the page titles. */
 export type NavItem = { href: string; icon: LucideIcon; italicPrefix?: string; label: string };
@@ -10,6 +10,7 @@ export type NavUser = { image: string; name: string; subtitle: null | string; us
 
 const CALENDAR: NavItem = { href: "/teaDay", icon: CalendarDaysIcon, label: "Calendario" };
 const RANKING: NavItem = { href: "/ranking", icon: TrophyIcon, label: "Ranking" };
+const ACHIEVEMENTS: NavItem = { href: "/achievements", icon: AwardIcon, label: "Logros" };
 const MY_TEA: NavItem = { href: "/my-tea", icon: LeafIcon, label: "Mi Té" };
 const TIMER: NavItem = { href: "/timer", icon: TimerIcon, italicPrefix: "Té", label: "Témporizador" };
 
@@ -23,7 +24,7 @@ export function toPrimaryItems(signedIn: boolean, canSeeRanking: boolean): Array
   if (!signedIn) {
     return [CALENDAR, TIMER];
   }
-  return canSeeRanking ? [CALENDAR, RANKING, MY_TEA, TIMER] : [CALENDAR, MY_TEA, TIMER];
+  return canSeeRanking ? [CALENDAR, RANKING, ACHIEVEMENTS, MY_TEA, TIMER] : [CALENDAR, ACHIEVEMENTS, MY_TEA, TIMER];
 }
 
 /** Whether `href` is the current section: the page itself or any page below it (`/teaDay/abc` is Calendario). */

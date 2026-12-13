@@ -1,4 +1,6 @@
 "use server";
+import { revalidatePath } from "next/cache";
+
 import { requireSession } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import { reportError } from "@/lib/report-error";
@@ -29,6 +31,8 @@ export async function markBadgeSeenAction(year: number, badgeKey: string): Promi
       return { message, success: false };
     }
     await markBadgeSeen({ role, userId }, validatedFields.data.year, validatedFields.data.badgeKey);
+    // Otherwise going back in the browser can bring the cached page with the badge still marked as new.
+    revalidatePath("/achievements");
     return { message: "", success: true };
   } catch (error: unknown) {
     return failure("markBadgeSeenAction", error, "No se pudo marcar el logro como visto. Inténtalo de nuevo.");

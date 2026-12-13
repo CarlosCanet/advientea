@@ -29,7 +29,7 @@ interface CakeColours {
 }
 
 // The «pu-erh wrappers» scale: ivory, teal, crimson with gold. Only tier 3 has a trim of its own.
-const CAKE_COLOURS: Record<BadgeCakeState, CakeColours> = {
+export const CAKE_COLOURS: Record<BadgeCakeState, CakeColours> = {
   1: {
     edge: "oklch(0.36 0.02 60)",
     face: "oklch(0.95 0.025 85)",
