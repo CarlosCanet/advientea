@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { BadgeKey } from "@/lib/badge-rules";
-
+import { BADGE_KEYS, type BadgeKey } from "@/lib/badge-rules";
 import {
   type BadgeProgress,
   toBadgeButtonLabel,
   toBadgeMeasure,
-  toProgressLine,
-  toStatusLine,
+  toBadgeTally,
+  toClockLine,
+  toNextTier,
+  toTierDateText,
   toTierStepLabel,
 } from "@/lib/badge-view";
 
@@ -16,22 +17,16 @@ const POINTS_THRESHOLDS = [1, 401, 800] as const;
 const STORY_THRESHOLDS = [1, 2, 3] as const;
 const SINGLE_THRESHOLDS = [1] as const;
 
-const DAILY_COUNT = "Cuenta cada día a las 20:00, al revelarse el té.";
-const NAMES_COUNT = "Cuenta al revelarse los nombres, el último día.";
-const START_COUNT = "Cuenta al empezar la edición.";
-
-// 20:00 in Madrid (UTC+1 in December) on 9 December 2026.
-const DECEMBER_9 = new Date("2026-12-09T19:00:00Z");
-
 function badge(overrides: Partial<BadgeProgress> & Pick<BadgeProgress, "key">): BadgeProgress {
+  const thresholds = overrides.thresholds ?? DAYS_THRESHOLDS;
   return {
     description: "Descripción",
     isUnseen: false,
     name: "Nombre",
     progress: 0,
-    thresholds: DAYS_THRESHOLDS,
+    thresholds,
     tier: 0,
-    tierReachedAt: null,
+    tierReachedAt: thresholds.map(() => null),
     ...overrides,
   };
 }
@@ -66,229 +61,284 @@ describe("toBadgeMeasure", () => {
   });
 });
 
+// The texts of the detail. The spec fixes the texts, not the names of the functions that build them: the names below
+// are assumed and live only in this file, so a rename touches nothing else.
+
+// 20:00 in Madrid (UTC+1 in December) on 9 December 2026.
+const DECEMBER_9 = new Date("2026-12-09T19:00:00Z");
+// The names reveal of an edition whose last day is the 24th, and of one that runs into January.
+const LAST_REVEAL = new Date("2026-12-24T19:00:00Z");
+const LAST_REVEAL_IN_JANUARY = new Date("2027-01-02T19:00:00Z");
+
+const NAMES_KEYS: ReadonlyArray<BadgeKey> = ["author", "unguessed-tea", "story"];
+const DAILY_KEYS: ReadonlyArray<BadgeKey> = [
+  "guess-days",
+  "tea-type",
+  "tea-name",
+  "ingredients",
+  "early-guess",
+  "late-guess",
+  "whole-tea",
+  "daily-leader",
+];
+
+interface DetailView {
+  isActive: boolean;
+  isFinished: boolean;
+  isInsider: boolean;
+  isNameReleased: boolean;
+  lastRevealAt: Date;
+}
+
+function view(overrides: Partial<DetailView> = {}): DetailView {
+  return {
+    isActive: true,
+    isFinished: false,
+    isInsider: true,
+    isNameReleased: false,
+    lastRevealAt: LAST_REVEAL,
+    ...overrides,
+  };
+}
+
 describe("toTierStepLabel", () => {
   it("counts days, singular for one and plural otherwise", () => {
-    const guessDays = { key: "guess-days" as const, thresholds: DAYS_THRESHOLDS };
+    const guessDays = badge({ key: "guess-days", thresholds: DAYS_THRESHOLDS });
 
     expect(toTierStepLabel(guessDays, 1)).toBe("1 día");
     expect(toTierStepLabel(guessDays, 2)).toBe("9 días");
     expect(toTierStepLabel(guessDays, 3)).toBe("17 días");
   });
 
-  it("counts points for whole-tea, singular for one and plural otherwise", () => {
-    const wholeTea = { key: "whole-tea" as const, thresholds: POINTS_THRESHOLDS };
+  it("counts the points of one day for InTéligenTé", () => {
+    const wholeTea = badge({ key: "whole-tea", thresholds: POINTS_THRESHOLDS });
 
-    expect(toTierStepLabel(wholeTea, 1)).toBe("1 punto");
-    expect(toTierStepLabel(wholeTea, 2)).toBe("401 puntos");
-    expect(toTierStepLabel(wholeTea, 3)).toBe("800 puntos");
+    expect(toTierStepLabel(wholeTea, 1)).toBe("1 punto en un día");
+    expect(toTierStepLabel(wholeTea, 2)).toBe("401 puntos en un día");
+    expect(toTierStepLabel(wholeTea, 3)).toBe("800 puntos en un día");
   });
 
   it("writes numbers without a thousands separator", () => {
-    expect(toTierStepLabel({ key: "whole-tea", thresholds: [1, 5000, 12000] }, 3)).toBe("12000 puntos");
-    expect(toTierStepLabel({ key: "guess-days", thresholds: [1, 1500, 12000] }, 2)).toBe("1500 días");
+    expect(toTierStepLabel(badge({ key: "whole-tea", thresholds: [1, 5000, 12000] }), 3)).toBe(
+      "12000 puntos en un día",
+    );
+    expect(toTierStepLabel(badge({ key: "guess-days", thresholds: [1, 1500, 12000] }), 2)).toBe("1500 días");
   });
 
-  it("describes each story level in words, whatever the thresholds", () => {
-    const story = { key: "story" as const, thresholds: STORY_THRESHOLDS };
+  it("describes each HistorianTé level in words, in lower case, whatever the thresholds", () => {
+    const story = badge({ key: "story", thresholds: STORY_THRESHOLDS });
 
-    expect(toTierStepLabel(story, 1)).toBe("Algo de historia");
-    expect(toTierStepLabel(story, 2)).toBe("Con imagen o vídeo");
-    expect(toTierStepLabel(story, 3)).toBe("Tres partes, imagen y vídeo");
-    expect(toTierStepLabel({ key: "story", thresholds: [5, 10, 20] }, 2)).toBe("Con imagen o vídeo");
+    expect(toTierStepLabel(story, 1)).toBe("algo de historia");
+    expect(toTierStepLabel(story, 2)).toBe("texto con imagen o vídeo");
+    expect(toTierStepLabel(story, 3)).toBe("tres partes, imagen y vídeo");
+    expect(toTierStepLabel(badge({ key: "story", thresholds: [5, 10, 20] }), 2)).toBe("texto con imagen o vídeo");
   });
 
-  it("is empty for a single-threshold badge", () => {
-    expect(toTierStepLabel({ key: "participant", thresholds: SINGLE_THRESHOLDS }, 1)).toBe("");
+  it.each<BadgeKey>(["participant", "unguessed-tea"])("gives no label to %s, which has one threshold", (key) => {
+    expect(toTierStepLabel(badge({ key, thresholds: SINGLE_THRESHOLDS }), 1)).toBeFalsy();
   });
 });
 
-describe("toProgressLine", () => {
-  it("is null for a single-threshold badge, earned or not", () => {
-    expect(toProgressLine(badge({ key: "participant", progress: 1, thresholds: SINGLE_THRESHOLDS, tier: 1 }))).toBe(
-      null,
-    );
-    expect(toProgressLine(badge({ key: "unguessed-tea", progress: 0, thresholds: SINGLE_THRESHOLDS, tier: 0 }))).toBe(
-      null,
-    );
-  });
-
-  it("is null for the story badge at any level", () => {
-    expect(toProgressLine(badge({ key: "story", progress: 0, thresholds: STORY_THRESHOLDS, tier: 0 }))).toBe(null);
-    expect(toProgressLine(badge({ key: "story", progress: 2, thresholds: STORY_THRESHOLDS, tier: 2 }))).toBe(null);
-  });
-
-  describe("days", () => {
-    it("says how many days are missing for level 1 when nothing is counted yet", () => {
-      expect(toProgressLine(badge({ key: "guess-days", progress: 0, thresholds: DAYS_THRESHOLDS, tier: 0 }))).toBe(
-        "Te falta 1 día para el nivel 1.",
-      );
-    });
-
-    it("uses the plural when more than one day is missing for level 1", () => {
-      expect(toProgressLine(badge({ key: "tea-name", progress: 0, thresholds: [3, 5, 7], tier: 0 }))).toBe(
-        "Te faltan 3 días para el nivel 1.",
-      );
-    });
-
-    it("says the days counted and how many are missing for the next level", () => {
-      expect(toProgressLine(badge({ key: "guess-days", progress: 10, thresholds: DAYS_THRESHOLDS, tier: 2 }))).toBe(
-        "Llevas 10 días. Te faltan 7 para el nivel 3.",
-      );
-    });
-
-    it("uses the singular for one day counted", () => {
-      expect(toProgressLine(badge({ key: "tea-type", progress: 1, thresholds: DAYS_THRESHOLDS, tier: 1 }))).toBe(
-        "Llevas 1 día. Te faltan 8 para el nivel 2.",
-      );
-    });
-
-    it("uses «falta» when one is missing", () => {
-      expect(toProgressLine(badge({ key: "ingredients", progress: 8, thresholds: DAYS_THRESHOLDS, tier: 1 }))).toBe(
-        "Llevas 8 días. Te falta 1 para el nivel 2.",
-      );
-    });
-
-    it("never says fewer than one is missing", () => {
-      expect(toProgressLine(badge({ key: "author", progress: 9, thresholds: DAYS_THRESHOLDS, tier: 1 }))).toBe(
-        "Llevas 9 días. Te falta 1 para el nivel 2.",
-      );
-    });
-
-    it("says the level is the highest at level 3", () => {
-      expect(toProgressLine(badge({ key: "early-guess", progress: 17, thresholds: DAYS_THRESHOLDS, tier: 3 }))).toBe(
-        "Llevas 17 días. Nivel máximo.",
-      );
-    });
-
-    it("uses the singular for one day counted at level 3", () => {
-      expect(toProgressLine(badge({ key: "late-guess", progress: 1, thresholds: [1, 1, 1], tier: 3 }))).toBe(
-        "Llevas 1 día. Nivel máximo.",
-      );
-    });
-
-    it("counts days for daily-leader too", () => {
-      expect(toProgressLine(badge({ key: "daily-leader", progress: 2, thresholds: [1, 2, 3], tier: 2 }))).toBe(
-        "Llevas 2 días. Te falta 1 para el nivel 3.",
-      );
-    });
-  });
-
-  describe("points", () => {
-    it("says how many points are missing for level 1 when nothing is counted yet", () => {
-      expect(toProgressLine(badge({ key: "whole-tea", progress: 0, thresholds: POINTS_THRESHOLDS, tier: 0 }))).toBe(
-        "Te falta 1 punto para el nivel 1.",
-      );
-    });
-
-    it("says the best day and how many points are missing for the next level", () => {
-      expect(toProgressLine(badge({ key: "whole-tea", progress: 662, thresholds: POINTS_THRESHOLDS, tier: 2 }))).toBe(
-        "Tu mejor día: 662 puntos. Te faltan 138 para el nivel 3.",
-      );
-    });
-
-    it("uses the singular for a best day of one point", () => {
-      expect(toProgressLine(badge({ key: "whole-tea", progress: 1, thresholds: POINTS_THRESHOLDS, tier: 1 }))).toBe(
-        "Tu mejor día: 1 punto. Te faltan 400 para el nivel 2.",
-      );
-    });
-
-    it("uses «falta» when one point is missing", () => {
-      expect(toProgressLine(badge({ key: "whole-tea", progress: 799, thresholds: POINTS_THRESHOLDS, tier: 2 }))).toBe(
-        "Tu mejor día: 799 puntos. Te falta 1 para el nivel 3.",
-      );
-    });
-
-    it("says the level is the highest at level 3", () => {
-      expect(toProgressLine(badge({ key: "whole-tea", progress: 800, thresholds: POINTS_THRESHOLDS, tier: 3 }))).toBe(
-        "Tu mejor día: 800 puntos. Nivel máximo.",
-      );
-    });
-  });
-});
-
-describe("toStatusLine", () => {
-  it("says only when a badge counts while it is not earned", () => {
-    expect(toStatusLine(badge({ key: "guess-days", tier: 0, tierReachedAt: null }))).toBe(DAILY_COUNT);
-  });
-
-  it("says since when a three-level badge holds its level", () => {
-    expect(toStatusLine(badge({ key: "guess-days", tier: 2, tierReachedAt: DECEMBER_9 }))).toBe(
-      `Nivel 2 desde el 9 de diciembre. ${DAILY_COUNT}`,
-    );
-  });
-
-  it("says when a single-threshold badge was earned", () => {
-    expect(
-      toStatusLine(
-        badge({
-          key: "participant",
-          thresholds: SINGLE_THRESHOLDS,
-          tier: 1,
-          tierReachedAt: new Date("2026-12-01T10:00:00Z"),
-        }),
-      ),
-    ).toBe(`Conseguido el 1 de diciembre. ${START_COUNT}`);
+describe("toTierDateText", () => {
+  it("writes the date as dd/mm/aaaa", () => {
+    expect(toTierDateText(DECEMBER_9)).toBe("09/12/2026");
+    expect(toTierDateText(new Date("2026-12-01T19:00:00Z"))).toBe("01/12/2026");
+    expect(toTierDateText(new Date("2027-01-02T19:00:00Z"))).toBe("02/01/2027");
   });
 
   it("reads the date in Madrid, where 23:30 UTC is already the next day", () => {
-    expect(toStatusLine(badge({ key: "tea-type", tier: 1, tierReachedAt: new Date("2026-12-09T23:30:00Z") }))).toBe(
-      `Nivel 1 desde el 10 de diciembre. ${DAILY_COUNT}`,
+    expect(toTierDateText(new Date("2026-12-09T23:30:00Z"))).toBe("10/12/2026");
+    expect(toTierDateText(new Date("2026-12-09T22:59:00Z"))).toBe("09/12/2026");
+    expect(toTierDateText(new Date("2026-12-31T23:30:00Z"))).toBe("01/01/2027");
+  });
+});
+
+describe("toBadgeTally", () => {
+  it("shows the days counted, with «Llevas » for screen readers", () => {
+    expect(toBadgeTally(badge({ key: "guess-days", progress: 10, tier: 2 }), view())).toEqual({
+      lead: "Llevas ",
+      unit: "días",
+      value: 10,
+    });
+  });
+
+  it("uses the singular for one day and the plural for none", () => {
+    expect(toBadgeTally(badge({ key: "tea-type", progress: 1, tier: 1 }), view())).toMatchObject({
+      unit: "día",
+      value: 1,
+    });
+    expect(toBadgeTally(badge({ key: "tea-name", progress: 0, thresholds: [1, 3, 7], tier: 0 }), view())).toMatchObject(
+      { unit: "días", value: 0 },
     );
   });
 
-  it("keeps the Madrid day until midnight there", () => {
-    expect(toStatusLine(badge({ key: "tea-type", tier: 1, tierReachedAt: new Date("2026-12-09T22:59:00Z") }))).toBe(
-      `Nivel 1 desde el 9 de diciembre. ${DAILY_COUNT}`,
+  it("shows the best day's points of InTéligenTé, with «Tu mejor día: » for screen readers", () => {
+    expect(
+      toBadgeTally(badge({ key: "whole-tea", progress: 662, thresholds: POINTS_THRESHOLDS, tier: 2 }), view()),
+    ).toEqual({ lead: "Tu mejor día: ", unit: "puntos", value: 662 });
+    expect(
+      toBadgeTally(badge({ key: "whole-tea", progress: 1, thresholds: POINTS_THRESHOLDS, tier: 1 }), view()),
+    ).toMatchObject({ unit: "punto", value: 1 });
+  });
+
+  it("is shown at the highest tier and once the edition is over", () => {
+    const top = badge({ key: "early-guess", progress: 17, tier: 3 });
+
+    expect(toBadgeTally(top, view())).toMatchObject({ value: 17 });
+    expect(toBadgeTally(top, view({ isActive: false, isFinished: true, isNameReleased: true }))).toMatchObject({
+      value: 17,
+    });
+  });
+
+  it("is not shown to someone who does not play the edition", () => {
+    expect(toBadgeTally(badge({ key: "guess-days", progress: 10, tier: 2 }), view({ isInsider: false }))).toBeNull();
+  });
+
+  it.each<[BadgeKey, ReadonlyArray<number>]>([
+    ["story", STORY_THRESHOLDS],
+    ["participant", SINGLE_THRESHOLDS],
+    ["unguessed-tea", SINGLE_THRESHOLDS],
+  ])("is not shown for %s", (key, thresholds) => {
+    expect(toBadgeTally(badge({ key, progress: 1, thresholds, tier: 1 }), view({ isNameReleased: true }))).toBeNull();
+  });
+
+  it("is not shown for DeTéctive until the names are out, and is from then on", () => {
+    const author = badge({ key: "author", progress: 0, tier: 0 });
+
+    expect(toBadgeTally(author, view({ isNameReleased: false }))).toBeNull();
+    expect(toBadgeTally(author, view({ isNameReleased: true }))).toMatchObject({ unit: "días", value: 0 });
+  });
+});
+
+describe("toNextTier", () => {
+  it("is the tier above, with what is missing and the bar", () => {
+    const next = toNextTier(badge({ key: "guess-days", progress: 10, tier: 2 }), view());
+
+    expect(next).toMatchObject({ missingText: "Faltan 7 días", tier: 3 });
+    expect(next?.fraction).toBeCloseTo(10 / 17);
+  });
+
+  it("is tier 1 when nothing is earned yet, with an empty bar", () => {
+    const next = toNextTier(badge({ key: "guess-days", progress: 0, tier: 0 }), view());
+
+    expect(next).toMatchObject({ missingText: "Falta 1 día", tier: 1 });
+    expect(next?.fraction).toBe(0);
+  });
+
+  it("agrees «falta» and «día» with what is missing", () => {
+    expect(toNextTier(badge({ key: "tea-type", progress: 8, tier: 1 }), view())).toMatchObject({
+      missingText: "Falta 1 día",
+      tier: 2,
+    });
+    expect(toNextTier(badge({ key: "tea-type", progress: 12, tier: 2 }), view())).toMatchObject({
+      missingText: "Faltan 5 días",
+      tier: 3,
+    });
+  });
+
+  it("never says fewer than one is missing and never fills the bar past the end", () => {
+    const next = toNextTier(badge({ key: "ingredients", progress: 12, tier: 1 }), view());
+
+    expect(next).toMatchObject({ missingText: "Falta 1 día", tier: 2 });
+    expect(next?.fraction).toBe(1);
+  });
+
+  it("counts points for InTéligenTé", () => {
+    const next = toNextTier(badge({ key: "whole-tea", progress: 662, thresholds: POINTS_THRESHOLDS, tier: 2 }), view());
+
+    expect(next).toMatchObject({ missingText: "Faltan 138 puntos", tier: 3 });
+    expect(next?.fraction).toBeCloseTo(662 / 800);
+    expect(
+      toNextTier(badge({ key: "whole-tea", progress: 0, thresholds: POINTS_THRESHOLDS, tier: 0 }), view()),
+    ).toMatchObject({ missingText: "Falta 1 punto", tier: 1 });
+    expect(
+      toNextTier(badge({ key: "whole-tea", progress: 1, thresholds: POINTS_THRESHOLDS, tier: 1 }), view()),
+    ).toMatchObject({ missingText: "Faltan 400 puntos", tier: 2 });
+  });
+
+  it("is absent at the highest tier", () => {
+    expect(toNextTier(badge({ key: "guess-days", progress: 17, tier: 3 }), view())).toBeNull();
+  });
+
+  it("is absent once the edition is over", () => {
+    expect(
+      toNextTier(badge({ key: "guess-days", progress: 10, tier: 2 }), view({ isFinished: true, isNameReleased: true })),
+    ).toBeNull();
+  });
+
+  it("is absent for someone who does not play the edition", () => {
+    expect(toNextTier(badge({ key: "guess-days", progress: 0, tier: 0 }), view({ isInsider: false }))).toBeNull();
+  });
+
+  it("is absent for the badges that wait for the names, released or not", () => {
+    for (const isNameReleased of [false, true]) {
+      expect(toNextTier(badge({ key: "author", progress: 3, tier: 1 }), view({ isNameReleased }))).toBeNull();
+      expect(
+        toNextTier(
+          badge({ key: "story", progress: 1, thresholds: STORY_THRESHOLDS, tier: 1 }),
+          view({ isNameReleased }),
+        ),
+      ).toBeNull();
+      expect(
+        toNextTier(
+          badge({ key: "unguessed-tea", progress: 0, thresholds: SINGLE_THRESHOLDS, tier: 0 }),
+          view({ isNameReleased }),
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it("is absent for ParticipanTé", () => {
+    expect(
+      toNextTier(badge({ key: "participant", progress: 0, thresholds: SINGLE_THRESHOLDS, tier: 0 }), view()),
+    ).toBeNull();
+  });
+});
+
+describe("toClockLine", () => {
+  it("says ParticipanTé is updated when the edition starts", () => {
+    expect(toClockLine(badge({ key: "participant", thresholds: SINGLE_THRESHOLDS }), view())).toBe(
+      "Se actualiza al empezar la edición.",
     );
   });
 
-  it("writes the month in lower case and no year", () => {
-    expect(toStatusLine(badge({ key: "early-guess", tier: 3, tierReachedAt: new Date("2027-01-02T12:00:00Z") }))).toBe(
-      `Nivel 3 desde el 2 de enero. ${DAILY_COUNT}`,
+  it.each(NAMES_KEYS)("says %s is updated on the day and hour of the names reveal", (key) => {
+    expect(toClockLine(badge({ key }), view())).toBe("Se actualiza el 24 de diciembre a las 20:00 h.");
+  });
+
+  it.each(DAILY_KEYS)("says %s is updated every day at the tea reveal", (key) => {
+    expect(toClockLine(badge({ key }), view())).toBe("Se actualiza cada día a las 20:00 h.");
+  });
+
+  it.each(BADGE_KEYS)("says when %s was last updated once the edition is over", (key) => {
+    expect(toClockLine(badge({ key }), view({ isActive: false, isFinished: true, isNameReleased: true }))).toBe(
+      "Se actualizó por última vez el 24 de diciembre a las 20:00 h.",
     );
   });
 
-  it("leaves out the date when an earned badge has none", () => {
-    expect(toStatusLine(badge({ key: "ingredients", tier: 1, tierReachedAt: null }))).toBe(DAILY_COUNT);
+  it("takes the date from the edition's names reveal, never a fixed one", () => {
+    expect(toClockLine(badge({ key: "author" }), view({ lastRevealAt: LAST_REVEAL_IN_JANUARY }))).toBe(
+      "Se actualiza el 2 de enero a las 20:00 h.",
+    );
+    expect(
+      toClockLine(
+        badge({ key: "guess-days" }),
+        view({ isFinished: true, isNameReleased: true, lastRevealAt: new Date("2026-12-31T19:00:00Z") }),
+      ),
+    ).toBe("Se actualizó por última vez el 31 de diciembre a las 20:00 h.");
   });
 
-  it("leaves out the date when the badge is not earned, even with one", () => {
-    expect(toStatusLine(badge({ key: "ingredients", tier: 0, tierReachedAt: DECEMBER_9 }))).toBe(DAILY_COUNT);
-  });
-
-  it.each<BadgeKey>(["author", "story"])("says %s counts when the names are revealed", (key) => {
-    expect(toStatusLine(badge({ key, thresholds: STORY_THRESHOLDS, tier: 0, tierReachedAt: null }))).toBe(NAMES_COUNT);
-    expect(toStatusLine(badge({ key, thresholds: STORY_THRESHOLDS, tier: 1, tierReachedAt: DECEMBER_9 }))).toBe(
-      `Nivel 1 desde el 9 de diciembre. ${NAMES_COUNT}`,
+  it("reads that date in Madrid", () => {
+    expect(toClockLine(badge({ key: "story" }), view({ lastRevealAt: new Date("2026-12-24T23:30:00Z") }))).toMatch(
+      /^Se actualiza el 25 de diciembre a las /,
     );
   });
 
-  it("says unguessed-tea counts when the names are revealed", () => {
+  it("is absent for someone who does not play the edition, finished or not", () => {
+    expect(toClockLine(badge({ key: "guess-days" }), view({ isInsider: false }))).toBeNull();
     expect(
-      toStatusLine(badge({ key: "unguessed-tea", thresholds: SINGLE_THRESHOLDS, tier: 1, tierReachedAt: DECEMBER_9 })),
-    ).toBe(`Conseguido el 9 de diciembre. ${NAMES_COUNT}`);
-    expect(
-      toStatusLine(badge({ key: "unguessed-tea", thresholds: SINGLE_THRESHOLDS, tier: 0, tierReachedAt: null })),
-    ).toBe(NAMES_COUNT);
-  });
-
-  it("says participant counts when the edition starts", () => {
-    expect(
-      toStatusLine(badge({ key: "participant", thresholds: SINGLE_THRESHOLDS, tier: 0, tierReachedAt: null })),
-    ).toBe(START_COUNT);
-  });
-
-  it.each<BadgeKey>(["guess-days", "tea-type", "tea-name", "ingredients", "early-guess", "late-guess", "daily-leader"])(
-    "says %s counts every day at the tea reveal",
-    (key) => {
-      expect(toStatusLine(badge({ key, tier: 0, tierReachedAt: null }))).toBe(DAILY_COUNT);
-    },
-  );
-
-  it("says whole-tea counts every day at the tea reveal", () => {
-    expect(
-      toStatusLine(badge({ key: "whole-tea", thresholds: POINTS_THRESHOLDS, tier: 2, tierReachedAt: DECEMBER_9 })),
-    ).toBe(`Nivel 2 desde el 9 de diciembre. ${DAILY_COUNT}`);
+      toClockLine(badge({ key: "participant" }), view({ isFinished: true, isInsider: false, isNameReleased: true })),
+    ).toBeNull();
   });
 });
 

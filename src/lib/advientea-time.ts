@@ -28,17 +28,20 @@ export function getNow(): Date {
   return new Date();
 }
 
+// Built once: the badge recalculation reads thousands of instants.
+const MADRID_DATE_TIME = new Intl.DateTimeFormat("es-ES", {
+  day: "numeric",
+  hour: "numeric",
+  hourCycle: "h23",
+  minute: "numeric",
+  month: "numeric",
+  timeZone: "Europe/Madrid",
+  year: "numeric",
+});
+
 /** Wall-clock date and time of `date` in Madrid: the only clock the calendar rules care about. */
 export function toMadridDateTime(date: Date): MadridDateTime {
-  const parts = Intl.DateTimeFormat("es-ES", {
-    day: "numeric",
-    hour: "numeric",
-    hourCycle: "h23",
-    minute: "numeric",
-    month: "numeric",
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-  }).formatToParts(date);
+  const parts = MADRID_DATE_TIME.formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes): number => {
     const value = parts.find((p) => p.type === type)?.value;
     if (value === undefined) {
@@ -58,4 +61,19 @@ export function toDateNumber(date: Pick<MadridDateTime, "day" | "month" | "year"
 export function toEditionDate(year: number, dayNumber: number): { day: number; month: number; year: number } {
   const date = new Date(Date.UTC(year, 11, dayNumber));
   return { day: date.getUTCDate(), month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The instant at which Madrid's clock reads `hour`:00:00 on `date`. */
+export function toMadridInstant(date: Pick<MadridDateTime, "day" | "month" | "year">, hour: number): Date {
+  const wallClock = Date.UTC(date.year, date.month - 1, date.day, hour);
+  // Madrid is UTC+1 or UTC+2: guess one hour, then correct by the offset Madrid shows at the guess.
+  let instant = wallClock - HOUR_MS;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const shown = toMadridDateTime(new Date(instant));
+    const shownWallClock = Date.UTC(shown.year, shown.month - 1, shown.day, shown.hour, shown.minute);
+    instant += wallClock - shownWallClock;
+  }
+  return new Date(instant);
 }

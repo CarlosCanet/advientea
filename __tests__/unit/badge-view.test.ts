@@ -10,7 +10,9 @@ interface UserBadgeRow {
   progress: number;
   seenTier: number;
   tier: number;
-  tierReachedAt: Date;
+  tier1ReachedAt: Date | null;
+  tier2ReachedAt: Date | null;
+  tier3ReachedAt: Date | null;
 }
 
 const CATALOGUE_2026: ReadonlyArray<BadgeCatalogueEntry> = [
@@ -57,7 +59,16 @@ const SINGLE_TIER_KEYS: ReadonlyArray<BadgeKey> = ["participant", "unguessed-tea
 const REACHED_AT = new Date(Date.UTC(2026, 11, 5, 19, 0, 0));
 
 function userBadge(badgeKey: string, overrides: Partial<Omit<UserBadgeRow, "badgeKey">> = {}): UserBadgeRow {
-  return { progress: 1, seenTier: 0, tier: 1, tierReachedAt: REACHED_AT, ...overrides, badgeKey };
+  return {
+    progress: 1,
+    seenTier: 0,
+    tier: 1,
+    tier1ReachedAt: REACHED_AT,
+    tier2ReachedAt: null,
+    tier3ReachedAt: null,
+    ...overrides,
+    badgeKey,
+  };
 }
 
 function shuffled(rows: ReadonlyArray<BadgeCatalogueEntry>): Array<BadgeCatalogueEntry> {
@@ -137,7 +148,7 @@ describe("toBadgeProgress", () => {
     for (const badge of result) {
       expect(badge.tier).toBe(0);
       expect(badge.progress).toBe(0);
-      expect(badge.tierReachedAt).toBeNull();
+      expect(badge.tierReachedAt).toEqual(badge.thresholds.map(() => null));
     }
   });
 
@@ -151,30 +162,67 @@ describe("toBadgeProgress", () => {
     const author = byKey(result, "author");
     expect(author.tier).toBe(0);
     expect(author.progress).toBe(0);
-    expect(author.tierReachedAt).toBeNull();
+    expect(author.tierReachedAt).toEqual([null, null, null]);
+    expect(byKey(result, "participant").tierReachedAt).toEqual([null]);
+    expect(byKey(result, "unguessed-tea").tierReachedAt).toEqual([null]);
   });
 
-  it("takes tier, progress and tierReachedAt from the user row", () => {
-    const reachedAt = new Date(Date.UTC(2026, 11, 14, 19, 0, 5));
+  it("takes tier, progress and the date of each tier from the user row", () => {
+    const secondTier = new Date(Date.UTC(2026, 11, 14, 19, 0, 5));
 
     const result = toBadgeProgress({
       badges: CATALOGUE_2026,
       guessableDays: 25,
       userBadges: [
-        userBadge("tea-type", { progress: 11, tier: 2, tierReachedAt: reachedAt }),
-        userBadge("participant", { progress: 1, tier: 1, tierReachedAt: REACHED_AT }),
+        userBadge("tea-type", { progress: 11, tier: 2, tier1ReachedAt: REACHED_AT, tier2ReachedAt: secondTier }),
+        userBadge("participant", { progress: 1, tier: 1, tier1ReachedAt: REACHED_AT }),
       ],
     });
 
     const teaType = byKey(result, "tea-type");
     expect(teaType.tier).toBe(2);
     expect(teaType.progress).toBe(11);
-    expect(teaType.tierReachedAt?.getTime()).toBe(reachedAt.getTime());
+    expect(teaType.tierReachedAt).toEqual([REACHED_AT, secondTier, null]);
 
     const participant = byKey(result, "participant");
     expect(participant.tier).toBe(1);
     expect(participant.progress).toBe(1);
-    expect(participant.tierReachedAt?.getTime()).toBe(REACHED_AT.getTime());
+    expect(participant.tierReachedAt).toEqual([REACHED_AT]);
+  });
+
+  it("gives as many dates as thresholds: one for a single-tier badge, three for the rest", () => {
+    const third = new Date(Date.UTC(2026, 11, 20, 19, 0, 0));
+
+    const result = toBadgeProgress({
+      badges: CATALOGUE_2026,
+      guessableDays: 25,
+      userBadges: [
+        userBadge("whole-tea", {
+          progress: 800,
+          tier: 3,
+          tier1ReachedAt: REACHED_AT,
+          tier2ReachedAt: REACHED_AT,
+          tier3ReachedAt: third,
+        }),
+        userBadge("unguessed-tea", { progress: 1, tier: 1, tier1ReachedAt: third }),
+      ],
+    });
+
+    expect(byKey(result, "whole-tea").tierReachedAt).toEqual([REACHED_AT, REACHED_AT, third]);
+    expect(byKey(result, "unguessed-tea").tierReachedAt).toEqual([third]);
+    for (const badge of result) {
+      expect(badge.tierReachedAt).toHaveLength(badge.thresholds.length);
+    }
+  });
+
+  it("keeps a missing date of a reached tier as null", () => {
+    const result = toBadgeProgress({
+      badges: CATALOGUE_2026,
+      guessableDays: 25,
+      userBadges: [userBadge("guess-days", { progress: 9, tier: 2, tier1ReachedAt: null, tier2ReachedAt: REACHED_AT })],
+    });
+
+    expect(byKey(result, "guess-days").tierReachedAt).toEqual([null, REACHED_AT, null]);
   });
 
   it("matches user rows to badges by key, whatever order they arrive in", () => {
@@ -289,7 +337,7 @@ describe("toBadgeProgress", () => {
     for (const badge of result) {
       expect(badge.tier).toBe(0);
       expect(badge.progress).toBe(0);
-      expect(badge.tierReachedAt).toBeNull();
+      expect(badge.tierReachedAt).toEqual(badge.thresholds.map(() => null));
     }
   });
 

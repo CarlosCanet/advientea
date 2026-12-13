@@ -1,6 +1,6 @@
-import { Role } from "@/generated/prisma/enums";
+import { EditionStatus, Role } from "@/generated/prisma/enums";
 import { EditionInfo, getDaySchedule, HOURS } from "@/lib/advientea-rules";
-import { toDateNumber, toEditionDate, toMadridDateTime } from "@/lib/advientea-time";
+import { toDateNumber, toEditionDate, toMadridDateTime, toMadridInstant } from "@/lib/advientea-time";
 import {
   BADGE_RULES,
   BadgeKey,
@@ -26,6 +26,8 @@ export interface BadgeStory {
 }
 
 export interface BadgeParticipation {
+  /** When the person enrolled: the replay at an earlier instant leaves the participation out. */
+  createdAt: Date;
   dayId: null | string;
   id: string;
   /** The story of the participation's tea; null without a tea or without a story. */
@@ -67,6 +69,8 @@ export interface BadgeAward {
   badgeKey: BadgeKey;
   progress: number;
   tier: BadgeTier;
+  /** When each tier was reached: one per tier up to `tier`, the first at index 0. */
+  tierReachedAt: ReadonlyArray<Date>;
   userId: string;
 }
 
@@ -74,6 +78,8 @@ export interface StoredBadge {
   badgeKey: string;
   progress: number;
   tier: number;
+  /** One per tier, the first at index 0; null for a tier without a date. */
+  tierReachedAt: ReadonlyArray<Date | null>;
   userId: string;
 }
 
@@ -82,6 +88,8 @@ export interface BadgeUpdate {
   isTierRaised: boolean;
   progress: number;
   tier: number;
+  /** The three tiers' dates to write, the first at index 0; null for a tier without one. */
+  tierReachedAt: ReadonlyArray<Date | null>;
   userId: string;
 }
 
@@ -341,9 +349,68 @@ function toEmptyProgress(): Record<BadgeKey, number> {
 
 /**
  * Every badge each user has reached in the edition at `now`, tier 1 or above, sorted by user id and then in catalogue
- * order. Does not look at the edition status: the caller only recalculates an active edition.
+ * order, each tier with the instant it was reached. Does not look at the edition status: the caller only recalculates
+ * an active edition.
  */
 export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<BadgeAward> {
+  const awards = toAwardTiers(snapshot, now);
+  if (awards.length === 0) {
+    return [];
+  }
+  const instants = toCountInstants(snapshot.edition, now);
+  // The replay runs the edition as it stood at each instant: running, whatever its status now.
+  const runningEdition: EditionInfo = { ...snapshot.edition, status: EditionStatus.ACTIVE };
+  const tiersByInstant = instants.map((instant) => {
+    const isStoredBy = (row: { createdAt: Date }) => row.createdAt.getTime() <= instant.getTime();
+    const replayed = toAwardTiers(
+      {
+        ...snapshot,
+        edition: runningEdition,
+        guesses: snapshot.guesses.filter(isStoredBy),
+        participations: snapshot.participations.filter(isStoredBy),
+      },
+      instant,
+    );
+    return { instant, tiers: new Map(replayed.map((award) => [toAwardKey(award), award.tier])) };
+  });
+  // Only data corrected after the fact can leave a tier reached at no instant; the next recalculation that reaches
+  // it at an instant puts that date instead.
+  return awards.map((award) => {
+    const awardKey = toAwardKey(award);
+    const tierReachedAt: Array<Date> = [];
+    for (let tier = 1; tier <= award.tier; tier++) {
+      const reached = tiersByInstant.find(({ tiers }) => (tiers.get(awardKey) ?? 0) >= tier);
+      tierReachedAt.push(reached?.instant ?? now);
+    }
+    return { ...award, tierReachedAt };
+  });
+}
+
+/**
+ * The instants at which badges are counted, up to `now`, ascending and without repeats: the tea reveal of every day
+ * already revealed, and the names reveal of the last day once it has passed.
+ */
+function toCountInstants(edition: EditionInfo, now: Date): Array<Date> {
+  const instants = new Map<number, Date>();
+  const add = (dayNumber: number, hour: number) => {
+    const instant = toMadridInstant(toEditionDate(edition.year, dayNumber), hour);
+    instants.set(instant.getTime(), instant);
+  };
+  for (let dayNumber = 1; dayNumber <= edition.lastDayNumber; dayNumber++) {
+    if (getDaySchedule(dayNumber, edition, now).isTeaReleased) {
+      add(dayNumber, HOURS.TEA);
+    }
+  }
+  if (edition.lastDayNumber >= 1 && getDaySchedule(edition.lastDayNumber, edition, now).isPersonNameReleased) {
+    add(edition.lastDayNumber, HOURS.NAME);
+  }
+  return [...instants.values()].toSorted((instant1, instant2) => instant1.getTime() - instant2.getTime());
+}
+
+type TierAward = Omit<BadgeAward, "tierReachedAt">;
+
+/** What `toEditionBadgeAwards` awards at `now`, without the dates. */
+function toAwardTiers(snapshot: BadgeSnapshot, now: Date): Array<TierAward> {
   const { edition } = snapshot;
   const badgeKeys = toEditionBadgeKeys(edition.year);
   if (badgeKeys.length === 0) {
@@ -389,7 +456,7 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
   const leaderDays = toDailyLeaderDays(snapshot.guesses, countedGuesses, rankedUsersById, teaDateByDayId);
   const unguessedDayIds = toUnguessedDayIds(countedGuesses);
 
-  const awards: Array<BadgeAward> = [];
+  const awards: Array<TierAward> = [];
   for (const user of snapshot.users.toSorted((user1, user2) => compareIds(user1.id, user2.id))) {
     const isEnrolled = enrolledUserIds.has(user.id);
     const isPlayer = isEnrolled || isManager(user.role);
@@ -417,8 +484,10 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
 }
 
 /**
- * What to write so the stored badges hold the best of both: tier and progress only ever go up, and a stored row with
- * nothing calculated for it stays as it is.
+ * What to write so the stored badges hold the best of both: tier and progress only ever go up. When the calculation
+ * reaches at least the stored tier its dates replace the stored ones (the replay is the truth); below it the stored
+ * dates stay and only missing ones are filled. A date is never cleared; a stored row with nothing calculated for it
+ * stays as it is.
  */
 export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: ReadonlyArray<BadgeAward>): BadgeWrites {
   const bestAwards = new Map<string, BadgeAward>();
@@ -439,7 +508,17 @@ export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: Readon
     }
     const tier = Math.max(award.tier, storedBadge.tier);
     const progress = Math.max(award.progress, storedBadge.progress);
-    if (tier === storedBadge.tier && progress === storedBadge.progress) {
+    // Below the stored tier the stored dates stay, so a lower tier is never dated after a higher one.
+    const isCalculationAhead = award.tier >= storedBadge.tier;
+    const tierReachedAt = TIER_INDEXES.map((index) => {
+      const calculated = award.tierReachedAt[index] ?? null;
+      const storedDate = storedBadge.tierReachedAt[index] ?? null;
+      return isCalculationAhead ? (calculated ?? storedDate) : (storedDate ?? calculated);
+    });
+    const isDateChanged = TIER_INDEXES.some(
+      (index) => tierReachedAt[index]?.getTime() !== storedBadge.tierReachedAt[index]?.getTime(),
+    );
+    if (tier === storedBadge.tier && progress === storedBadge.progress && !isDateChanged) {
       continue;
     }
     writes.updates.push({
@@ -447,11 +526,14 @@ export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: Readon
       isTierRaised: tier > storedBadge.tier,
       progress,
       tier,
+      tierReachedAt,
       userId: award.userId,
     });
   }
   return writes;
 }
+
+const TIER_INDEXES = [0, 1, 2] as const;
 
 function toAwardKey(badge: { badgeKey: string; userId: string }): string {
   return JSON.stringify([badge.userId, badge.badgeKey]);

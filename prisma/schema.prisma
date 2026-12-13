@@ -228,15 +228,18 @@ model Badge {
 }
 
 model UserBadge {
-  userId        String
-  year          Int
-  badgeKey      String
-  tier          Int
-  progress      Int
-  awardedAt     DateTime
-  tierReachedAt DateTime
+  userId         String
+  year           Int
+  badgeKey       String
+  tier           Int
+  progress       Int
+  awardedAt      DateTime
+  // When each tier was first reached; null for a tier not reached.
+  tier1ReachedAt DateTime?
+  tier2ReachedAt DateTime?
+  tier3ReachedAt DateTime?
   // The tier the user has opened; the badge shows as unseen while it is below tier.
-  seenTier      Int      @default(0)
+  seenTier       Int       @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt

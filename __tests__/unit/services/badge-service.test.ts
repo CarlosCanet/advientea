@@ -72,12 +72,17 @@ function editionRow(year: number, status: EditionStatus): LoadedEdition {
   };
 }
 
+/** A stored row; a single date stands for every tier the row has reached, and the tiers above it have none. */
 function userBadgeRow(
   userId: string,
   year: number,
   badgeKey: string,
-  values: { progress: number; seenTier?: number; tier: number; tierReachedAt: Date },
+  values: { progress: number; seenTier?: number; tier: number; tierReachedAt: Date | ReadonlyArray<Date | null> },
 ): LoadedUserBadge {
+  const dates =
+    values.tierReachedAt instanceof Date
+      ? [1, 2, 3].map((tier) => (tier <= values.tier ? (values.tierReachedAt as Date) : null))
+      : values.tierReachedAt;
   return {
     awardedAt: new Date(`${year}-12-01T19:00:00Z`),
     badgeKey,
@@ -85,8 +90,10 @@ function userBadgeRow(
     progress: values.progress,
     seenTier: values.seenTier ?? 0,
     tier: values.tier,
-    tierReachedAt: values.tierReachedAt,
-    updatedAt: values.tierReachedAt,
+    tier1ReachedAt: dates[0] ?? null,
+    tier2ReachedAt: dates[1] ?? null,
+    tier3ReachedAt: dates[2] ?? null,
+    updatedAt: new Date(`${year}-12-01T19:00:00Z`),
     userId,
     year,
   };
@@ -161,6 +168,8 @@ const admin: Viewer = { role: Role.ADMIN, userId: "admin-id" };
  * Three days, so G = 2 for someone with a day and the thirds are 1, 2 and 3. Ana holds day 1, Bea day 2 and a
  * guest day 3. Ana guessed day 2 with the type right at 10:00 Madrid and nothing else.
  */
+const ENROLLED_AT = new Date("2026-11-20T12:00:00+01:00");
+
 function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnapshot {
   const answeredAt = new Date("2026-12-02T09:00:00Z");
   return {
@@ -187,9 +196,9 @@ function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnaps
       },
     ],
     participations: [
-      { dayId: "day-1", id: "participation-ana", story: null, userId: "ana-id" },
-      { dayId: "day-2", id: "participation-bea", story: null, userId: "bea-id" },
-      { dayId: "day-3", id: "participation-guest", story: null, userId: null },
+      { createdAt: ENROLLED_AT, dayId: "day-1", id: "participation-ana", story: null, userId: "ana-id" },
+      { createdAt: ENROLLED_AT, dayId: "day-2", id: "participation-bea", story: null, userId: "bea-id" },
+      { createdAt: ENROLLED_AT, dayId: "day-3", id: "participation-guest", story: null, userId: null },
     ],
     users: [
       { id: "ana-id", role: Role.USER, username: "Ana" },
@@ -198,21 +207,29 @@ function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnaps
   };
 }
 
-/** What `smallSnapshot` earns once day 2 has been revealed and before the names are out. */
+// The tea reveals of days 1 and 2: 20:00 Madrid.
+const DAY_1_REVEAL = new Date("2026-12-01T20:00:00+01:00");
+const DAY_2_REVEAL = new Date("2026-12-02T20:00:00+01:00");
+const BEFORE_FIRST_REVEAL = new Date("2026-12-01T19:59:00+01:00");
+
+/**
+ * What `smallSnapshot` earns once day 2 has been revealed and before the names are out: the enrolments are dated at
+ * day 1's reveal, Ana's guess of day 2 at day 2's.
+ */
 const SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2: Array<BadgeAward> = [
-  { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "guess-days", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "tea-type", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "early-guess", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "whole-tea", progress: 100, tier: 1, userId: "ana-id" },
-  { badgeKey: "daily-leader", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, tierReachedAt: [DAY_1_REVEAL], userId: "ana-id" },
+  { badgeKey: "guess-days", progress: 1, tier: 1, tierReachedAt: [DAY_2_REVEAL], userId: "ana-id" },
+  { badgeKey: "tea-type", progress: 1, tier: 1, tierReachedAt: [DAY_2_REVEAL], userId: "ana-id" },
+  { badgeKey: "early-guess", progress: 1, tier: 1, tierReachedAt: [DAY_2_REVEAL], userId: "ana-id" },
+  { badgeKey: "whole-tea", progress: 100, tier: 1, tierReachedAt: [DAY_2_REVEAL], userId: "ana-id" },
+  { badgeKey: "daily-leader", progress: 1, tier: 1, tierReachedAt: [DAY_2_REVEAL], userId: "ana-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, tierReachedAt: [DAY_1_REVEAL], userId: "bea-id" },
 ];
 
-/** What `smallSnapshot` earns before any tea has been revealed: only the enrolments. */
+/** What `smallSnapshot` earns before any tea has been revealed: only the enrolments, dated at now for want of a reveal. */
 const SMALL_SNAPSHOT_AWARDS_BEFORE_REVEALS: Array<BadgeAward> = [
-  { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, tierReachedAt: [BEFORE_FIRST_REVEAL], userId: "ana-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, tierReachedAt: [BEFORE_FIRST_REVEAL], userId: "bea-id" },
 ];
 
 const SAVED = { created: 6, raised: 0, updated: 0 };
@@ -293,7 +310,7 @@ describe("recalculateEditionBadges", () => {
   });
 
   it("computes the awards at the now it is given: before the first reveal only the enrolments count", async () => {
-    const now = new Date("2026-12-01T19:59:00+01:00");
+    const now = BEFORE_FIRST_REVEAL;
     vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
     vi.mocked(saveBadgeAwards).mockResolvedValue({ created: 2, raised: 0, updated: 0 });
 
@@ -458,7 +475,8 @@ describe("getBadgePage", () => {
     expect(section.earnedCount).toBe(0);
     expect(section.badges.map((badge) => badge.key)).toEqual(CATALOGUE_KEYS);
     for (const badge of section.badges) {
-      expect(badge).toMatchObject({ progress: 0, tier: 0, tierReachedAt: null });
+      expect(badge).toMatchObject({ progress: 0, tier: 0 });
+      expect(badge.tierReachedAt).toEqual(badge.thresholds.map(() => null));
     }
     expect(getUserBadges).not.toHaveBeenCalled();
     expect(getParticipationByUserId).not.toHaveBeenCalled();
@@ -496,7 +514,7 @@ describe("getBadgePage", () => {
       progress: 9,
       thresholds: [1, 9, 17],
       tier: 2,
-      tierReachedAt: new Date("2026-12-09T19:00:00Z"),
+      tierReachedAt: [new Date("2026-12-09T19:00:00Z"), new Date("2026-12-09T19:00:00Z"), null],
     });
     expect(section.earnedCount).toBe(1);
   });
@@ -587,11 +605,19 @@ describe("getBadgePage", () => {
       progress: 1,
       thresholds: [1],
       tier: 1,
-      tierReachedAt: participantReached,
+      tierReachedAt: [participantReached],
     });
-    expect(badgeOf(section, "tea-type")).toMatchObject({ progress: 10, tier: 2, tierReachedAt: teaTypeReached });
-    expect(badgeOf(section, "author")).toMatchObject({ progress: 17, tier: 3, tierReachedAt: authorReached });
-    expect(badgeOf(section, "tea-name")).toMatchObject({ progress: 0, tier: 0, tierReachedAt: null });
+    expect(badgeOf(section, "tea-type")).toMatchObject({
+      progress: 10,
+      tier: 2,
+      tierReachedAt: [teaTypeReached, teaTypeReached, null],
+    });
+    expect(badgeOf(section, "author")).toMatchObject({
+      progress: 17,
+      tier: 3,
+      tierReachedAt: [authorReached, authorReached, authorReached],
+    });
+    expect(badgeOf(section, "tea-name")).toMatchObject({ progress: 0, tier: 0, tierReachedAt: [null, null, null] });
   });
 
   it("follows the code's order, not the key order the database gives", async () => {
@@ -698,6 +724,113 @@ describe("getBadgePage", () => {
     const [section] = await getBadgePage(ana);
 
     expect(section.badges.every((badge) => badge.isUnseen === false)).toBe(true);
+  });
+
+  it("hands over each tier's own date", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    const first = new Date("2026-12-02T19:00:00Z");
+    const second = new Date("2026-12-08T19:00:00Z");
+    const third = new Date("2026-12-15T19:00:00Z");
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "whole-tea", { progress: 800, tier: 3, tierReachedAt: [first, second, third] }),
+      userBadgeRow("ana-id", 2026, "tea-type", { progress: 9, tier: 2, tierReachedAt: [first, third, null] }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(badgeOf(section, "whole-tea").tierReachedAt).toEqual([first, second, third]);
+    expect(badgeOf(section, "tea-type").tierReachedAt).toEqual([first, third, null]);
+  });
+
+  describe("the state of each edition", () => {
+    function fakeNow(iso: string) {
+      vi.stubEnv("VERCEL_ENV", "");
+      vi.stubEnv("ADVIENTEA_FAKE_NOW", iso);
+    }
+
+    it("is neither finished nor with the names out before the last day's names reveal", async () => {
+      fakeNow("2026-12-25T19:59:00+01:00");
+      databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+      viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+      vi.mocked(getUserBadges).mockResolvedValue([]);
+
+      const [section] = await getBadgePage(ana);
+
+      expect(section).toMatchObject({
+        isFinished: false,
+        isNameReleased: false,
+        lastRevealAt: new Date("2026-12-25T20:00:00+01:00"),
+      });
+    });
+
+    it("is finished and has the names out from the last day's names reveal on, though still active", async () => {
+      fakeNow("2026-12-25T20:00:00+01:00");
+      databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+      viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+      vi.mocked(getUserBadges).mockResolvedValue([]);
+
+      const [section] = await getBadgePage(ana);
+
+      expect(section).toMatchObject({
+        isActive: true,
+        isFinished: true,
+        isNameReleased: true,
+        lastRevealAt: new Date("2026-12-25T20:00:00+01:00"),
+      });
+    });
+
+    it("takes the names reveal from the edition's own last day, into January when it runs that long", async () => {
+      fakeNow("2026-12-10T12:00:00+01:00");
+      databaseHas([{ catalogued: true, lastDayNumber: 33, status: EditionStatus.ACTIVE, year: 2026 }]);
+      viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+      vi.mocked(getUserBadges).mockResolvedValue([]);
+
+      const [section] = await getBadgePage(ana);
+
+      expect(section.lastRevealAt).toEqual(new Date("2027-01-02T20:00:00+01:00"));
+      expect(section.isFinished).toBe(false);
+    });
+
+    it("treats an archived edition as finished with the names out, whatever the clock says", async () => {
+      fakeNow("2026-12-10T12:00:00+01:00");
+      codeHasCatalogue([2025, 2026]);
+      databaseHas([
+        { catalogued: true, lastDayNumber: 24, status: EditionStatus.ARCHIVED, year: 2025 },
+        { catalogued: true, lastDayNumber: 26, status: EditionStatus.ARCHIVED, year: 2026 },
+      ]);
+      viewerEnrolled({ 2025: { dayNumber: 2, userId: "ana-id" }, 2026: { dayNumber: 3, userId: "ana-id" } });
+      vi.mocked(getUserBadges).mockResolvedValue([]);
+
+      const sections = await getBadgePage(ana);
+
+      expect(
+        sections.map(({ isFinished, isNameReleased, lastRevealAt, year }) => ({
+          isFinished,
+          isNameReleased,
+          lastRevealAt,
+          year,
+        })),
+      ).toEqual([
+        { isFinished: true, isNameReleased: true, lastRevealAt: new Date("2026-12-26T20:00:00+01:00"), year: 2026 },
+        { isFinished: true, isNameReleased: true, lastRevealAt: new Date("2025-12-24T20:00:00+01:00"), year: 2025 },
+      ]);
+    });
+
+    it("gives the same state to someone who does not play the edition", async () => {
+      fakeNow("2026-12-26T09:00:00+01:00");
+      databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+      viewerEnrolled({});
+
+      const [section] = await getBadgePage(ana);
+
+      expect(section).toMatchObject({
+        isFinished: true,
+        isInsider: false,
+        isNameReleased: true,
+        lastRevealAt: new Date("2026-12-25T20:00:00+01:00"),
+      });
+    });
   });
 });
 

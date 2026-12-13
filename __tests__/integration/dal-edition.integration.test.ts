@@ -121,7 +121,7 @@ describe("dal Edition", () => {
       async function grant(userId: string, badgeKey: string, year = 2026) {
         const at = new Date("2026-12-03T20:30:00+01:00");
         return prisma.userBadge.create({
-          data: { awardedAt: at, badgeKey, progress: 1, tier: 1, tierReachedAt: at, userId, year },
+          data: { awardedAt: at, badgeKey, progress: 1, tier: 1, tier1ReachedAt: at, userId, year },
         });
       }
 

@@ -89,7 +89,16 @@ export default function BadgeEditionSection({ section }: Readonly<{ section: Bad
         </ul>
         {isActive && isInsider && <p className="text-center">Toca un logro para ver cómo sube de nivel.</p>}
       </div>
-      <BadgeDetail badges={badges} isInsider={isInsider} onOpenIndexChange={show} openIndex={openIndex} year={year} />
+      <BadgeDetail
+        badges={badges}
+        isFinished={section.isFinished}
+        isInsider={isInsider}
+        isNameReleased={section.isNameReleased}
+        lastRevealAt={section.lastRevealAt}
+        onOpenIndexChange={show}
+        openIndex={openIndex}
+        year={year}
+      />
     </TinLabel>
   );
 }

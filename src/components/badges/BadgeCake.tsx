@@ -159,6 +159,41 @@ export default function BadgeCake({
   );
 }
 
+// The icon alone in the cake: its 36-unit box centred in the 120-unit one.
+const ICON_Y_CENTRED = 42;
+
+/**
+ * A tier not reached yet: the cake's outline dashed in the tier's edge colour, its face faded and the icon in the
+ * edge colour. Decorative, like `BadgeCake`.
+ */
+export function BadgeCakeOutline({
+  className,
+  icon,
+  iconOffset = NO_OFFSET,
+  tier,
+}: Readonly<{ className?: string; icon: BadgeIcon; iconOffset?: BadgeIconOffset; tier: 1 | 2 | 3 }>) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn("block size-26 shrink-0 overflow-visible", className)}
+      style={toCakeStyle({ ...CAKE_COLOURS[tier], ink: CAKE_COLOURS[tier].edge })}
+      viewBox="0 0 120 120"
+    >
+      <circle className="fill-(--face)" cx="60" cy="60" opacity={0.3} r="54" />
+      <circle
+        className="stroke-(--edge)"
+        cx="60"
+        cy="60"
+        fill="none"
+        r="54"
+        strokeDasharray="7.5 5.07"
+        strokeWidth={3}
+      />
+      <CakeIcon className="opacity-85" icon={icon} offset={iconOffset} y={ICON_Y_CENTRED} />
+    </svg>
+  );
+}
+
 /** The icon in its 36-unit box at x 42, moved by its optical offset (icon units, 1.5 cake units each). */
 function CakeIcon({
   className,

@@ -30,9 +30,14 @@ function badge(
     progress: 0,
     thresholds: DAYS,
     tier: 0,
-    tierReachedAt: null,
     ...overrides,
+    tierReachedAt: overrides.tierReachedAt ?? (overrides.thresholds ?? DAYS).map(() => null),
   };
+}
+
+/** The reveal of a December day of 2026, 20:00 Madrid. */
+function reveal(day: number): Date {
+  return new Date(`2026-12-${String(day).padStart(2, "0")}T20:00:00+01:00`);
 }
 
 /** Six earned (two of them unseen) and six not, in the catalogue's order. */
@@ -41,26 +46,26 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     progress: 1,
     thresholds: [1],
     tier: 1,
-    tierReachedAt: new Date("2026-11-20T10:00:00Z"),
+    tierReachedAt: [reveal(1)],
   }),
   badge("story", "HistorianTé", "ConTasTé la historia de tu Té", { thresholds: [1, 2, 3] }),
   badge("guess-days", "AdivinanTé", "InTéntasTé adivinar", {
     isUnseen: true,
     progress: 10,
     tier: 2,
-    tierReachedAt: new Date("2026-12-09T19:00:00Z"),
+    tierReachedAt: [reveal(1), reveal(9), null],
   }),
   badge("tea-type", "InfusanTé", "AcertasTé el tipo de té", {
     progress: 3,
     tier: 1,
-    tierReachedAt: new Date("2026-12-02T19:00:00Z"),
+    tierReachedAt: [reveal(2), null, null],
   }),
   badge("tea-name", "NombranTé", "AcertasTé el nombre del té", { thresholds: [1, 3, 7] }),
   badge("ingredients", "IngredianTé", "AcertasTé ingredienTés"),
   badge("early-guess", "MadruganTé", "AcertasTé algo del Té antes de las 13:00 h", {
     progress: 2,
     tier: 1,
-    tierReachedAt: new Date("2026-12-03T19:00:00Z"),
+    tierReachedAt: [reveal(3), null, null],
   }),
   badge("late-guess", "ApuranTé", "AcertasTé algo del Té en los últimos 15 minutos"),
   badge("whole-tea", "InTéligenTé", "Tu mejor día en puntos del Té", {
@@ -68,14 +73,14 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     progress: 662,
     thresholds: [1, 401, 800],
     tier: 2,
-    tierReachedAt: new Date("2026-12-11T19:00:00Z"),
+    tierReachedAt: [reveal(2), reveal(11), null],
   }),
   badge("author", "DeTéctive", "AcertasTé quién era le ProponenTé"),
   badge("daily-leader", "Tétera", "EncabezasTé el ranking del día", {
     progress: 1,
     thresholds: [1, 2, 3],
     tier: 1,
-    tierReachedAt: new Date("2026-12-04T19:00:00Z"),
+    tierReachedAt: [reveal(4), null, null],
   }),
   badge("unguessed-tea", "PaqueTé", "Nadie acertó nada de tu Té", { thresholds: [1] }),
 ];
@@ -95,6 +100,17 @@ const LABELS = [
   "PaqueTé: sin conseguir",
 ];
 
+/** What the service gives someone who does not play: every badge at tier 0. */
+const OUTSIDER_BADGES: ReadonlyArray<BadgeProgress> = BADGES.map((entry) => ({
+  ...entry,
+  isUnseen: false,
+  progress: 0,
+  tier: 0,
+  tierReachedAt: entry.thresholds.map(() => null),
+}));
+
+const DATE_PATTERN = /\d{2}\/\d{2}\/\d{4}/;
+
 const HINT = "Toca un logro para ver cómo sube de nivel.";
 const OUTSIDER_NOTE = "Los logros son para quienes juegan la edición.";
 
@@ -103,7 +119,11 @@ function section(overrides: Partial<BadgeSection> = {}): BadgeSection {
     badges: [...BADGES],
     earnedCount: 6,
     isActive: true,
+    isFinished: false,
     isInsider: true,
+    isNameReleased: false,
+    // The names reveal of an edition whose last day is the 24th: no date in the texts may be fixed.
+    lastRevealAt: new Date("2026-12-24T20:00:00+01:00"),
     year: YEAR,
     ...overrides,
   };
@@ -130,13 +150,26 @@ function unseenDot(button: HTMLElement) {
   return button.querySelector('[data-slot="badge-unseen-dot"]');
 }
 
-/** The full text of each paragraph in the detail, whatever inline markup (an italic «té») splits it. */
-function paragraphsOf(dialog: HTMLElement) {
-  return Array.from(dialog.querySelectorAll("p")).map((paragraph) => (paragraph.textContent ?? "").trim());
+/** An element's text as one line, whatever inline markup (an italic «té», a screen-reader span) splits it. */
+function textOf(element: Element | undefined): string {
+  return (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-function ladderOf(dialog: HTMLElement) {
-  return dialog.querySelector('[data-slot="badge-ladder"]');
+function levelsOf(dialog: HTMLElement) {
+  return dialog.querySelector('[data-slot="badge-levels"]');
+}
+
+function levelRows(dialog: HTMLElement): Array<HTMLElement> {
+  return Array.from(levelsOf(dialog)?.querySelectorAll<HTMLElement>('[data-slot="badge-level"]') ?? []);
+}
+
+function nextRows(dialog: HTMLElement): Array<HTMLElement> {
+  return levelRows(dialog).filter((row) => row.getAttribute("data-next") === "true");
+}
+
+function clockLineOf(dialog: HTMLElement): null | string {
+  const line = dialog.querySelector('[data-slot="badge-clock-line"]');
+  return line ? textOf(line) : null;
 }
 
 async function openBadge(label: string) {
@@ -266,7 +299,7 @@ describe("BadgeEditionSection", () => {
               isUnseen: true,
               progress: 17,
               tier: 3 as const,
-              tierReachedAt: new Date("2026-12-12T19:00:00Z"),
+              tierReachedAt: [reveal(1), reveal(9), reveal(12)],
             }
           : entry,
       );
@@ -288,68 +321,182 @@ describe("BadgeEditionSection", () => {
   });
 
   describe("detail", () => {
-    it("shows an insider the name, description, ladder and both lines of a three-level badge", async () => {
+    it("shows an insider a days badge: name, phrase, figure, three dated levels, the next one and the clock line", async () => {
       renderSection();
 
       const { dialog } = await openBadge("AdivinanTé: nivel 2 de 3, nuevo");
 
       expect(dialog).toHaveAccessibleName("AdivinanTé");
       expect(dialog).toHaveAccessibleDescription("InTéntasTé adivinar");
-      const ladder = ladderOf(dialog);
-      expect(ladder).not.toBeNull();
-      expect(ladder?.tagName).toBe("OL");
-      const steps = Array.from(ladder?.querySelectorAll(":scope > li") ?? []);
-      expect(steps).toHaveLength(3);
-      expect(steps.map((step) => step.getAttribute("data-reached"))).toEqual(["true", "true", "false"]);
-      expect(steps[0]).toHaveTextContent("Nivel 1");
-      expect(steps[0]).toHaveTextContent("1 día");
-      expect(steps[1]).toHaveTextContent("Nivel 2");
-      expect(steps[1]).toHaveTextContent("9 días");
-      expect(steps[2]).toHaveTextContent("Nivel 3");
-      expect(steps[2]).toHaveTextContent("17 días");
-      expect(paragraphsOf(dialog)).toContain("Llevas 10 días. Te faltan 7 para el nivel 3.");
-      expect(paragraphsOf(dialog)).toContain(
-        "Nivel 2 desde el 9 de diciembre. Cuenta cada día a las 20:00, al revelarse el té.",
-      );
+      expect(textOf(dialog)).toMatch(/Llevas 10\s*días/);
+
+      const levels = levelsOf(dialog);
+      expect(levels?.tagName).toBe("OL");
+      const rows = levelRows(dialog);
+      expect(rows.map((row) => row.getAttribute("data-tier"))).toEqual(["1", "2", "3"]);
+      expect(rows.map((row) => row.getAttribute("data-reached"))).toEqual(["true", "true", "false"]);
+      expect(textOf(rows[0])).toContain("Nivel 1");
+      expect(textOf(rows[0])).toContain("1 día");
+      expect(textOf(rows[0])).toContain("Conseguido el 01/12/2026");
+      expect(textOf(rows[1])).toContain("Nivel 2");
+      expect(textOf(rows[1])).toContain("9 días");
+      expect(textOf(rows[1])).toContain("Conseguido el 09/12/2026");
+      expect(textOf(rows[2])).toContain("Nivel 3");
+      expect(textOf(rows[2])).toContain("17 días");
+      expect(textOf(rows[2])).toContain("sin conseguir");
+      expect(textOf(rows[2])).not.toMatch(DATE_PATTERN);
+
+      expect(nextRows(dialog)).toEqual([rows[2]]);
+      expect(textOf(rows[2])).toContain("Faltan 7 días");
+
+      expect(clockLineOf(dialog)).toBe("Se actualiza cada día a las 20:00 h.");
     });
 
-    it("shows the points of whole-tea in the ladder and the progress line", async () => {
+    it("drops the old ladder and the old two lines", async () => {
+      renderSection();
+
+      const { dialog } = await openBadge("AdivinanTé: nivel 2 de 3, nuevo");
+
+      expect(dialog.querySelector('[data-slot="badge-ladder"]')).toBeNull();
+      expect(textOf(dialog)).not.toContain("Nivel máximo");
+      expect(textOf(dialog)).not.toContain("Cuenta ");
+      expect(textOf(dialog)).not.toContain("Te faltan");
+    });
+
+    it("shows InTéligenTé in points: the best day, the levels and what is missing", async () => {
       renderSection();
 
       const { dialog } = await openBadge("InTéligenTé: nivel 2 de 3, nuevo");
 
-      const steps = Array.from(ladderOf(dialog)?.querySelectorAll(":scope > li") ?? []);
-      expect(steps.map((step) => step.textContent)).toEqual([
-        expect.stringContaining("1 punto"),
-        expect.stringContaining("401 puntos"),
-        expect.stringContaining("800 puntos"),
-      ]);
-      expect(paragraphsOf(dialog)).toContain("Tu mejor día: 662 puntos. Te faltan 138 para el nivel 3.");
+      expect(textOf(dialog)).toMatch(/Tu mejor día: 662\s*puntos/);
+      const rows = levelRows(dialog);
+      expect(textOf(rows[0])).toContain("1 punto en un día");
+      expect(textOf(rows[1])).toContain("401 puntos en un día");
+      expect(textOf(rows[2])).toContain("800 puntos en un día");
+      expect(rows.map((row) => row.getAttribute("data-reached"))).toEqual(["true", "true", "false"]);
+      expect(textOf(rows[0])).toContain("02/12/2026");
+      expect(textOf(rows[1])).toContain("11/12/2026");
+      expect(nextRows(dialog)).toEqual([rows[2]]);
+      expect(textOf(rows[2])).toContain("Faltan 138 puntos");
     });
 
-    it("shows an outsider only the name and description", async () => {
-      renderSection({ isInsider: false });
+    it("highlights level 1 as the next one of a badge not earned yet", async () => {
+      renderSection();
 
-      const { dialog } = await openBadge("InfusanTé: nivel 1 de 3");
+      const { dialog } = await openBadge("NombranTé: sin conseguir");
 
-      expect(dialog).toHaveAccessibleName("InfusanTé");
-      expect(dialog).toHaveAccessibleDescription("AcertasTé el tipo de té");
-      expect(ladderOf(dialog)).toBeNull();
-      expect(dialog.textContent).not.toContain("Llevas");
-      expect(dialog.textContent).not.toContain("Cuenta cada día");
-      expect(dialog.textContent).not.toContain("desde el");
+      const rows = levelRows(dialog);
+      expect(rows.map((row) => row.getAttribute("data-reached"))).toEqual(["false", "false", "false"]);
+      expect(nextRows(dialog)).toEqual([rows[0]]);
+      expect(textOf(rows[0])).toContain("Falta 1 día");
+      expect(textOf(dialog)).toMatch(/Llevas 0\s*días/);
     });
 
-    it("shows no ladder and no progress line for a single-threshold badge", async () => {
+    it("shows a single-tier badge with one level and no label, no figure and no next level", async () => {
       renderSection();
 
       const { dialog } = await openBadge("ParticipanTé: conseguido");
 
       expect(dialog).toHaveAccessibleName("ParticipanTé");
-      expect(ladderOf(dialog)).toBeNull();
-      expect(dialog.textContent).not.toContain("Llevas");
-      expect(dialog.textContent).not.toContain("Te falta");
-      expect(paragraphsOf(dialog)).toContain("Conseguido el 20 de noviembre. Cuenta al empezar la edición.");
+      const rows = levelRows(dialog);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveAttribute("data-tier", "1");
+      expect(rows[0]).toHaveAttribute("data-reached", "true");
+      expect(textOf(rows[0])).toContain("Nivel 1");
+      expect(textOf(rows[0])).not.toContain("·");
+      expect(textOf(rows[0])).toContain("Conseguido el 01/12/2026");
+      expect(nextRows(dialog)).toEqual([]);
+      expect(textOf(dialog)).not.toContain("Llevas");
+      expect(clockLineOf(dialog)).toBe("Se actualiza al empezar la edición.");
+    });
+
+    it("shows HistorianTé's levels in words, with no figure and no next level", async () => {
+      renderSection();
+
+      const { dialog } = await openBadge("HistorianTé: sin conseguir");
+
+      const rows = levelRows(dialog);
+      expect(textOf(rows[0])).toContain("algo de historia");
+      expect(textOf(rows[1])).toContain("texto con imagen o vídeo");
+      expect(textOf(rows[2])).toContain("tres partes, imagen y vídeo");
+      expect(nextRows(dialog)).toEqual([]);
+      expect(textOf(dialog)).not.toContain("Llevas");
+      expect(clockLineOf(dialog)).toBe("Se actualiza el 24 de diciembre a las 20:00 h.");
+    });
+
+    it("keeps DeTéctive's figure and next level hidden until the names are out", async () => {
+      renderSection();
+
+      const { dialog } = await openBadge("DeTéctive: sin conseguir");
+
+      expect(levelRows(dialog)).toHaveLength(3);
+      expect(nextRows(dialog)).toEqual([]);
+      expect(textOf(dialog)).not.toContain("Llevas");
+      expect(clockLineOf(dialog)).toBe("Se actualiza el 24 de diciembre a las 20:00 h.");
+    });
+
+    it("shows DeTéctive's figure once the names are out, but never a next level", async () => {
+      renderSection({ isActive: true, isFinished: true, isNameReleased: true });
+
+      const { dialog } = await openBadge("DeTéctive: sin conseguir");
+
+      expect(textOf(dialog)).toMatch(/Llevas 0\s*días/);
+      expect(nextRows(dialog)).toEqual([]);
+    });
+
+    it("once the edition is over, keeps the figure and dates, drops the next level and says when it last updated", async () => {
+      renderSection({ isActive: false, isFinished: true, isNameReleased: true });
+
+      const { dialog } = await openBadge("AdivinanTé: nivel 2 de 3, nuevo");
+
+      expect(textOf(dialog)).toMatch(/Llevas 10\s*días/);
+      expect(textOf(levelRows(dialog)[1])).toContain("09/12/2026");
+      expect(nextRows(dialog)).toEqual([]);
+      expect(textOf(dialog)).not.toMatch(/Faltan? /);
+      expect(clockLineOf(dialog)).toBe("Se actualizó por última vez el 24 de diciembre a las 20:00 h.");
+    });
+
+    it("says when ParticipanTé last updated once the edition is over, like every other badge", async () => {
+      renderSection({ isActive: false, isFinished: true, isNameReleased: true });
+
+      const { dialog } = await openBadge("ParticipanTé: conseguido");
+
+      expect(clockLineOf(dialog)).toBe("Se actualizó por última vez el 24 de diciembre a las 20:00 h.");
+    });
+
+    it("takes the clock line's date from the edition, not a fixed one", async () => {
+      renderSection({ lastRevealAt: new Date("2027-01-02T19:00:00Z") });
+
+      const { dialog } = await openBadge("HistorianTé: sin conseguir");
+
+      expect(clockLineOf(dialog)).toBe("Se actualiza el 2 de enero a las 20:00 h.");
+    });
+
+    it("shows someone who does not play the levels with their thresholds, none reached, and nothing else", async () => {
+      renderSection({ badges: [...OUTSIDER_BADGES], earnedCount: 0, isInsider: false });
+
+      const { dialog } = await openBadge("InfusanTé: sin conseguir");
+
+      expect(dialog).toHaveAccessibleName("InfusanTé");
+      expect(dialog).toHaveAccessibleDescription("AcertasTé el tipo de té");
+      const rows = levelRows(dialog);
+      expect(rows).toHaveLength(3);
+      expect(rows.map((row) => row.getAttribute("data-reached"))).toEqual(["false", "false", "false"]);
+      expect(textOf(rows[1])).toContain("9 días");
+      expect(textOf(dialog)).not.toMatch(DATE_PATTERN);
+      expect(nextRows(dialog)).toEqual([]);
+      expect(textOf(dialog)).not.toContain("Llevas");
+      expect(textOf(dialog)).not.toMatch(/Faltan? /);
+      expect(dialog.querySelector('[data-slot="badge-clock-line"]')).toBeNull();
+    });
+
+    it("shows no date to someone who does not play, even on a badge marked as reached", async () => {
+      renderSection({ isInsider: false });
+
+      const { dialog } = await openBadge("InfusanTé: nivel 1 de 3");
+
+      expect(textOf(dialog)).not.toMatch(DATE_PATTERN);
+      expect(dialog.querySelector('[data-slot="badge-clock-line"]')).toBeNull();
     });
 
     it("has no «previous» on the first badge and moves to the next one without closing", async () => {
@@ -438,8 +585,8 @@ describe("BadgeEditionSection", () => {
       expect(dialog).toHaveAttribute("data-slot", "sheet-content");
       expect(dialog).toHaveAttribute("data-side", "bottom");
       expect(dialog).toHaveAccessibleName("AdivinanTé");
-      expect(ladderOf(dialog)).not.toBeNull();
-      expect(paragraphsOf(dialog)).toContain("Llevas 10 días. Te faltan 7 para el nivel 3.");
+      expect(levelRows(dialog)).toHaveLength(3);
+      expect(textOf(levelRows(dialog)[2])).toContain("Faltan 7 días");
 
       await user.keyboard("{Escape}");
       await waitFor(() => {
