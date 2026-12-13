@@ -6,7 +6,10 @@ export interface BadgeProgress {
   isUnseen: boolean;
   key: BadgeKey;
   name: string;
-  /** Days counted so far (1 for an earned single-tier badge); 0 when not earned. */
+  /**
+   * Days counted so far (1 for an earned single-tier badge; the best tea points for InTéligenTé, the story's level for
+   * HistorianTé); 0 when not earned.
+   */
   progress: number;
   /** One threshold per tier, ascending, for this person and edition: [1], or for example [1, 9, 17]. */
   thresholds: ReadonlyArray<number>;

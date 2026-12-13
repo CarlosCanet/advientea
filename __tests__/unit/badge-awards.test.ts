@@ -8,10 +8,12 @@ import {
   type BadgeGuess,
   type BadgeParticipation,
   type BadgeSnapshot,
+  type BadgeStory,
   type BadgeUser,
   type StoredBadge,
   toBadgeWrites,
   toEditionBadgeAwards,
+  toStoryLevel,
 } from "@/lib/badge-awards";
 import { type BadgeKey } from "@/lib/badge-rules";
 
@@ -41,15 +43,34 @@ function makeUser(id: string, role: Role = Role.USER, username = id): BadgeUser 
 
 let participationSequence = 0;
 
-/** An enrolment; `dayNumber` null for one without a day, `userId` null for a guest. */
-function makeParticipation(userId: null | string, dayNumber: null | number): BadgeParticipation {
+/**
+ * An enrolment; `dayNumber` null for one without a day, `userId` null for a guest, `story` null for one without a tea
+ * or without a story.
+ */
+function makeParticipation(
+  userId: null | string,
+  dayNumber: null | number,
+  story: BadgeStory | null = null,
+): BadgeParticipation {
   participationSequence += 1;
   return {
     dayId: dayNumber === null ? null : dayId(dayNumber),
     id: `participation-${String(participationSequence).padStart(4, "0")}`,
+    story,
     userId,
   };
 }
+
+/** A story with the given parts (null for a missing one), images and video. */
+function makeStory(
+  parts: [null | string, null | string, null | string],
+  imageCount = 0,
+  youtubeURL: null | string = null,
+): BadgeStory {
+  return { imageCount, parts, youtubeURL };
+}
+
+const FULL_STORY = makeStory(["Érase una vez", "un té", "que se bebió"], 2, "https://www.youtube.com/watch?v=abc");
 
 let guessSequence = 0;
 
@@ -396,27 +417,7 @@ describe("toEditionBadgeAwards", () => {
       expect(awardOf(awards, "gerente", "guess-days")).toEqual(award("gerente", "guess-days", 2, 2));
     });
 
-    it("`whole-tea` counts a day with name, type and ingredients right in the same guess", () => {
-      const guesses = [makeGuess("gerente", 1, WHOLE_TEA_HIT)];
-
-      const awards = toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), now);
-
-      expect(awardOf(awards, "gerente", "whole-tea")).toEqual(award("gerente", "whole-tea", 1, 1));
-    });
-
-    it("`whole-tea` needs all three, the thresholds included", () => {
-      const guesses = [
-        makeGuess("gerente", 1, { ...NAME_HIT, ...TYPE_HIT }),
-        makeGuess("gerente", 2, { ...WHOLE_TEA_HIT, ingredientsPoints: 124 }),
-        makeGuess("gerente", 3, { ...TYPE_HIT, ...INGREDIENTS_HIT, ...PERSON_HIT }),
-      ];
-
-      const awards = toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), now);
-
-      expect(awardOf(awards, "gerente", "whole-tea")).toBeUndefined();
-    });
-
-    it("`whole-tea` does not add up the three sections hit on different days", () => {
+    it("counts each section on its own day: three sections hit on different days are a day each", () => {
       const guesses = [
         makeGuess("gerente", 1, NAME_HIT),
         makeGuess("gerente", 2, TYPE_HIT),
@@ -425,7 +426,6 @@ describe("toEditionBadgeAwards", () => {
 
       const awards = toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), now);
 
-      expect(awardOf(awards, "gerente", "whole-tea")).toBeUndefined();
       expect(awardOf(awards, "gerente", "tea-name")).toEqual(award("gerente", "tea-name", 1, 1));
       expect(awardOf(awards, "gerente", "tea-type")).toEqual(award("gerente", "tea-type", 1, 1));
       expect(awardOf(awards, "gerente", "ingredients")).toEqual(award("gerente", "ingredients", 1, 1));
@@ -651,7 +651,7 @@ describe("toEditionBadgeAwards", () => {
       );
     });
 
-    describe("`tea-name` and `whole-tea` use 1, 3 and 7 whatever G", () => {
+    describe("`tea-name` uses 1, 3 and 7 whatever G", () => {
       // N = 8 with a day of her own: G = 7, whose thirds (1, 3, 5) would differ from 1, 3, 7.
       const longEdition = makeEdition(8);
       const longParticipations = [
@@ -666,11 +666,11 @@ describe("toEditionBadgeAwards", () => {
         { count: 5, tier: 2 },
         { count: 6, tier: 2 },
         { count: 7, tier: 3 },
-      ] as const)("with $count days they are at tier $tier", ({ count, tier }) => {
+      ] as const)("with $count days it is at tier $tier", ({ count, tier }) => {
         const days = [1, 2, 3, 4, 5, 6, 7].slice(0, count);
         const snapshot = makeSnapshot({
           edition: longEdition,
-          guesses: days.map((dayNumber) => makeGuess("ana", dayNumber, WHOLE_TEA_HIT)),
+          guesses: days.map((dayNumber) => makeGuess("ana", dayNumber, NAME_HIT)),
           participations: longParticipations,
           users: [makeUser("ana")],
         });
@@ -678,7 +678,6 @@ describe("toEditionBadgeAwards", () => {
         const awards = toEditionBadgeAwards(snapshot, at(8, "20:00"));
 
         expect(awardOf(awards, "ana", "tea-name")).toEqual(award("ana", "tea-name", count, tier));
-        expect(awardOf(awards, "ana", "whole-tea")).toEqual(award("ana", "whole-tea", count, tier));
       });
 
       it("with G = 4, three days are tier 2, not the thirds' tier 3", () => {
@@ -692,9 +691,22 @@ describe("toEditionBadgeAwards", () => {
         const awards = toEditionBadgeAwards(snapshot, now);
 
         expect(awardOf(awards, "ana", "tea-name")).toEqual(award("ana", "tea-name", 3, 2));
-        expect(awardOf(awards, "ana", "whole-tea")).toEqual(award("ana", "whole-tea", 3, 2));
         expect(awardOf(awards, "ana", "tea-type")).toEqual(award("ana", "tea-type", 3, 3));
       });
+    });
+
+    it("`whole-tea` counts points, not days: G does not change its thresholds", () => {
+      // Three days at 350 tea points each: the best is 350, tier 1, whatever G.
+      const snapshot = makeSnapshot({
+        edition,
+        guesses: [2, 3, 4].map((dayNumber) => makeGuess("ana", dayNumber, WHOLE_TEA_HIT)),
+        participations: [makeParticipation("ana", 1), ...[2, 3, 4, 5].map((d) => makeParticipation(null, d))],
+        users: [makeUser("ana")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, now), "ana", "whole-tea")).toEqual(
+        award("ana", "whole-tea", 350, 1),
+      );
     });
   });
 
@@ -724,11 +736,12 @@ describe("toEditionBadgeAwards", () => {
       expect(keysOf(awards, "intruso")).toEqual([]);
     });
 
-    it("gives an unenrolled manager the guessing badges, never `participant`, `unguessed-tea` or `daily-leader`", () => {
+    it("gives an unenrolled manager the guessing badges, never `participant`, `unguessed-tea`, `daily-leader` or `story`", () => {
       const guesses = [1, 2, 3].map((dayNumber) =>
         makeGuess("gerente", dayNumber, {
           ...WHOLE_TEA_HIT,
           ...PERSON_HIT,
+          teaNameAnsweredAt: at(dayNumber, "19:50"),
           teaTypeAnsweredAt: at(dayNumber, "08:00"),
         }),
       );
@@ -742,6 +755,7 @@ describe("toEditionBadgeAwards", () => {
         "ingredients",
         "whole-tea",
         "early-guess",
+        "late-guess",
         "author",
       ]);
     });
@@ -1117,14 +1131,446 @@ describe("toEditionBadgeAwards", () => {
     });
   });
 
+  describe("whole-tea by points", () => {
+    // N = 3, every day counted; an unenrolled manager, so G does not matter.
+    const edition = makeEdition(3);
+    const participations = [makeParticipation(null, 1), makeParticipation(null, 2), makeParticipation(null, 3)];
+    const users = [makeUser("gerente", Role.ADMIN)];
+    const now = at(3, "20:00");
+
+    function wholeTeaOf(guesses: Array<BadgeGuess>, when = now): BadgeAward | undefined {
+      return awardOf(
+        toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), when),
+        "gerente",
+        "whole-tea",
+      );
+    }
+
+    it("takes the best day's tea points, neither their sum nor the number of days", () => {
+      const guesses = [
+        makeGuess("gerente", 1, { points: 300 }),
+        makeGuess("gerente", 2, { points: 650 }),
+        makeGuess("gerente", 3, { points: 120 }),
+      ];
+
+      expect(wholeTeaOf(guesses)).toEqual(award("gerente", "whole-tea", 650, 2));
+    });
+
+    it("needs no hit: any tea point counts", () => {
+      expect(wholeTeaOf([makeGuess("gerente", 2, { points: 40, teaNamePoints: 40 })])).toEqual(
+        award("gerente", "whole-tea", 40, 1),
+      );
+    });
+
+    it.each([
+      { points: 1, tier: 1 },
+      { points: 400, tier: 1 },
+      { points: 401, tier: 2 },
+      { points: 799, tier: 2 },
+      { points: 800, tier: 3 },
+    ] as const)("with $points tea points it is at tier $tier", ({ points, tier }) => {
+      expect(wholeTeaOf([makeGuess("gerente", 2, { points })])).toEqual(award("gerente", "whole-tea", points, tier));
+    });
+
+    it("leaves out the person points", () => {
+      expect(wholeTeaOf([makeGuess("gerente", 2, { personPoints: 200, points: 600 })])).toEqual(
+        award("gerente", "whole-tea", 400, 1),
+      );
+      expect(wholeTeaOf([makeGuess("gerente", 2, { personPoints: 200, points: 601 })])).toEqual(
+        award("gerente", "whole-tea", 401, 2),
+      );
+      expect(wholeTeaOf([makeGuess("gerente", 2, { personPoints: 200, points: 1000 })])).toEqual(
+        award("gerente", "whole-tea", 800, 3),
+      );
+    });
+
+    it("takes a null person section as 0 points", () => {
+      expect(wholeTeaOf([makeGuess("gerente", 2, { personPoints: null, points: 500 })])).toEqual(
+        award("gerente", "whole-tea", 500, 2),
+      );
+    });
+
+    it("compares the days without their person points", () => {
+      // Day 1 has the higher total, day 2 the higher tea points.
+      const guesses = [
+        makeGuess("gerente", 1, { personPoints: 200, points: 700 }),
+        makeGuess("gerente", 2, { personPoints: 0, points: 550 }),
+      ];
+
+      expect(wholeTeaOf(guesses)).toEqual(award("gerente", "whole-tea", 550, 2));
+    });
+
+    it("is not given with 0 tea points, even with the person right", () => {
+      const guesses = [makeGuess("gerente", 1, PERSON_HIT), makeGuess("gerente", 2)];
+
+      expect(wholeTeaOf(guesses)).toBeUndefined();
+    });
+
+    it("ignores 2025 rows, whatever their points", () => {
+      expect(wholeTeaOf([makeLegacyGuess("gerente", 1, 900)])).toBeUndefined();
+      expect(wholeTeaOf([makeLegacyGuess("gerente", 1, 900), makeGuess("gerente", 2, { points: 100 })])).toEqual(
+        award("gerente", "whole-tea", 100, 1),
+      );
+    });
+
+    it("ignores a day whose tea is not revealed yet", () => {
+      const guesses = [makeGuess("gerente", 2, { points: 200 }), makeGuess("gerente", 3, { points: 790 })];
+
+      expect(wholeTeaOf(guesses, at(3, "19:59"))).toEqual(award("gerente", "whole-tea", 200, 1));
+      expect(wholeTeaOf(guesses, at(3, "20:00"))).toEqual(award("gerente", "whole-tea", 790, 2));
+    });
+
+    it("ignores a Day row above N", () => {
+      const snapshot = makeSnapshot({
+        days: makeDays(4),
+        edition,
+        guesses: [makeGuess("gerente", 2, { points: 200 }), makeGuess("gerente", 4, { points: 900 })],
+        participations,
+        users,
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, at(4, "21:00")), "gerente", "whole-tea")).toEqual(
+        award("gerente", "whole-tea", 200, 1),
+      );
+    });
+
+    it("reads only the latest attempt of each day", () => {
+      const guesses = [
+        { ...makeGuess("gerente", 2, { points: 900 }), createdAt: at(2, "08:00") },
+        { ...makeGuess("gerente", 2, { points: 100 }), createdAt: at(2, "12:00") },
+      ];
+
+      expect(wholeTeaOf(guesses)).toEqual(award("gerente", "whole-tea", 100, 1));
+    });
+
+    it("ignores a guess on one's own day", () => {
+      const snapshot = makeSnapshot({
+        edition,
+        guesses: [makeGuess("ana", 1, { points: 300 }), makeGuess("ana", 2, { points: 900 })],
+        participations: [makeParticipation(null, 1), makeParticipation("ana", 2), makeParticipation(null, 3)],
+        users: [makeUser("ana")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, now), "ana", "whole-tea")).toEqual(
+        award("ana", "whole-tea", 300, 1),
+      );
+    });
+
+    it("is not given to an unenrolled USER", () => {
+      const snapshot = makeSnapshot({
+        edition,
+        guesses: [makeGuess("intruso", 2, { points: 900 })],
+        participations,
+        users: [makeUser("intruso")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, now), "intruso", "whole-tea")).toBeUndefined();
+    });
+  });
+
+  describe("late-guess", () => {
+    // N = 3, every day counted; an unenrolled manager can guess the three days: the thirds are 1, 2, 3.
+    const edition = makeEdition(3);
+    const participations = [makeParticipation(null, 1), makeParticipation(null, 2), makeParticipation(null, 3)];
+    const users = [makeUser("gerente", Role.ADMIN)];
+    const now = at(3, "20:00");
+
+    function lateOf(guesses: Array<BadgeGuess>, when = now): BadgeAward | undefined {
+      return awardOf(
+        toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), when),
+        "gerente",
+        "late-guess",
+      );
+    }
+
+    it("counts a type hit answered at 19:45 Madrid (18:45Z)", () => {
+      expect(
+        lateOf([makeGuess("gerente", 2, { ...TYPE_HIT, teaTypeAnsweredAt: new Date("2026-12-02T18:45:00Z") })]),
+      ).toEqual(award("gerente", "late-guess", 1, 1));
+    });
+
+    it("does not count a type hit answered at 19:44 Madrid (18:44Z)", () => {
+      expect(
+        lateOf([makeGuess("gerente", 2, { ...TYPE_HIT, teaTypeAnsweredAt: new Date("2026-12-02T18:44:00Z") })]),
+      ).toBeUndefined();
+    });
+
+    it("does not count a type hit answered at 19:44:59 Madrid", () => {
+      expect(
+        lateOf([makeGuess("gerente", 2, { ...TYPE_HIT, teaTypeAnsweredAt: new Date("2026-12-02T18:44:59Z") })]),
+      ).toBeUndefined();
+    });
+
+    it("counts a hit answered at 19:59 Madrid", () => {
+      expect(lateOf([makeGuess("gerente", 2, { ...TYPE_HIT, teaTypeAnsweredAt: at(2, "19:59") })])).toEqual(
+        award("gerente", "late-guess", 1, 1),
+      );
+    });
+
+    it.each([
+      { hit: { ...NAME_HIT, teaNameAnsweredAt: new Date("2026-12-02T18:50:00Z") }, section: "name" },
+      { hit: { ...TYPE_HIT, teaTypeAnsweredAt: new Date("2026-12-02T18:50:00Z") }, section: "type" },
+      {
+        hit: { ...INGREDIENTS_HIT, ingredientsAnsweredAt: new Date("2026-12-02T18:50:00Z") },
+        section: "ingredients",
+      },
+    ])("counts a late $section hit", ({ hit }) => {
+      expect(lateOf([makeGuess("gerente", 2, hit)])).toEqual(award("gerente", "late-guess", 1, 1));
+    });
+
+    it.each([
+      { miss: { teaNameAnsweredAt: at(2, "19:50"), teaNamePoints: 124 }, section: "name" },
+      { miss: { teaTypeAnsweredAt: at(2, "19:50"), teaTypePoints: 99 }, section: "type" },
+      { miss: { ingredientsAnsweredAt: at(2, "19:50"), ingredientsPoints: 124 }, section: "ingredients" },
+    ])("does not count a late $section answer below the hit threshold", ({ miss }) => {
+      expect(lateOf([makeGuess("gerente", 2, miss)])).toBeUndefined();
+    });
+
+    it("never counts the person, even right and with every tea section answered late", () => {
+      expect(
+        lateOf([
+          makeGuess("gerente", 2, {
+            ...PERSON_HIT,
+            ingredientsAnsweredAt: at(2, "19:50"),
+            teaNameAnsweredAt: at(2, "19:50"),
+            teaTypeAnsweredAt: at(2, "19:50"),
+          }),
+        ]),
+      ).toBeUndefined();
+    });
+
+    it("does not count a hit section without an answer time", () => {
+      expect(lateOf([makeGuess("gerente", 2, { ...WHOLE_TEA_HIT })])).toBeUndefined();
+    });
+
+    it("reads each section's own answer time", () => {
+      // The name is right but answered early; the type was answered late but missed.
+      expect(
+        lateOf([
+          makeGuess("gerente", 2, {
+            ...NAME_HIT,
+            teaNameAnsweredAt: at(2, "15:00"),
+            teaTypeAnsweredAt: at(2, "19:50"),
+            teaTypePoints: 0,
+          }),
+        ]),
+      ).toBeUndefined();
+    });
+
+    it("lets one guess count for both early-guess and late-guess", () => {
+      const guesses = [
+        makeGuess("gerente", 2, {
+          ...NAME_HIT,
+          ...TYPE_HIT,
+          teaNameAnsweredAt: at(2, "09:00"),
+          teaTypeAnsweredAt: at(2, "19:50"),
+        }),
+      ];
+
+      const awards = toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), now);
+
+      expect(awardOf(awards, "gerente", "early-guess")).toEqual(award("gerente", "early-guess", 1, 1));
+      expect(awardOf(awards, "gerente", "late-guess")).toEqual(award("gerente", "late-guess", 1, 1));
+    });
+
+    it("counts one per day with a late hit, with the thirds", () => {
+      expect(
+        lateOf([
+          makeGuess("gerente", 1, { ...TYPE_HIT, teaTypeAnsweredAt: at(1, "19:46") }),
+          makeGuess("gerente", 2, {
+            ...NAME_HIT,
+            ...TYPE_HIT,
+            teaNameAnsweredAt: at(2, "19:50"),
+            teaTypeAnsweredAt: at(2, "19:55"),
+          }),
+          makeGuess("gerente", 3, { ...TYPE_HIT, teaTypeAnsweredAt: at(3, "17:00") }),
+        ]),
+      ).toEqual(award("gerente", "late-guess", 2, 2));
+    });
+
+    it("looks only at the latest attempt of each day", () => {
+      const guesses = [
+        { ...makeGuess("gerente", 2, { ...TYPE_HIT, teaTypeAnsweredAt: at(2, "19:50") }), createdAt: at(2, "19:50") },
+        {
+          ...makeGuess("gerente", 2, { teaTypeAnsweredAt: at(2, "19:55"), teaTypePoints: 0 }),
+          createdAt: at(2, "19:55"),
+        },
+      ];
+
+      expect(lateOf(guesses)).toBeUndefined();
+    });
+
+    it("ignores a row without section points", () => {
+      expect(
+        lateOf([makeGuess("gerente", 2, { ...TYPE_HIT, teaNamePoints: null, teaTypeAnsweredAt: at(2, "19:50") })]),
+      ).toBeUndefined();
+    });
+
+    it("does not count a day before its tea reveal", () => {
+      const guesses = [makeGuess("gerente", 3, { ...TYPE_HIT, teaTypeAnsweredAt: at(3, "19:50") })];
+
+      expect(lateOf(guesses, at(3, "19:59"))).toBeUndefined();
+      expect(lateOf(guesses, at(3, "20:00"))).toEqual(award("gerente", "late-guess", 1, 1));
+    });
+
+    it("ignores a guess on one's own day", () => {
+      const snapshot = makeSnapshot({
+        edition,
+        guesses: [makeGuess("ana", 2, { ...TYPE_HIT, teaTypeAnsweredAt: at(2, "19:50") })],
+        participations: [makeParticipation(null, 1), makeParticipation("ana", 2), makeParticipation(null, 3)],
+        users: [makeUser("ana")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, now), "ana", "late-guess")).toBeUndefined();
+    });
+
+    it("is not given to an unenrolled USER", () => {
+      const snapshot = makeSnapshot({
+        edition,
+        guesses: [makeGuess("intruso", 2, { ...TYPE_HIT, teaTypeAnsweredAt: at(2, "19:50") })],
+        participations,
+        users: [makeUser("intruso")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, now), "intruso", "late-guess")).toBeUndefined();
+    });
+
+    it("uses the thirds of G per user: an enrolled user with a day (G = 4) reaches tier 3 with 3 days", () => {
+      const snapshot = makeSnapshot({
+        edition: makeEdition(5),
+        guesses: [2, 3, 4].map((dayNumber) =>
+          makeGuess("ana", dayNumber, { ...TYPE_HIT, teaTypeAnsweredAt: at(dayNumber, "19:50") }),
+        ),
+        participations: [makeParticipation("ana", 1), ...[2, 3, 4, 5].map((d) => makeParticipation(null, d))],
+        users: [makeUser("ana")],
+      });
+
+      expect(awardOf(toEditionBadgeAwards(snapshot, at(5, "20:00")), "ana", "late-guess")).toEqual(
+        award("ana", "late-guess", 3, 3),
+      );
+    });
+  });
+
+  describe("story", () => {
+    // N = 3, the names come out at 20:00 on 3 December. ana owns day 1, the guest day 2 and deinos (an enrolled
+    // manager) day 3; lola is enrolled without a day.
+    const edition = makeEdition(3);
+    const now = at(3, "20:00");
+    const users = [
+      makeUser("ana"),
+      makeUser("deinos", Role.EXECUTEAVE),
+      makeUser("gerente", Role.ADMIN),
+      makeUser("lola"),
+    ];
+
+    function storiesOf(participations: Array<BadgeParticipation>, when = now, days = makeDays(3)): Array<BadgeAward> {
+      return toEditionBadgeAwards(makeSnapshot({ days, edition, participations, users }), when).filter(
+        (item) => item.badgeKey === "story",
+      );
+    }
+
+    it.each([
+      { level: 1, story: makeStory(["Érase una vez", null, null]) },
+      { level: 2, story: makeStory(["Érase una vez", null, null], 1) },
+      { level: 3, story: FULL_STORY },
+    ] as const)("gives an enrolled user the level $level of their story", ({ level, story }) => {
+      const participations = [
+        makeParticipation("ana", 1, story),
+        makeParticipation(null, 2),
+        makeParticipation(null, 3),
+      ];
+
+      expect(storiesOf(participations)).toEqual([award("ana", "story", level, level)]);
+    });
+
+    it("needs no guess from anyone", () => {
+      const participations = [makeParticipation("ana", 1, FULL_STORY), makeParticipation(null, 2)];
+
+      expect(
+        awardOf(toEditionBadgeAwards(makeSnapshot({ edition, participations, users }), now), "ana", "story"),
+      ).toEqual(award("ana", "story", 3, 3));
+    });
+
+    it("waits for the names, even though the day's tea came out before", () => {
+      const participations = [
+        makeParticipation("ana", 1, FULL_STORY),
+        makeParticipation(null, 2),
+        makeParticipation(null, 3),
+      ];
+
+      expect(storiesOf(participations, at(2, "21:00"))).toEqual([]);
+      expect(storiesOf(participations, at(3, "19:59"))).toEqual([]);
+      expect(storiesOf(participations, at(3, "20:00"))).toEqual([award("ana", "story", 3, 3)]);
+    });
+
+    it("is not given for a story without text, or without a story or a tea", () => {
+      const participations = [
+        makeParticipation("ana", 1, makeStory(["  ", "", null], 3, "https://www.youtube.com/watch?v=abc")),
+        makeParticipation(null, 2),
+        makeParticipation("deinos", 3, null),
+      ];
+
+      expect(storiesOf(participations)).toEqual([]);
+    });
+
+    it("is never given to a guest", () => {
+      const participations = [makeParticipation(null, 1, FULL_STORY), makeParticipation(null, 2, FULL_STORY)];
+
+      expect(storiesOf(participations)).toEqual([]);
+    });
+
+    it("is given to an enrolled manager like anyone", () => {
+      const participations = [
+        makeParticipation("ana", 1, makeStory(["Érase una vez", null, null])),
+        makeParticipation(null, 2),
+        makeParticipation("deinos", 3, FULL_STORY),
+      ];
+
+      expect(storiesOf(participations)).toEqual([award("ana", "story", 1, 1), award("deinos", "story", 3, 3)]);
+    });
+
+    it("is not given to an enrolled user without a day", () => {
+      const participations = [
+        makeParticipation(null, 1),
+        makeParticipation(null, 2),
+        makeParticipation(null, 3),
+        makeParticipation("lola", null, FULL_STORY),
+      ];
+
+      expect(storiesOf(participations)).toEqual([]);
+    });
+
+    it("is not given when the user's day is above N", () => {
+      const participations = [
+        makeParticipation(null, 1),
+        makeParticipation(null, 2),
+        makeParticipation(null, 3),
+        makeParticipation("lola", 4, FULL_STORY),
+      ];
+
+      expect(storiesOf(participations, at(4, "21:00"), makeDays(4))).toEqual([]);
+    });
+
+    it("is not given to an account that is not among the snapshot's users", () => {
+      const participations = [
+        makeParticipation("ghost", 1, FULL_STORY),
+        makeParticipation(null, 2),
+        makeParticipation(null, 3),
+      ];
+
+      expect(storiesOf(participations)).toEqual([]);
+    });
+  });
+
   describe("output", () => {
     it("is sorted by userId, then catalogue order, with no tier-0 element", () => {
-      // N = 3, names out. user-a (Alba) owns day 3 and hits everything early on day 1; user-b (Bruno) owns day 2 and
-      // hits only the type, late. Day 1 belongs to a guest. G = 2 for both: thresholds 1, 2, 3.
+      // N = 3, names out. user-a (Alba) owns day 3, has told a full story and hits everything early on day 1; user-b
+      // (Bruno) owns day 2 and hits only the type, in the last minutes. Day 1 belongs to a guest. G = 2 for both:
+      // thresholds 1, 2, 3.
       const snapshot = makeSnapshot({
         edition: makeEdition(3),
         guesses: [
-          makeGuess("user-b", 1, { points: 100, teaTypeAnsweredAt: at(1, "15:00"), teaTypePoints: 100 }),
+          makeGuess("user-b", 1, { points: 100, teaTypeAnsweredAt: at(1, "19:50"), teaTypePoints: 100 }),
           makeGuess("user-a", 1, {
             ...WHOLE_TEA_HIT,
             ...PERSON_HIT,
@@ -1134,7 +1580,11 @@ describe("toEditionBadgeAwards", () => {
             teaTypeAnsweredAt: at(1, "09:00"),
           }),
         ],
-        participations: [makeParticipation(null, 1), makeParticipation("user-b", 2), makeParticipation("user-a", 3)],
+        participations: [
+          makeParticipation(null, 1),
+          makeParticipation("user-b", 2),
+          makeParticipation("user-a", 3, FULL_STORY),
+        ],
         users: [makeUser("user-b", Role.USER, "Bruno"), makeUser("user-a", Role.USER, "Alba")],
       });
 
@@ -1144,15 +1594,80 @@ describe("toEditionBadgeAwards", () => {
         award("user-a", "tea-type", 1, 1),
         award("user-a", "tea-name", 1, 1),
         award("user-a", "ingredients", 1, 1),
-        award("user-a", "whole-tea", 1, 1),
+        award("user-a", "whole-tea", 350, 1),
         award("user-a", "early-guess", 1, 1),
         award("user-a", "author", 1, 1),
         award("user-a", "daily-leader", 1, 1),
+        award("user-a", "story", 3, 3),
         award("user-b", "participant", 1, 1),
         award("user-b", "guess-days", 1, 1),
         award("user-b", "tea-type", 1, 1),
+        award("user-b", "whole-tea", 100, 1),
+        award("user-b", "late-guess", 1, 1),
       ]);
     });
+  });
+});
+
+describe("toStoryLevel", () => {
+  const VIDEO = "https://www.youtube.com/watch?v=abc";
+
+  it("is 0 without a story", () => {
+    expect(toStoryLevel(null)).toBe(0);
+  });
+
+  it.each([
+    { name: "no parts, images or video", story: makeStory([null, null, null]) },
+    { name: "empty parts", story: makeStory(["", "", ""]) },
+    { name: "whitespace-only parts", story: makeStory(["  ", "\n\t", " "]) },
+    { name: "whitespace-only parts, with images and video", story: makeStory([" ", "\n", "\t"], 2, VIDEO) },
+    { name: "only a video", story: makeStory([null, null, null], 0, VIDEO) },
+    { name: "only an image", story: makeStory([null, null, null], 1) },
+    { name: "images and a video, no text", story: makeStory([null, "", null], 4, VIDEO) },
+  ])("is 0 with $name", ({ story }) => {
+    expect(toStoryLevel(story)).toBe(0);
+  });
+
+  it.each([
+    { name: "the first part", story: makeStory(["Érase una vez", null, null]) },
+    { name: "the second part", story: makeStory([null, "Érase una vez", null]) },
+    { name: "the third part", story: makeStory(["", "  ", "Érase una vez"]) },
+    { name: "a part with whitespace around it", story: makeStory(["  Érase una vez \n", null, null]) },
+    { name: "the three parts, no images and no video", story: makeStory(["Uno", "Dos", "Tres"]) },
+    { name: "some text and an empty video", story: makeStory(["Uno", null, null], 0, "") },
+  ])("is 1 with $name", ({ story }) => {
+    expect(toStoryLevel(story)).toBe(1);
+  });
+
+  it.each([
+    { name: "a part and an image", story: makeStory(["Uno", null, null], 1) },
+    { name: "a part and a video", story: makeStory([null, "Dos", null], 0, VIDEO) },
+    { name: "a part, images and a video", story: makeStory([null, null, "Tres"], 3, VIDEO) },
+    { name: "two parts, images and a video", story: makeStory(["Uno", "Dos", null], 2, VIDEO) },
+    {
+      name: "two parts and a whitespace-only one, an image and a video",
+      story: makeStory(["Uno", "Dos", "  "], 1, VIDEO),
+    },
+    { name: "the three parts and an image, no video", story: makeStory(["Uno", "Dos", "Tres"], 1) },
+    { name: "the three parts and an image, an empty video", story: makeStory(["Uno", "Dos", "Tres"], 1, "") },
+    {
+      name: "the three parts and an image, a whitespace-only video",
+      story: makeStory(["Uno", "Dos", "Tres"], 1, "   "),
+    },
+    { name: "the three parts and a video, no image", story: makeStory(["Uno", "Dos", "Tres"], 0, VIDEO) },
+  ])("is 2 with $name", ({ story }) => {
+    expect(toStoryLevel(story)).toBe(2);
+  });
+
+  it.each([
+    { name: "the three parts, an image and a video", story: makeStory(["Uno", "Dos", "Tres"], 1, VIDEO) },
+    { name: "the three parts, several images and a video", story: makeStory(["Uno", "Dos", "Tres"], 5, VIDEO) },
+    {
+      name: "parts and video with whitespace around them",
+      story: makeStory([" Uno ", "Dos\n", "\tTres"], 1, ` ${VIDEO} `),
+    },
+  ])("is 3 with $name", ({ story }) => {
+    expect(toStoryLevel(story)).toBe(3);
   });
 });
 

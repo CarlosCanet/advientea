@@ -1,5 +1,5 @@
 import { Badge, Prisma, UserBadge } from "@/generated/prisma/client";
-import { BadgeAward, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
+import { BadgeAward, BadgeParticipation, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 
@@ -31,6 +31,42 @@ const teaGuessForBadgesSelect = {
   userId: true,
 } satisfies Prisma.TeaGuessSelect;
 
+// Only what HistorianTé reads of the story: its text, its video link and how many images it has, never the images.
+const participationForBadgesSelect = {
+  dayId: true,
+  id: true,
+  tea: {
+    select: {
+      story: {
+        select: {
+          _count: { select: { images: true } },
+          storyPart1: true,
+          storyPart2: true,
+          storyPart3: true,
+          youtubeURL: true,
+        },
+      },
+    },
+  },
+  userId: true,
+} satisfies Prisma.ParticipationSelect;
+
+type ParticipationForBadges = Prisma.ParticipationGetPayload<{ select: typeof participationForBadgesSelect }>;
+
+function toBadgeParticipation({ dayId, id, tea, userId }: ParticipationForBadges): BadgeParticipation {
+  const story = tea?.story ?? null;
+  return {
+    dayId,
+    id,
+    story: story && {
+      imageCount: story._count.images,
+      parts: [story.storyPart1, story.storyPart2, story.storyPart3],
+      youtubeURL: story.youtubeURL,
+    },
+    userId,
+  };
+}
+
 /**
  * Everything the badge rules read about an edition, or null when it does not exist: every stored attempt, not only
  * the latest, and the accounts that are enrolled or have guessed. Plain reads, outside any transaction.
@@ -45,7 +81,7 @@ export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapsh
   }
   const [days, participations, guesses, users] = await Promise.all([
     prisma.day.findMany({ select: { dayNumber: true, id: true }, where: { year } }),
-    prisma.participation.findMany({ select: { dayId: true, id: true, userId: true }, where: { year } }),
+    prisma.participation.findMany({ select: participationForBadgesSelect, where: { year } }),
     prisma.teaGuess.findMany({ select: teaGuessForBadgesSelect, where: { day: { year } } }),
     prisma.user.findMany({
       select: { id: true, role: true, username: true },
@@ -57,7 +93,7 @@ export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapsh
     // As getEditionInfo: the calendar has as many days as enrolments, guests included.
     edition: { lastDayNumber: edition._count.participations, status: edition.status, year: edition.year },
     guesses,
-    participations,
+    participations: participations.map(toBadgeParticipation),
     users,
   };
 }

@@ -25,12 +25,21 @@ const CATALOGUE_2026: ReadonlyArray<string> = [
   "ingredients",
   "whole-tea",
   "early-guess",
+  "late-guess",
   "author",
   "daily-leader",
   "unguessed-tea",
+  "story",
 ];
 
-const THIRDS_KEYS: ReadonlyArray<BadgeKey> = ["guess-days", "tea-type", "ingredients", "early-guess", "author"];
+const THIRDS_KEYS: ReadonlyArray<BadgeKey> = [
+  "guess-days",
+  "tea-type",
+  "ingredients",
+  "early-guess",
+  "late-guess",
+  "author",
+];
 
 const EXPECTED_THRESHOLDS: Record<BadgeKey, "thirds" | ReadonlyArray<number>> = {
   author: "thirds",
@@ -38,14 +47,16 @@ const EXPECTED_THRESHOLDS: Record<BadgeKey, "thirds" | ReadonlyArray<number>> = 
   "early-guess": "thirds",
   "guess-days": "thirds",
   ingredients: "thirds",
+  "late-guess": "thirds",
   participant: [1],
+  story: [1, 2, 3],
   "tea-name": [1, 3, 7],
   "tea-type": "thirds",
   "unguessed-tea": [1],
-  "whole-tea": [1, 3, 7],
+  "whole-tea": [1, 401, 800],
 };
 
-const WAITS_FOR_NAMES: ReadonlyArray<BadgeKey> = ["author", "unguessed-tea"];
+const WAITS_FOR_NAMES: ReadonlyArray<BadgeKey> = ["author", "unguessed-tea", "story"];
 
 function points(overrides: Partial<SectionPoints> = {}): SectionPoints {
   return {
@@ -60,13 +71,13 @@ function points(overrides: Partial<SectionPoints> = {}): SectionPoints {
 const NO_HITS = { ingredients: false, person: false, teaName: false, teaType: false };
 
 describe("BADGE_KEYS", () => {
-  it("lists the ten keys in catalogue order", () => {
+  it("lists the twelve keys in catalogue order", () => {
     expect([...BADGE_KEYS]).toEqual(CATALOGUE_2026);
   });
 
   it("has no repeated key", () => {
     expect(new Set(BADGE_KEYS).size).toBe(BADGE_KEYS.length);
-    expect(BADGE_KEYS).toHaveLength(10);
+    expect(BADGE_KEYS).toHaveLength(12);
   });
 });
 
@@ -79,7 +90,7 @@ describe("BADGE_RULES", () => {
     expect(BADGE_RULES[key as BadgeKey].thresholds).toEqual(thresholds);
   });
 
-  it("uses thirds for exactly the five badges that scale with the days", () => {
+  it("uses thirds for exactly the six badges that scale with the days", () => {
     const thirds = BADGE_KEYS.filter((key) => BADGE_RULES[key].thresholds === "thirds");
     expect([...thirds].sort()).toEqual([...THIRDS_KEYS].sort());
   });
@@ -88,7 +99,7 @@ describe("BADGE_RULES", () => {
     expect(BADGE_RULES[key as BadgeKey].waitsForNames).toBe(WAITS_FOR_NAMES.includes(key as BadgeKey));
   });
 
-  it("makes only author and unguessed-tea wait for the names", () => {
+  it("makes only author, unguessed-tea and story wait for the names", () => {
     const waiting = BADGE_KEYS.filter((key) => BADGE_RULES[key].waitsForNames);
     expect([...waiting].sort()).toEqual([...WAITS_FOR_NAMES].sort());
   });
@@ -100,7 +111,7 @@ describe("EDITION_BADGE_KEYS and toEditionBadgeKeys", () => {
     expect([...EDITION_BADGE_KEYS[2026]]).toEqual(CATALOGUE_2026);
   });
 
-  it("returns the ten keys in order for 2026", () => {
+  it("returns the twelve keys in order for 2026", () => {
     expect([...toEditionBadgeKeys(2026)]).toEqual(CATALOGUE_2026);
   });
 
@@ -265,15 +276,21 @@ describe("toTierThresholds", () => {
     expect([...toTierThresholds(key, 4)]).toEqual([1, 2, 3]);
   });
 
-  it.each<BadgeKey>(["tea-name", "whole-tea"])("gives %s 1, 3, 7 whatever G is", (key) => {
+  it("gives tea-name 1, 3, 7 whatever G is", () => {
     for (const guessableDays of [0, 1, 4, 9, 25, 26, 60]) {
-      expect([...toTierThresholds(key, guessableDays)], `G = ${guessableDays}`).toEqual([1, 3, 7]);
+      expect([...toTierThresholds("tea-name", guessableDays)], `G = ${guessableDays}`).toEqual([1, 3, 7]);
     }
   });
 
-  it("gives daily-leader 1, 2, 3 whatever G is", () => {
+  it("gives whole-tea, counted in points, 1, 401, 800 whatever G is", () => {
     for (const guessableDays of [0, 1, 4, 9, 25, 26, 60]) {
-      expect([...toTierThresholds("daily-leader", guessableDays)], `G = ${guessableDays}`).toEqual([1, 2, 3]);
+      expect([...toTierThresholds("whole-tea", guessableDays)], `G = ${guessableDays}`).toEqual([1, 401, 800]);
+    }
+  });
+
+  it.each<BadgeKey>(["daily-leader", "story"])("gives %s 1, 2, 3 whatever G is", (key) => {
+    for (const guessableDays of [0, 1, 4, 9, 25, 26, 60]) {
+      expect([...toTierThresholds(key, guessableDays)], `G = ${guessableDays}`).toEqual([1, 2, 3]);
     }
   });
 
@@ -328,6 +345,18 @@ describe("toTier", () => {
     [8, 3],
   ])("gives progress %i tier %i with the fixed 1, 3, 7", (progress, tier) => {
     expect(toTier(progress, [1, 3, 7])).toBe(tier);
+  });
+
+  it.each([
+    [0, 0],
+    [1, 1],
+    [400, 1],
+    [401, 2],
+    [799, 2],
+    [800, 3],
+    [1000, 3],
+  ])("gives whole-tea %i points tier %i", (progress, tier) => {
+    expect(toTier(progress, toTierThresholds("whole-tea", 25))).toBe(tier);
   });
 
   it("composes with toTierThresholds", () => {

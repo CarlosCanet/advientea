@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Day, Prisma, User, UserBadge } from "@/generated/prisma/client";
-import { EditionStatus, Role } from "@/generated/prisma/enums";
+import { EditionStatus, Role, TeaType } from "@/generated/prisma/enums";
 import { BadgeAward } from "@/lib/badge-awards";
 import { BADGE_KEYS, BadgeKey, BadgeTier } from "@/lib/badge-rules";
 import {
@@ -104,11 +104,11 @@ describe("dal Badge", () => {
   }
 
   describe("getBadges", () => {
-    it("returns the ten badges of 2026 in catalogue order", async () => {
+    it("returns the twelve badges of 2026 in catalogue order", async () => {
       const badges = await getBadges(2026);
 
       expect(badges.map((badge) => badge.key)).toEqual([...BADGE_KEYS]);
-      expect(badges.map((badge) => badge.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(badges.map((badge) => badge.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
       expect(badges.every((badge) => badge.year === 2026)).toBe(true);
       expect(badges[0]).toMatchObject({ description: "Té inscribisTé en la edición", name: "ParticipanTé" });
     });
@@ -307,6 +307,108 @@ describe("dal Badge", () => {
       expect(snapshot?.participations.find((row) => row.id === participation.id)).toMatchObject({
         dayId: null,
         userId: newcomer.id,
+      });
+    });
+
+    describe("stories", () => {
+      // The 2026 seed gives Deinos (day 1) a tea with a full story and three images, and the guest (day 2) a tea with
+      // a full story and one image; Ñita, Sony and mikoalilla have no tea.
+      async function participationOf(user: User) {
+        return prisma.participation.findFirstOrThrow({ where: { userId: user.id, year: 2026 } });
+      }
+
+      async function storeTea(user: User) {
+        const participation = await participationOf(user);
+        return prisma.tea.create({
+          data: {
+            canReinfuse: false,
+            hasTheine: true,
+            infusionTime: 3,
+            name: "Té de prueba",
+            participationId: participation.id,
+            teaType: TeaType.GREEN,
+            temperature: 80,
+          },
+        });
+      }
+
+      async function storyOf(participationId: string) {
+        const snapshot = await getEditionBadgeSnapshot(2026);
+        const participation = snapshot?.participations.find((row) => row.id === participationId);
+        expect(participation).toBeDefined();
+        return participation?.story;
+      }
+
+      it("carries the parts, the video and the number of images of each story", async () => {
+        const managerParticipation = await participationOf(manager);
+        const guestParticipation = await prisma.participation.findFirstOrThrow({ where: { dayId: day(2).id } });
+
+        expect(await storyOf(managerParticipation.id)).toEqual({
+          imageCount: 3,
+          parts: ["Todo pasó hace tiempo", "Tienes pistas en el nombre", "Cuanto más avanzas, más te pierdes"],
+          youtubeURL: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+        });
+        expect(await storyOf(guestParticipation.id)).toEqual({
+          imageCount: 1,
+          parts: ["Jamás", "Me", "pillarás"],
+          youtubeURL: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+        });
+      });
+
+      it("gives null to a participation without a tea", async () => {
+        const participation = await participationOf(nita);
+
+        expect(await storyOf(participation.id)).toBeNull();
+      });
+
+      it("gives null to a tea without a story", async () => {
+        await storeTea(sony);
+        const participation = await participationOf(sony);
+
+        expect(await storyOf(participation.id)).toBeNull();
+      });
+
+      it("carries missing parts and video as null and no images as 0, whatever onlyMusic says", async () => {
+        const tea = await storeTea(miko);
+        await prisma.storyTea.create({ data: { onlyMusic: true, storyPart2: "Solo la segunda", teaId: tea.id } });
+        const participation = await participationOf(miko);
+
+        expect(await storyOf(participation.id)).toEqual({
+          imageCount: 0,
+          parts: [null, "Solo la segunda", null],
+          youtubeURL: null,
+        });
+      });
+
+      it("counts the images of each story on its own", async () => {
+        const tea = await storeTea(miko);
+        const story = await prisma.storyTea.create({
+          data: { storyPart1: "Uno", storyPart2: "Dos", storyPart3: "Tres", teaId: tea.id },
+        });
+        await prisma.storyImage.createMany({
+          data: [
+            { order: 0, publicId: "advientea-local/2026/teaDay/a", storyTeaId: story.id },
+            { order: 1, publicId: "advientea-local/2026/teaDay/b", storyTeaId: story.id },
+          ],
+        });
+        const participation = await participationOf(miko);
+
+        expect(await storyOf(participation.id)).toEqual({
+          imageCount: 2,
+          parts: ["Uno", "Dos", "Tres"],
+          youtubeURL: null,
+        });
+        expect((await storyOf((await participationOf(manager)).id))?.imageCount).toBe(3);
+      });
+
+      it("gives every participation a story field, null or not", async () => {
+        const snapshot = await getEditionBadgeSnapshot(2026);
+
+        expect(snapshot?.participations).toHaveLength(5);
+        for (const participation of snapshot?.participations ?? []) {
+          expect(participation).toHaveProperty("story");
+        }
+        expect(snapshot?.participations.filter((participation) => participation.story === null)).toHaveLength(3);
       });
     });
   });
@@ -788,7 +890,7 @@ describe("dal Badge", () => {
       expect(outcome).not.toBeInstanceOf(Rollback);
       expect(outcome).toBeInstanceOf(Error);
       expect((outcome as Error).message).toMatch(/Foreign key|P2003|23503/);
-      expect(await prisma.badge.count({ where: { year: 2026 } })).toBe(10);
+      expect(await prisma.badge.count({ where: { year: 2026 } })).toBe(12);
     });
 
     it("lets a catalogue badge with no awards be deleted (rolled back here)", async () => {
@@ -802,7 +904,7 @@ describe("dal Badge", () => {
       );
 
       expect(outcome).toBeInstanceOf(Rollback);
-      expect(await prisma.badge.count({ where: { year: 2026 } })).toBe(10);
+      expect(await prisma.badge.count({ where: { year: 2026 } })).toBe(12);
     });
 
     it("refuses to delete an edition that has awarded badges, and allows it once they are gone", async () => {

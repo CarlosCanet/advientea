@@ -144,7 +144,7 @@ describe("dal Edition", () => {
         await createEdition("Advienté 2026", 2026);
         await grant(first.id, "participant");
         const catalogueBefore = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
-        expect(catalogueBefore).toHaveLength(10);
+        expect(catalogueBefore).toHaveLength(12);
 
         await deleteEdition(2026);
 

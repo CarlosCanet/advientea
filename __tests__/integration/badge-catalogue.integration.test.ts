@@ -15,9 +15,11 @@ const EXPECTED_2026 = [
   { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
   { description: "AcertasTé todo el Té: nombre, tipo e ingredienTés", key: "whole-tea", name: "InTéligenTé" },
   { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
+  { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
   { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
   { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
   { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
+  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
 ];
 
 async function loadCatalogue() {
@@ -66,9 +68,28 @@ describe("Badge catalogue", () => {
     expect(withoutRule).toEqual([]);
   });
 
-  it("stores the ten badges of 2026 with their closed names and descriptions, in order", async () => {
+  it("stores the twelve badges of 2026 with their names and descriptions, in order", async () => {
     const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
 
     expect(rows.map(({ description, key, name }) => ({ description, key, name }))).toEqual(EXPECTED_2026);
+  });
+
+  it("numbers the twelve badges of 2026 with ApuranTé at 8 and HistorianTé last", async () => {
+    const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
+
+    expect(rows.map(({ key, order }) => [order, key])).toEqual([
+      [1, "participant"],
+      [2, "guess-days"],
+      [3, "tea-type"],
+      [4, "tea-name"],
+      [5, "ingredients"],
+      [6, "whole-tea"],
+      [7, "early-guess"],
+      [8, "late-guess"],
+      [9, "author"],
+      [10, "daily-leader"],
+      [11, "unguessed-tea"],
+      [12, "story"],
+    ]);
   });
 });

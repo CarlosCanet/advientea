@@ -32,9 +32,16 @@ const CATALOGUE_2026: ReadonlyArray<BadgeRow> = [
     order: 6,
   },
   { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé", order: 7 },
-  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive", order: 8 },
-  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera", order: 9 },
-  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé", order: 10 },
+  {
+    description: "AcertasTé algo del Té en los últimos 15 minutos",
+    key: "late-guess",
+    name: "ApuranTé",
+    order: 8,
+  },
+  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive", order: 9 },
+  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera", order: 10 },
+  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé", order: 11 },
+  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé", order: 12 },
 ];
 
 const KEYS_IN_ORDER: ReadonlyArray<BadgeKey> = [
@@ -45,13 +52,22 @@ const KEYS_IN_ORDER: ReadonlyArray<BadgeKey> = [
   "ingredients",
   "whole-tea",
   "early-guess",
+  "late-guess",
   "author",
   "daily-leader",
   "unguessed-tea",
+  "story",
 ];
 
-const THIRDS_KEYS: ReadonlyArray<BadgeKey> = ["guess-days", "tea-type", "ingredients", "early-guess", "author"];
-const FIXED_1_3_7_KEYS: ReadonlyArray<BadgeKey> = ["tea-name", "whole-tea"];
+const THIRDS_KEYS: ReadonlyArray<BadgeKey> = [
+  "guess-days",
+  "tea-type",
+  "ingredients",
+  "early-guess",
+  "late-guess",
+  "author",
+];
+const FIXED_1_2_3_KEYS: ReadonlyArray<BadgeKey> = ["daily-leader", "story"];
 const SINGLE_TIER_KEYS: ReadonlyArray<BadgeKey> = ["participant", "unguessed-tea"];
 
 const REACHED_AT = new Date(Date.UTC(2026, 11, 5, 19, 0, 0));
@@ -62,7 +78,7 @@ function userBadge(badgeKey: string, overrides: Partial<Omit<UserBadgeRow, "badg
 
 function shuffled(rows: ReadonlyArray<BadgeRow>): Array<BadgeRow> {
   // A fixed permutation, so the test is deterministic and the input is clearly out of order.
-  const permutation = [7, 2, 9, 0, 5, 3, 8, 1, 6, 4];
+  const permutation = [7, 2, 11, 9, 0, 5, 10, 3, 8, 1, 6, 4];
   return permutation.map((index) => rows[index]);
 }
 
@@ -75,7 +91,7 @@ function byKey(progress: ReadonlyArray<BadgeProgress>, key: BadgeKey): BadgeProg
 }
 
 describe("toBadgeProgress", () => {
-  it("returns the ten badges ordered by order, even when the rows arrive shuffled", () => {
+  it("returns the twelve badges ordered by order, even when the rows arrive shuffled", () => {
     const result = toBadgeProgress({ badges: shuffled(CATALOGUE_2026), guessableDays: 25, userBadges: [] });
 
     expect(result.map((badge) => badge.key)).toEqual(KEYS_IN_ORDER);
@@ -128,7 +144,7 @@ describe("toBadgeProgress", () => {
       userBadges: [userBadge("author", { progress: 9, tier: 2 }), userBadge("unknown-key", { progress: 3, tier: 3 })],
     });
 
-    expect(result).toHaveLength(9);
+    expect(result).toHaveLength(11);
     expect(result.map((badge) => badge.key)).not.toContain("author");
     for (const badge of result) {
       expect(badge.tier).toBe(0);
@@ -192,9 +208,11 @@ describe("toBadgeProgress", () => {
       ["ingredients", 0, 0],
       ["whole-tea", 0, 0],
       ["early-guess", 0, 0],
+      ["late-guess", 0, 0],
       ["author", 0, 0],
       ["daily-leader", 2, 2],
       ["unguessed-tea", 0, 0],
+      ["story", 0, 0],
     ]);
   });
 
@@ -233,19 +251,27 @@ describe("toBadgeProgress", () => {
       expect([...byKey(result, key).thresholds]).toEqual([1, 9, 18]);
     });
 
-    it.each(FIXED_1_3_7_KEYS)("gives %s 1, 3 and 7 whatever the guessable days", (key) => {
+    it("gives tea-name 1, 3 and 7 whatever the guessable days", () => {
       for (const guessableDays of [25, 26, 4]) {
         const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays, userBadges: [] });
 
-        expect([...byKey(result, key).thresholds]).toEqual([1, 3, 7]);
+        expect([...byKey(result, "tea-name").thresholds]).toEqual([1, 3, 7]);
       }
     });
 
-    it("gives daily-leader 1, 2 and 3", () => {
+    it("gives whole-tea, counted in points, 1, 401 and 800 whatever the guessable days", () => {
+      for (const guessableDays of [25, 26, 4]) {
+        const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays, userBadges: [] });
+
+        expect([...byKey(result, "whole-tea").thresholds]).toEqual([1, 401, 800]);
+      }
+    });
+
+    it.each(FIXED_1_2_3_KEYS)("gives %s 1, 2 and 3", (key) => {
       for (const guessableDays of [25, 26]) {
         const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays, userBadges: [] });
 
-        expect([...byKey(result, "daily-leader").thresholds]).toEqual([1, 2, 3]);
+        expect([...byKey(result, key).thresholds]).toEqual([1, 2, 3]);
       }
     });
 
@@ -271,7 +297,7 @@ describe("toBadgeProgress", () => {
   it("leaves everything at 0 without user badges, as someone outside the edition sees it", () => {
     const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays: 25, userBadges: [] });
 
-    expect(result).toHaveLength(10);
+    expect(result).toHaveLength(12);
     for (const badge of result) {
       expect(badge.tier).toBe(0);
       expect(badge.progress).toBe(0);
@@ -351,7 +377,7 @@ describe("toBadgeProgress", () => {
     it("marks nothing for someone with no user rows, as someone outside the edition sees it", () => {
       const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays: 25, userBadges: [] });
 
-      expect(result.map((badge) => badge.isUnseen)).toEqual(Array.from({ length: 10 }, () => false));
+      expect(result.map((badge) => badge.isUnseen)).toEqual(Array.from({ length: 12 }, () => false));
     });
 
     it("matches each row's seenTier to its own badge", () => {
@@ -372,9 +398,11 @@ describe("toBadgeProgress", () => {
         ["ingredients", false],
         ["whole-tea", false],
         ["early-guess", false],
+        ["late-guess", false],
         ["author", false],
         ["daily-leader", false],
         ["unguessed-tea", false],
+        ["story", false],
       ]);
     });
   });

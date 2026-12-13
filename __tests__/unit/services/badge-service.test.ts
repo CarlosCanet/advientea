@@ -50,9 +50,11 @@ const CATALOGUE_2026: Array<{ description: string; key: string; name: string }> 
     name: "InTéligenTé",
   },
   { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
+  { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
   { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
   { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
   { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
+  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
 ];
 const CATALOGUE_KEYS = CATALOGUE_2026.map((badge) => badge.key);
 
@@ -181,9 +183,9 @@ function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnaps
       },
     ],
     participations: [
-      { dayId: "day-1", id: "participation-ana", userId: "ana-id" },
-      { dayId: "day-2", id: "participation-bea", userId: "bea-id" },
-      { dayId: "day-3", id: "participation-guest", userId: null },
+      { dayId: "day-1", id: "participation-ana", story: null, userId: "ana-id" },
+      { dayId: "day-2", id: "participation-bea", story: null, userId: "bea-id" },
+      { dayId: "day-3", id: "participation-guest", story: null, userId: null },
     ],
     users: [
       { id: "ana-id", role: Role.USER, username: "Ana" },
@@ -197,6 +199,7 @@ const SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2: Array<BadgeAward> = [
   { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "guess-days", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "tea-type", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "whole-tea", progress: 100, tier: 1, userId: "ana-id" },
   { badgeKey: "early-guess", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "daily-leader", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
@@ -528,12 +531,12 @@ describe("getBadgePage", () => {
 
     const [section] = await getBadgePage(ana);
 
-    expect(section.badges).toHaveLength(10);
+    expect(section.badges).toHaveLength(12);
     expect(section.earnedCount).toBe(3);
-    expect(section.badges.filter((badge) => badge.tier === 0)).toHaveLength(7);
+    expect(section.badges.filter((badge) => badge.tier === 0)).toHaveLength(9);
   });
 
-  it("lists the ten badges in the order of Badge, each with its name, description and the viewer's row", async () => {
+  it("lists the twelve badges in the order of Badge, each with its name, description and the viewer's row", async () => {
     databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
     viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
     const participantReached = new Date("2026-12-01T19:00:00Z");
