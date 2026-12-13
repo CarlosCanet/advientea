@@ -132,12 +132,12 @@ export function toProgressLine(badge: Pick<BadgeProgress, "key" | "progress" | "
 const MADRID_DAY_MONTH = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", timeZone: "Europe/Madrid" });
 
 const COUNTS_AT_NAMES_REVEAL = "Cuenta al revelarse los nombres, el último día.";
-const COUNTS_AT_ENROLMENT = "Cuenta al apuntarte a la edición.";
+const COUNTS_AT_EDITION_START = "Cuenta al empezar la edición.";
 const COUNTS_AT_TEA_REVEAL = "Cuenta cada día a las 20:00, al revelarse el té.";
 
 const COUNTS_WHEN: Partial<Record<BadgeKey, string>> = {
   author: COUNTS_AT_NAMES_REVEAL,
-  participant: COUNTS_AT_ENROLMENT,
+  participant: COUNTS_AT_EDITION_START,
   story: COUNTS_AT_NAMES_REVEAL,
   "unguessed-tea": COUNTS_AT_NAMES_REVEAL,
 };

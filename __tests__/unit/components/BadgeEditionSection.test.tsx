@@ -349,7 +349,7 @@ describe("BadgeEditionSection", () => {
       expect(ladderOf(dialog)).toBeNull();
       expect(dialog.textContent).not.toContain("Llevas");
       expect(dialog.textContent).not.toContain("Te falta");
-      expect(paragraphsOf(dialog)).toContain("Conseguido el 20 de noviembre. Cuenta al apuntarte a la edición.");
+      expect(paragraphsOf(dialog)).toContain("Conseguido el 20 de noviembre. Cuenta al empezar la edición.");
     });
 
     it("has no «previous» on the first badge and moves to the next one without closing", async () => {

@@ -18,7 +18,7 @@ const SINGLE_THRESHOLDS = [1] as const;
 
 const DAILY_COUNT = "Cuenta cada día a las 20:00, al revelarse el té.";
 const NAMES_COUNT = "Cuenta al revelarse los nombres, el último día.";
-const ENROL_COUNT = "Cuenta al apuntarte a la edición.";
+const START_COUNT = "Cuenta al empezar la edición.";
 
 // 20:00 in Madrid (UTC+1 in December) on 9 December 2026.
 const DECEMBER_9 = new Date("2026-12-09T19:00:00Z");
@@ -227,7 +227,7 @@ describe("toStatusLine", () => {
           tierReachedAt: new Date("2026-12-01T10:00:00Z"),
         }),
       ),
-    ).toBe(`Conseguido el 1 de diciembre. ${ENROL_COUNT}`);
+    ).toBe(`Conseguido el 1 de diciembre. ${START_COUNT}`);
   });
 
   it("reads the date in Madrid, where 23:30 UTC is already the next day", () => {
@@ -272,10 +272,10 @@ describe("toStatusLine", () => {
     ).toBe(NAMES_COUNT);
   });
 
-  it("says participant counts on enrolment", () => {
+  it("says participant counts when the edition starts", () => {
     expect(
       toStatusLine(badge({ key: "participant", thresholds: SINGLE_THRESHOLDS, tier: 0, tierReachedAt: null })),
-    ).toBe(ENROL_COUNT);
+    ).toBe(START_COUNT);
   });
 
   it.each<BadgeKey>(["guess-days", "tea-type", "tea-name", "ingredients", "early-guess", "late-guess", "daily-leader"])(

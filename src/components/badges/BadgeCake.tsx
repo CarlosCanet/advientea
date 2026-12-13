@@ -29,7 +29,7 @@ interface CakeColours {
 }
 
 // The «pu-erh wrappers» scale: ivory, teal, crimson with gold. Only tier 3 has a trim of its own.
-export const BADGE_CAKE_COLOURS: Record<BadgeCakeState, CakeColours> = {
+export const CAKE_COLOURS: Record<BadgeCakeState, CakeColours> = {
   1: {
     edge: "oklch(0.36 0.02 60)",
     face: "oklch(0.95 0.025 85)",
@@ -99,7 +99,7 @@ export default function BadgeCake({
   year,
 }: Readonly<BadgeCakeProps>) {
   const svgClassName = cn("block size-26 shrink-0 overflow-visible", className);
-  const style = toCakeStyle(BADGE_CAKE_COLOURS[state]);
+  const style = toCakeStyle(CAKE_COLOURS[state]);
 
   if (state === "locked") {
     return (

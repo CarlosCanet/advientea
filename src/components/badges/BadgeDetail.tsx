@@ -5,7 +5,7 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { BADGE_ICONS } from "@/components/badges/badge-icons";
-import BadgeCake, { BADGE_CAKE_COLOURS } from "@/components/badges/BadgeCake";
+import BadgeCake, { CAKE_COLOURS } from "@/components/badges/BadgeCake";
 import BrandText from "@/components/BrandText";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -65,7 +65,10 @@ export default function BadgeDetail({ badges, isInsider, onOpenIndexChange, open
   if (isDesktop) {
     return (
       <Dialog onOpenChange={changeOpen} open={isOpen}>
-        <DialogContent className="gap-5 sm:max-w-md" finalFocus={toFinalFocus}>
+        <DialogContent
+          className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-md"
+          finalFocus={toFinalFocus}
+        >
           {body}
         </DialogContent>
       </Dialog>
@@ -73,7 +76,11 @@ export default function BadgeDetail({ badges, isInsider, onOpenIndexChange, open
   }
   return (
     <Sheet onOpenChange={changeOpen} open={isOpen}>
-      <SheetContent className="gap-5 rounded-t-3xl p-6" finalFocus={toFinalFocus} side="bottom">
+      <SheetContent
+        className="max-h-[85dvh] gap-5 overflow-y-auto rounded-t-3xl p-6"
+        finalFocus={toFinalFocus}
+        side="bottom"
+      >
         {body}
       </SheetContent>
     </Sheet>
@@ -188,7 +195,7 @@ function TierLadder({ badge }: Readonly<{ badge: BadgeProgress }>) {
       <ol className="relative grid grid-cols-3" data-slot="badge-ladder">
         {TIERS.map((tier) => {
           const isReached = tier <= badge.tier;
-          const colours = BADGE_CAKE_COLOURS[tier];
+          const colours = CAKE_COLOURS[tier];
           return (
             <li
               className={cn(
