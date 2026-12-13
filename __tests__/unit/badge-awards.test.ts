@@ -858,11 +858,92 @@ describe("toEditionBadgeAwards", () => {
       expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
     });
 
-    describe("only guesses with the tea answered", () => {
-      it("leaves out a guess that only names the person, and it still counts for `guess-days`", () => {
+    describe("who is in the ranking at the tea reveal", () => {
+      // Day 1's tea is out and day 2's is not: rows made after day 1's reveal exist by then.
+      const afterReveal = at(2, "19:00");
+
+      it("lets in a guess that only names the person, made before 20:00, and it leads when alone", () => {
+        const guesses = [makeGuess("ana", 1, { createdAt: at(1, "19:59"), personPoints: 200, points: 200 })];
+
+        const awards = toEditionBadgeAwards(
+          makeSnapshot({ edition, guesses, participations, users: [ana] }),
+          afterReveal,
+        );
+
+        expect(awardOf(awards, "ana", "daily-leader")).toEqual(award("ana", "daily-leader", 1, 1));
+      });
+
+      it.each([
+        { createdAt: at(1, "20:00"), when: "at 20:00" },
+        { createdAt: at(1, "21:30"), when: "after 20:00" },
+        { createdAt: at(2, "10:00"), when: "the next day, before that day's own reveal" },
+      ])("leaves out a first guess made $when: alone, the day has no leader", ({ createdAt }) => {
+        const guesses = [makeGuess("ana", 1, { createdAt, personPoints: 200, points: 200 })];
+
+        const awards = toEditionBadgeAwards(
+          makeSnapshot({ edition, guesses, participations, users: [ana] }),
+          afterReveal,
+        );
+
+        expect(awardOf(awards, "ana", "daily-leader")).toBeUndefined();
+        expect(awardOf(awards, "ana", "guess-days")).toEqual(award("ana", "guess-days", 1, 1));
+      });
+
+      it("leaves out a first guess made after 20:00 and gives the day to whoever was in", () => {
+        // In, ana would lead beto on the username.
+        const guesses = [
+          makeGuess("ana", 1, { createdAt: at(1, "21:00"), personPoints: 200, points: 200 }),
+          makeGuess("beto", 1, { createdAt: at(1, "10:00"), personPoints: 200, points: 200 }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto], afterReveal)).toEqual(["beto"]);
+      });
+
+      it("lets in a user whose first row came before 20:00 though the latest, changing the person, came after", () => {
+        const tea = { teaTypeAnsweredAt: at(1, "12:00"), teaTypePoints: 100 };
+        const guesses = [
+          makeGuess("ana", 1, { ...tea, createdAt: at(1, "12:00"), points: 100 }),
+          makeGuess("ana", 1, { ...tea, createdAt: at(1, "21:00"), personPoints: 200, points: 300 }),
+          makeGuess("beto", 1, { createdAt: at(1, "09:00"), points: 50, teaTypeAnsweredAt: at(1, "09:00") }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto], afterReveal)).toEqual(["ana"]);
+      });
+
+      it("ranks such a user with the latest row's data, not the first row's", () => {
+        // Synthetic tea data, so that the two rows rank differently against beto.
+        const guesses = [
+          makeGuess("ana", 1, { createdAt: at(1, "10:00"), points: 0, teaTypeAnsweredAt: at(1, "10:00") }),
+          makeGuess("ana", 1, {
+            createdAt: at(1, "21:00"),
+            personPoints: 200,
+            points: 300,
+            teaTypeAnsweredAt: at(1, "10:00"),
+            teaTypePoints: 100,
+          }),
+          makeGuess("beto", 1, { createdAt: at(1, "08:00"), points: 50, teaTypeAnsweredAt: at(1, "08:00") }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto], afterReveal)).toEqual(["ana"]);
+      });
+
+      it("ranks a user by the latest attempt, not by an earlier better one", () => {
+        const guesses = [
+          {
+            ...makeGuess("ana", 1, { points: 300, teaTypeAnsweredAt: at(1, "08:00"), teaTypePoints: 100 }),
+            createdAt: at(1, "08:00"),
+          },
+          { ...makeGuess("ana", 1, { personPoints: 200, points: 200 }), createdAt: at(1, "12:00") },
+          makeGuess("beto", 1, { points: 0, teaTypeAnsweredAt: at(1, "19:00") }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
+      });
+
+      it("ranks a guess that only names the person after anyone with a tea time at equal tea points, and it still counts for `guess-days`", () => {
         const guesses = [
           makeGuess("ana", 1, { personPoints: 200, points: 200 }),
-          makeGuess("beto", 1, { points: 0, teaTypeAnsweredAt: at(1, "19:00") }),
+          makeGuess("beto", 1, { createdAt: at(1, "19:59"), points: 0, teaTypeAnsweredAt: at(1, "19:59") }),
         ];
 
         const awards = toEditionBadgeAwards(
@@ -876,43 +957,87 @@ describe("toEditionBadgeAwards", () => {
         expect(awardOf(awards, "ana", "guess-days")).toEqual(award("ana", "guess-days", 1, 1));
       });
 
-      it("leaves out a guess with no tea answer time whatever its tea points", () => {
+      it.each([
+        { answered: { teaNameAnsweredAt: at(1, "19:00") }, section: "name" },
+        { answered: { teaTypeAnsweredAt: at(1, "19:00") }, section: "type" },
+        { answered: { ingredientsAnsweredAt: at(1, "19:00") }, section: "ingredients" },
+      ])(
+        "ranks a guess with only the $section answered ahead of one without a tea time, both with 0 tea points",
+        ({ answered }) => {
+          const guesses = [
+            makeGuess("ana", 1, { personPoints: 200, points: 200 }),
+            makeGuess("beto", 1, { ...answered, points: 0 }),
+          ];
+
+          expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
+        },
+      );
+
+      it("lets a guess that only names the person lead when nobody has tea points or a tea time: the username decides", () => {
         const guesses = [
-          makeGuess("ana", 1, { personPoints: 200, points: 500 }),
-          makeGuess("beto", 1, { points: 50, teaTypeAnsweredAt: at(1, "19:00") }),
+          makeGuess("beto", 1, { personPoints: 200, points: 200 }),
+          makeGuess("ana", 1, { personPoints: 200, points: 200 }),
+          makeGuess("carla", 1, { points: 0 }),
         ];
 
-        expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
+        expect(leadersOf(guesses, [ana, beto, makeUser("carla")])).toEqual(["ana"]);
       });
 
-      it("does not fall back to an earlier attempt when the latest has no tea answer time", () => {
-        const guesses = [
-          {
-            ...makeGuess("ana", 1, { points: 300, teaTypeAnsweredAt: at(1, "08:00"), teaTypePoints: 100 }),
-            createdAt: at(1, "08:00"),
-          },
-          { ...makeGuess("ana", 1, { personPoints: 200, points: 200 }), createdAt: at(1, "12:00") },
-          makeGuess("beto", 1, { points: 0, teaTypeAnsweredAt: at(1, "19:00") }),
-        ];
-
-        expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
-      });
-
-      it("gives a day whose guesses have no tea answer time to nobody", () => {
+      it("without any tea time, ranks by tea points first", () => {
         const guesses = [
           makeGuess("ana", 1, { personPoints: 200, points: 200 }),
           makeGuess("beto", 1, { points: 0 }),
           makeGuess("carla", 1, { personPoints: 200, points: 350 }),
         ];
 
-        expect(leadersOf(guesses, [ana, beto, makeUser("carla")])).toEqual([]);
+        expect(leadersOf(guesses, [ana, beto, makeUser("carla")])).toEqual(["carla"]);
       });
 
-      it("adds no progress for such a day, while the other days still count", () => {
-        // Judged once day 4 is out: day 1 only has guesses naming the person, beto leads days 2 and 4.
+      it("puts the tea points before the tea time: more tea points without a tea time beat fewer with one", () => {
+        // Synthetic: a 2026 row with tea points has a tea time, but the order must not depend on it.
         const guesses = [
+          makeGuess("ana", 1, { personPoints: 200, points: 500 }),
+          makeGuess("beto", 1, { points: 50, teaTypeAnsweredAt: at(1, "19:00") }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto])).toEqual(["ana"]);
+      });
+
+      it("ranks the guesses with a tea time as before: tea points first, then the earlier close", () => {
+        const guesses = [
+          makeGuess("ana", 1, { ingredientsAnsweredAt: at(1, "19:50"), ingredientsPoints: 125, points: 125 }),
+          makeGuess("beto", 1, { points: 125, teaNameAnsweredAt: at(1, "10:00"), teaNamePoints: 125 }),
+          makeGuess("carla", 1, { personPoints: 200, points: 200 }),
+        ];
+
+        expect(leadersOf(guesses, [ana, beto, makeUser("carla")])).toEqual(["beto"]);
+      });
+
+      it("never lets a manager in: a day whose only guesses before 20:00 are managers' has no leader", () => {
+        const guesses = [
+          makeGuess("gerente", 1, { ...WHOLE_TEA_HIT, createdAt: at(1, "08:00"), teaTypeAnsweredAt: at(1, "08:00") }),
+          makeGuess("deinos", 1, { createdAt: at(1, "10:00"), personPoints: 200, points: 200 }),
+          makeGuess("ana", 1, { createdAt: at(1, "21:00"), personPoints: 200, points: 200 }),
+        ];
+        const users = [ana, makeUser("deinos", Role.EXECUTEAVE), makeUser("gerente", Role.ADMIN)];
+
+        expect(leadersOf(guesses, users, afterReveal)).toEqual([]);
+      });
+
+      it("does not let a manager ahead of all take the day from a guess that only names the person", () => {
+        const guesses = [
+          makeGuess("gerente", 1, { ...WHOLE_TEA_HIT, teaTypeAnsweredAt: at(1, "08:00") }),
           makeGuess("ana", 1, { personPoints: 200, points: 200 }),
-          makeGuess("beto", 1, { personPoints: 200, points: 200 }),
+        ];
+
+        expect(leadersOf(guesses, [ana, makeUser("gerente", Role.ADMIN)])).toEqual(["ana"]);
+      });
+
+      it("adds no progress for a day nobody was in, while the other days still count", () => {
+        // Judged once day 4 is out: on day 1 everyone guessed after its reveal; beto leads days 2 and 4.
+        const guesses = [
+          makeGuess("ana", 1, { createdAt: at(1, "20:30"), personPoints: 200, points: 200 }),
+          makeGuess("beto", 1, { createdAt: at(2, "09:00"), personPoints: 200, points: 200 }),
           makeGuess("beto", 2, { points: 100, teaTypeAnsweredAt: at(2, "09:00"), teaTypePoints: 100 }),
           makeGuess("beto", 4, { points: 100, teaTypeAnsweredAt: at(4, "09:00"), teaTypePoints: 100 }),
         ];
@@ -925,29 +1050,6 @@ describe("toEditionBadgeAwards", () => {
         expect(awards.filter((item) => item.badgeKey === "daily-leader")).toEqual([
           award("beto", "daily-leader", 2, 2),
         ]);
-      });
-
-      it.each([
-        { answered: { teaNameAnsweredAt: at(1, "19:00") }, section: "name" },
-        { answered: { teaTypeAnsweredAt: at(1, "19:00") }, section: "type" },
-        { answered: { ingredientsAnsweredAt: at(1, "19:00") }, section: "ingredients" },
-      ])("lets in a guess with only the $section answered, even with 0 tea points", ({ answered }) => {
-        const guesses = [
-          makeGuess("ana", 1, { personPoints: 200, points: 200 }),
-          makeGuess("beto", 1, { ...answered, points: 0 }),
-        ];
-
-        expect(leadersOf(guesses, [ana, beto])).toEqual(["beto"]);
-      });
-
-      it("ranks the guesses that are in as before: tea points first, then the earlier close", () => {
-        const guesses = [
-          makeGuess("ana", 1, { ingredientsAnsweredAt: at(1, "19:50"), ingredientsPoints: 125, points: 125 }),
-          makeGuess("beto", 1, { points: 125, teaNameAnsweredAt: at(1, "10:00"), teaNamePoints: 125 }),
-          makeGuess("carla", 1, { personPoints: 200, points: 200 }),
-        ];
-
-        expect(leadersOf(guesses, [ana, beto, makeUser("carla")])).toEqual(["beto"]);
       });
     });
 

@@ -221,49 +221,70 @@ function toTeaAnsweredAt(guess: BadgeGuess): null | number {
   return times.length > 0 ? Math.max(...times) : null;
 }
 
+/** Whether `instant` falls before the tea reveal of the day whose date is `teaDate` (as `toDateNumber`): 20:00 Madrid. */
+function isBeforeTeaReveal(instant: Date, teaDate: number): boolean {
+  const madrid = toMadridDateTime(instant);
+  const date = toDateNumber(madrid);
+  return date < teaDate || (date === teaDate && madrid.hour < HOURS.TEA);
+}
+
 /**
- * How many days each user tops the daily ranking as it shows at the tea reveal: tea points only (the author's are
- * still hidden then), then the earlier tea answer, then username and id. Mirrors `getDailyRanking` in
- * `ranking-service.ts` before the names reveal (after it, that page adds the author's points and may reorder; the
- * badge keeps the order shown at the tea reveal). Only guesses with a tea section answered take part: one that only
- * names the author was not in that ranking, so a day with nothing else has no leader. Managers hold no place there,
- * so they are left out here too.
+ * How many days each user tops the daily ranking as it stood at the day's tea reveal. Mirrors `getDailyRanking` in
+ * `ranking-service.ts` before the names reveal: tea points only (the author's are still hidden then), then the earlier
+ * tea answer (none goes last), then username and id. A ranked user takes part in a day when any of their attempts on
+ * it was stored before its tea reveal, even one that only names the author; they then rank with their counted guess.
+ * Someone whose first attempt came after the reveal was not in that ranking, and a day nobody entered has no leader.
+ * Managers hold no place there, so they are left out here too. `teaDateByDayId`: each counted day's date.
  */
 function toDailyLeaderDays(
+  guesses: ReadonlyArray<BadgeGuess>,
   countedGuesses: ReadonlyArray<CountedGuess>,
   rankedUsersById: ReadonlyMap<string, BadgeUser>,
+  teaDateByDayId: ReadonlyMap<string, number>,
 ): Map<string, number> {
-  const rankedByDay = new Map<
-    string,
-    Array<{ guess: BadgeGuess; teaAnsweredAt: number; teaPoints: number; user: BadgeUser }>
-  >();
+  const enteredKeys = new Set<string>();
+  for (const guess of guesses) {
+    const teaDate = teaDateByDayId.get(guess.dayId);
+    if (teaDate !== undefined && rankedUsersById.has(guess.userId) && isBeforeTeaReveal(guess.createdAt, teaDate)) {
+      enteredKeys.add(JSON.stringify([guess.userId, guess.dayId]));
+    }
+  }
+  const rankedByDay = new Map<string, Array<{ teaAnsweredAt: null | number; teaPoints: number; user: BadgeUser }>>();
   for (const { guess } of countedGuesses) {
     const user = rankedUsersById.get(guess.userId);
-    const teaAnsweredAt = toTeaAnsweredAt(guess);
-    if (!user || teaAnsweredAt === null) {
+    if (!user || !enteredKeys.has(JSON.stringify([guess.userId, guess.dayId]))) {
       continue;
     }
     const ranked = rankedByDay.get(guess.dayId) ?? [];
     rankedByDay.set(guess.dayId, ranked);
-    ranked.push({
-      guess,
-      teaAnsweredAt,
-      teaPoints: toTeaPoints(guess),
-      user,
-    });
+    ranked.push({ teaAnsweredAt: toTeaAnsweredAt(guess), teaPoints: toTeaPoints(guess), user });
   }
   const leaderDays = new Map<string, number>();
   for (const ranked of rankedByDay.values()) {
     const [leader] = ranked.toSorted(
       (entry1, entry2) =>
         entry2.teaPoints - entry1.teaPoints ||
-        entry1.teaAnsweredAt - entry2.teaAnsweredAt ||
+        compareTeaAnsweredAt(entry1.teaAnsweredAt, entry2.teaAnsweredAt) ||
         entry1.user.username.localeCompare(entry2.user.username, "es", { sensitivity: "base" }) ||
         compareIds(entry1.user.id, entry2.user.id),
     );
     leaderDays.set(leader.user.id, (leaderDays.get(leader.user.id) ?? 0) + 1);
   }
   return leaderDays;
+}
+
+/** The earlier tea answer first; a guess without one goes after any with one. */
+function compareTeaAnsweredAt(answeredAt1: null | number, answeredAt2: null | number): number {
+  if (answeredAt1 === answeredAt2) {
+    return 0;
+  }
+  if (answeredAt1 === null) {
+    return 1;
+  }
+  if (answeredAt2 === null) {
+    return -1;
+  }
+  return answeredAt1 - answeredAt2;
 }
 
 /** The days on which somebody guessed and nobody hit any section, the author included. */
@@ -365,7 +386,7 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
       .filter((user) => enrolledUserIds.has(user.id) && !isManager(user.role))
       .map((user) => [user.id, user]),
   );
-  const leaderDays = toDailyLeaderDays(countedGuesses, rankedUsersById);
+  const leaderDays = toDailyLeaderDays(snapshot.guesses, countedGuesses, rankedUsersById, teaDateByDayId);
   const unguessedDayIds = toUnguessedDayIds(countedGuesses);
 
   const awards: Array<BadgeAward> = [];
