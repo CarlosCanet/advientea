@@ -5,7 +5,7 @@ import { EditionStatus } from "@/generated/prisma/enums";
 export const EDITION_YEAR_MIN = 2024;
 export const EDITION_YEAR_MAX = 2100;
 
-const editionYearSchema = z
+export const editionYearSchema = z
   .number()
   .int("El año debe ser un número entero")
   .min(EDITION_YEAR_MIN, `El año mínimo es ${EDITION_YEAR_MIN}`)
@@ -64,4 +64,8 @@ export const unenrolParticipantSchema = z.object({
 
 export const regenerateGuestLinkSchema = z.object({
   participationId: z.string().min(1),
+});
+
+export const recalculateEditionBadgesSchema = z.object({
+  year: editionYearSchema,
 });

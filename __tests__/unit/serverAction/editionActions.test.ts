@@ -7,6 +7,7 @@ import {
   enrolGuestAction,
   enrolUserAction,
   placeParticipantAction,
+  recalculateEditionBadgesAction,
   regenerateGuestLinkAction,
   swapParticipantsAction,
   unenrolParticipantAction,
@@ -28,6 +29,7 @@ import {
   unplaceParticipant,
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
+import { recalculateEditionBadges } from "@/lib/services/badge-service";
 
 const { captureException, flush } = vi.hoisted(() => ({
   captureException: vi.fn(),
@@ -54,6 +56,7 @@ vi.mock("@/lib/dal", () => ({
   unplaceParticipant: vi.fn(),
 }));
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn() }));
+vi.mock("@/lib/services/badge-service", () => ({ recalculateEditionBadges: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 type PlacedParticipation = Awaited<ReturnType<typeof placeParticipant>>;
@@ -1197,5 +1200,171 @@ describe("regenerateGuestLinkAction", () => {
     const result = await regenerateGuestLinkAction("participation-id");
 
     expect(result).toEqual({ message: "No se pudo crear un enlace nuevo. Inténtalo de nuevo.", success: false });
+  });
+});
+
+describe("recalculateEditionBadgesAction", () => {
+  type SavedBadgeAwards = Awaited<ReturnType<typeof recalculateEditionBadges>>;
+
+  const GENERIC_FAILURE = "No se pudieron recalcular los logros. Inténtalo de nuevo.";
+  const saved = (created: number, raised: number, updated: number): SavedBadgeAwards => ({ created, raised, updated });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.mocked(requireRole).mockResolvedValue({} as Awaited<ReturnType<typeof requireRole>>);
+    vi.mocked(recalculateEditionBadges).mockResolvedValue(saved(3, 2, 5));
+  });
+
+  it("is open to the admin only, not to the calendar manager", async () => {
+    await recalculateEditionBadgesAction(2026);
+
+    expect(requireRole).toHaveBeenCalledTimes(1);
+    expect(requireRole).toHaveBeenCalledWith(Role.ADMIN);
+  });
+
+  it("asks for the role before recalculating anything", async () => {
+    await recalculateEditionBadgesAction(2026);
+
+    expect(vi.mocked(requireRole).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(recalculateEditionBadges).mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    { error: new UnauthenticatedError(), visitor: "someone without a session" },
+    { error: new ForbiddenError(), visitor: "someone without the role" },
+  ])("answers $visitor with the message of the refusal and never recalculates", async ({ error }) => {
+    vi.mocked(requireRole).mockRejectedValue(error);
+
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(result).toEqual({ message: error.message, success: false });
+    expect(recalculateEditionBadges).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it("asks for the role before looking at the year: a refusal wins over a year that is not valid", async () => {
+    const refusal = new ForbiddenError();
+    vi.mocked(requireRole).mockRejectedValue(refusal);
+
+    const result = await recalculateEditionBadgesAction(2026.5);
+
+    expect(result).toEqual({ message: refusal.message, success: false });
+    expect(recalculateEditionBadges).not.toHaveBeenCalled();
+  });
+
+  it("answers without throwing when the role check fails for another reason, and never recalculates", async () => {
+    vi.mocked(requireRole).mockRejectedValue(new Error("connection refused"));
+
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(result).toEqual({ message: GENERIC_FAILURE, success: false });
+    expect(recalculateEditionBadges).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    2026.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    2023,
+    2101,
+    -2026,
+    99999999999,
+    "2026" as unknown as number,
+    undefined as unknown as number,
+    null as unknown as number,
+  ])("refuses the year %j in Spanish without recalculating", async (year) => {
+    const result = await recalculateEditionBadgesAction(year);
+
+    expect(result).toEqual({ message: "El año no es válido.", success: false });
+    expect(recalculateEditionBadges).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([2024, 2100])("accepts the year %i at the edge of the range", async (year) => {
+    const result = await recalculateEditionBadgesAction(year);
+
+    expect(result.success).toBe(true);
+    expect(recalculateEditionBadges).toHaveBeenCalledWith(year);
+  });
+
+  it("recalculates the edition once, refreshes the achievements page and says how many are new and how many go up", async () => {
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(recalculateEditionBadges).toHaveBeenCalledTimes(1);
+    expect(recalculateEditionBadges).toHaveBeenCalledWith(2026);
+    expect(revalidatePath).toHaveBeenCalledTimes(1);
+    expect(revalidatePath).toHaveBeenCalledWith("/achievements");
+    expect(result).toEqual({
+      message: "Logros de 2026 recalculados. Nuevos: 3. Suben de nivel: 2.",
+      success: true,
+    });
+  });
+
+  it("refreshes the page only after the recalculation is done", async () => {
+    await recalculateEditionBadgesAction(2026);
+
+    expect(vi.mocked(recalculateEditionBadges).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(revalidatePath).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("takes the year from the call and the figures from the recalculation, zeros included", async () => {
+    vi.mocked(recalculateEditionBadges).mockResolvedValue(saved(0, 0, 0));
+
+    const result = await recalculateEditionBadgesAction(2031);
+
+    expect(recalculateEditionBadges).toHaveBeenCalledWith(2031);
+    expect(result).toEqual({
+      message: "Logros de 2031 recalculados. Nuevos: 0. Suben de nivel: 0.",
+      success: true,
+    });
+  });
+
+  it("counts as going up only the rows that rise a tier, not every row that changed", async () => {
+    vi.mocked(recalculateEditionBadges).mockResolvedValue(saved(12, 1, 40));
+
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(result).toEqual({
+      message: "Logros de 2026 recalculados. Nuevos: 12. Suben de nivel: 1.",
+      success: true,
+    });
+  });
+
+  it.each([
+    "La edición 2025 no tiene logros.",
+    "La edición 2027 no existe.",
+    "La edición 2026 no está activa: los logros solo se conceden con la edición en marcha.",
+    "Ya hay un recálculo de logros en marcha. Espera unos segundos y vuelve a intentarlo.",
+    "Los datos han cambiado durante el recálculo. Vuelve a intentarlo.",
+  ])("shows the conflict message from the service as it is and reports nothing: %s", async (message) => {
+    vi.mocked(recalculateEditionBadges).mockRejectedValue(new ConflictError(message));
+
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(result).toEqual({ message, success: false });
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalled();
+  });
+
+  it("hides an unexpected error behind a generic message and reports it once", async () => {
+    const failure = new Error("connection refused");
+    vi.mocked(recalculateEditionBadges).mockRejectedValue(failure);
+
+    const result = await recalculateEditionBadgesAction(2026);
+
+    expect(result).toEqual({ message: GENERIC_FAILURE, success: false });
+    expect(result.message).not.toContain("connection refused");
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledOnce();
+    expect(captureException.mock.calls[0][0]).toBe(failure);
   });
 });

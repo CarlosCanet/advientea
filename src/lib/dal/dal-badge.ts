@@ -1,0 +1,146 @@
+import { Badge, Prisma, UserBadge } from "@/generated/prisma/client";
+import { BadgeAward, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
+import { ConflictError } from "@/lib/errors";
+import { prisma } from "@/lib/prisma";
+
+/** First key of the advisory lock that serialises the badge recalculations of an edition; the second is the year. */
+export const BADGE_LOCK_NAMESPACE = 7001;
+
+/** The badge catalogue of an edition in display order; empty when the edition has none. */
+export async function getBadges(year: number): Promise<Array<Badge>> {
+  return prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year } });
+}
+
+/** The badges a user holds in an edition, in the catalogue's order. */
+export async function getUserBadges(userId: string, year: number): Promise<Array<UserBadge>> {
+  return prisma.userBadge.findMany({ orderBy: { badge: { order: "asc" } }, where: { userId, year } });
+}
+
+const teaGuessForBadgesSelect = {
+  createdAt: true,
+  dayId: true,
+  id: true,
+  ingredientsAnsweredAt: true,
+  ingredientsPoints: true,
+  personPoints: true,
+  points: true,
+  teaNameAnsweredAt: true,
+  teaNamePoints: true,
+  teaTypeAnsweredAt: true,
+  teaTypePoints: true,
+  userId: true,
+} satisfies Prisma.TeaGuessSelect;
+
+/**
+ * Everything the badge rules read about an edition, or null when it does not exist: every stored attempt, not only
+ * the latest, and the accounts that are enrolled or have guessed. Plain reads, outside any transaction.
+ */
+export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapshot | null> {
+  const edition = await prisma.edition.findUnique({
+    select: { _count: { select: { participations: true } }, status: true, year: true },
+    where: { year },
+  });
+  if (!edition) {
+    return null;
+  }
+  const [days, participations, guesses, users] = await Promise.all([
+    prisma.day.findMany({ select: { dayNumber: true, id: true }, where: { year } }),
+    prisma.participation.findMany({ select: { dayId: true, id: true, userId: true }, where: { year } }),
+    prisma.teaGuess.findMany({ select: teaGuessForBadgesSelect, where: { day: { year } } }),
+    prisma.user.findMany({
+      select: { id: true, role: true, username: true },
+      where: { OR: [{ participations: { some: { year } } }, { guesses: { some: { day: { year } } } }] },
+    }),
+  ]);
+  return {
+    days,
+    // As getEditionInfo: the calendar has as many days as enrolments, guests included.
+    edition: { lastDayNumber: edition._count.participations, status: edition.status, year: edition.year },
+    guesses,
+    participations,
+    users,
+  };
+}
+
+export type SavedBadgeAwards = { created: number; raised: number; updated: number };
+
+const RECALCULATION_RUNNING = "Ya hay un recálculo de logros en marcha. Espera unos segundos y vuelve a intentarlo.";
+const DATA_CHANGED = "Los datos han cambiado durante el recálculo. Vuelve a intentarlo.";
+
+/**
+ * Merges the badges calculated for an edition into the stored ones in one transaction: tier and progress only go
+ * up, nothing is deleted, and either every write lands or none. Two calls for the same edition never overlap: the
+ * second finds the advisory lock taken and is refused instead of waiting, and no game row is locked.
+ */
+export async function saveBadgeAwards(
+  year: number,
+  awards: ReadonlyArray<BadgeAward>,
+  now: Date,
+): Promise<SavedBadgeAwards> {
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const lock = await tx.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_xact_lock(${BADGE_LOCK_NAMESPACE}::int, ${year}::int) AS "locked"
+        `;
+        if (!lock[0]?.locked) {
+          throw new ConflictError(RECALCULATION_RUNNING);
+        }
+        const stored = await tx.userBadge.findMany({
+          select: { badgeKey: true, progress: true, tier: true, userId: true },
+          where: { year },
+        });
+        const { creates, updates } = toBadgeWrites(stored, awards);
+        if (creates.length > 0) {
+          await tx.userBadge.createMany({
+            data: creates.map((award) => ({
+              awardedAt: now,
+              badgeKey: award.badgeKey,
+              progress: award.progress,
+              tier: award.tier,
+              tierReachedAt: now,
+              userId: award.userId,
+              year,
+            })),
+          });
+        }
+        // One after the other: the transaction holds a single connection.
+        for (const update of updates) {
+          await tx.userBadge.update({
+            data: {
+              progress: update.progress,
+              tier: update.tier,
+              ...(update.isTierRaised ? { tierReachedAt: now } : {}),
+            },
+            where: { userId_year_badgeKey: { badgeKey: update.badgeKey, userId: update.userId, year } },
+          });
+        }
+        return {
+          created: creates.length,
+          raised: updates.filter((update) => update.isTierRaised).length,
+          updated: updates.length,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 5_000, timeout: 15_000 },
+    );
+  } catch (error) {
+    // P2003: an account deleted since the snapshot, a missing edition or a key outside the year's catalogue.
+    // P2025: a stored row whose account was deleted between the read and its update.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2003" || error.code === "P2025")) {
+      throw new ConflictError(DATA_CHANGED);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Marks the tier a user's badge has right now as seen, in one statement so that it never lowers `seenTier`. Without
+ * a row it does nothing. A recalculation that raises the tier between opening the badge and this call gets the new
+ * tier marked as seen too; accepted.
+ */
+export async function markBadgeSeen(userId: string, year: number, badgeKey: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "UserBadge" SET "seenTier" = "tier"
+    WHERE "userId" = ${userId} AND "year" = ${year} AND "badgeKey" = ${badgeKey} AND "seenTier" < "tier"
+  `;
+}

@@ -54,6 +54,8 @@ export async function deleteEdition(year: number): Promise<Edition> {
       if (edition._count.days > 0 || edition._count.participations > 0) {
         throw new ConflictError(`La edición ${year} ya tiene días o inscritos y no puede borrarse.`);
       }
+      // The badges go with the edition; the catalogue (Badge) stays.
+      await tx.userBadge.deleteMany({ where: { year } });
       return tx.edition.delete({ where: { year } });
     });
   } catch (error) {

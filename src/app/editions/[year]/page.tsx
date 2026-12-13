@@ -8,10 +8,12 @@ import EditionWorkspace, {
   EditionParticipant,
   OutsideDay,
 } from "@/components/editions/EditionWorkspace";
+import RecalculateBadgesButton from "@/components/editions/RecalculateBadgesButton";
 import PageContainer from "@/components/PageContainer";
 import { EditionStatus, Role } from "@/generated/prisma/enums";
 import { canEditTea, getDaySchedule } from "@/lib/advientea-rules";
 import { getNow, toDateNumber, toEditionDate, toMadridDateTime } from "@/lib/advientea-time";
+import { toEditionBadgeKeys } from "@/lib/badge-rules";
 import {
   getAllUsers,
   getDaysForEdition,
@@ -151,6 +153,10 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
         }))
     : [];
 
+  // Convenience only: the action authorises the admin and the service demands an active edition.
+  const showsBadgeRecalculation =
+    isAdmin && edition.status === EditionStatus.ACTIVE && toEditionBadgeKeys(year).length > 0;
+
   const enrolledUserIds = new Set(participations.map((participation) => participation.userId));
   const candidates: Array<EditionCandidate> = users
     .filter((user) => !enrolledUserIds.has(user.id))
@@ -179,6 +185,21 @@ export default async function EditionPage({ params }: { params: Promise<{ year: 
         unplaced={unplaced}
         year={year}
       />
+      {showsBadgeRecalculation && (
+        // An active edition always has the phone's fixed bar, and the workspace's spacer for it now sits above this.
+        <section
+          aria-labelledby="edition-badges"
+          className="mb-16 flex flex-col items-start gap-3 rounded-3xl bg-card p-4 text-card-foreground shadow-sm sm:p-5 lg:mb-0"
+        >
+          <h2 className="text-lg font-semibold" id="edition-badges">
+            Logros
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Recalcula los logros con lo revelado hasta ahora. Se puede repetir: nunca baja un nivel.
+          </p>
+          <RecalculateBadgesButton year={year} />
+        </section>
+      )}
     </PageContainer>
   );
 }
