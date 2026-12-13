@@ -216,11 +216,8 @@ model TeaGuess {
 }
 
 model Badge {
-  year        Int
-  key         String
-  name        String
-  description String
-  order       Int
+  year Int
+  key  String
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -228,7 +225,6 @@ model Badge {
   userBadges UserBadge[]
 
   @@id([year, key])
-  @@unique([year, order])
 }
 
 model UserBadge {

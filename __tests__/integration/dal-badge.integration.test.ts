@@ -108,13 +108,10 @@ describe("dal Badge", () => {
   }
 
   describe("getBadges", () => {
-    it("returns the twelve badges of 2026 in catalogue order", async () => {
+    it("returns the twelve keys of 2026, and only the keys, ordered by key", async () => {
       const badges = await getBadges(2026);
 
-      expect(badges.map((badge) => badge.key)).toEqual([...BADGE_KEYS]);
-      expect(badges.map((badge) => badge.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-      expect(badges.every((badge) => badge.year === 2026)).toBe(true);
-      expect(badges[0]).toMatchObject({ description: "Té inscribisTé en la edición", name: "ParticipanTé" });
+      expect(badges).toEqual(BADGE_KEYS.toSorted().map((key) => ({ key })));
     });
 
     it("returns an empty list for a year without a catalogue", async () => {
@@ -144,7 +141,7 @@ describe("dal Badge", () => {
     it("leaves out the user's rows of another edition", async () => {
       await upsertEdition(2025, EditionStatus.ARCHIVED);
       await prisma.badge.create({
-        data: { description: "Solo para este test", key: "participant", name: "ParticipanTé", order: 1, year: 2025 },
+        data: { key: "participant", year: 2025 },
       });
       await grant(nita, "participant", 2025);
       await grant(nita, "tea-type");
@@ -1040,7 +1037,7 @@ describe("dal Badge", () => {
     it("touches only that user's row of that edition and that badge", async () => {
       await upsertEdition(2025, EditionStatus.ARCHIVED);
       await prisma.badge.create({
-        data: { description: "Solo para este test", key: "tea-type", name: "InfusanTé", order: 1, year: 2025 },
+        data: { key: "tea-type", year: 2025 },
       });
       await grantAt(nita, "tea-type", { seenTier: 0, tier: 2 });
       await grantAt(nita, "guess-days", { seenTier: 0, tier: 2 });

@@ -1,4 +1,4 @@
-import { Badge, EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
+import { EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
 import { BadgeAward, BadgeParticipation, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -6,14 +6,14 @@ import { prisma } from "@/lib/prisma";
 /** First key of the advisory lock that serialises the badge recalculations of an edition; the second is the year. */
 export const BADGE_LOCK_NAMESPACE = 7001;
 
-/** The badge catalogue of an edition in display order; empty when the edition has none. */
-export async function getBadges(year: number): Promise<Array<Badge>> {
-  return prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year } });
+/** The badge keys an edition has in the database, by key; empty when it has none. Texts and order live in code. */
+export async function getBadges(year: number): Promise<Array<{ key: string }>> {
+  return prisma.badge.findMany({ orderBy: { key: "asc" }, select: { key: true }, where: { year } });
 }
 
-/** The badges a user holds in an edition, in the catalogue's order. */
+/** The badges a user holds in an edition, by key. */
 export async function getUserBadges(userId: string, year: number): Promise<Array<UserBadge>> {
-  return prisma.userBadge.findMany({ orderBy: { badge: { order: "asc" } }, where: { userId, year } });
+  return prisma.userBadge.findMany({ orderBy: { badgeKey: "asc" }, where: { userId, year } });
 }
 
 const teaGuessForBadgesSelect = {

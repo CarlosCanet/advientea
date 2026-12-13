@@ -1,29 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { BADGE_RULES, EDITION_BADGE_KEYS } from "@/lib/badge-rules";
+import { toEditionBadgeCatalogue } from "@/lib/badge-catalogue";
+import { BADGE_KEYS, BADGE_RULES, EDITION_BADGE_KEYS } from "@/lib/badge-rules";
 import { prisma } from "@/lib/prisma";
 
-// The catalogue comes from the data migrations applied by the global setup, and the per-test reset never touches
-// Badge, so these tests read it exactly as the migrations left it. The rules live in code; this file keeps the two
-// in step, edition by edition: a key missing or left over on either side fails here.
+// The catalogue rows come from the data migrations applied by the global setup, and the per-test reset never touches
+// Badge, so these tests read them exactly as the migrations left them. The database keeps only which badges each
+// edition has; names, descriptions and page order live in the code (`badge-catalogue.ts`, whose texts its unit test
+// checks). This file keeps the database, the code catalogue and the rules in step: a key missing or left over on any
+// side fails here.
 
-const EXPECTED_2026 = [
-  { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
-  { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
-  { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
-  { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
-  { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
-  { description: "AcertasTé todo el Té: nombre, tipo e ingredienTés", key: "whole-tea", name: "InTéligenTé" },
-  { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
-  { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
-  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
-  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
-  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
-  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
-];
-
-async function loadCatalogue() {
-  return prisma.badge.findMany({ orderBy: [{ year: "asc" }, { order: "asc" }] });
+async function loadDatabaseKeys(year: number): Promise<Array<string>> {
+  const rows = await prisma.badge.findMany({ where: { year } });
+  return rows.map((badge) => badge.key).sort();
 }
 
 function toCodeYears(): Array<number> {
@@ -34,62 +23,50 @@ function toCodeYears(): Array<number> {
 
 describe("Badge catalogue", () => {
   it("has rows for exactly the editions the code lists, no more and no fewer", async () => {
-    const catalogue = await loadCatalogue();
+    const catalogue = await prisma.badge.findMany();
     const databaseYears = [...new Set(catalogue.map((badge) => badge.year))].sort((a, b) => a - b);
 
     expect(toCodeYears()).toContain(2026);
     expect(databaseYears).toEqual(toCodeYears());
   });
 
-  it.each(toCodeYears())("lists for %i the same keys as the code, in its order", async (year) => {
-    const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year } });
+  it("stores for 2026 exactly the keys of the code catalogue", async () => {
+    const codeKeys = (toEditionBadgeCatalogue(2026) ?? []).map((entry) => entry.key);
 
-    expect(rows.map((badge) => badge.key)).toEqual([...EDITION_BADGE_KEYS[year]]);
+    expect(codeKeys).toHaveLength(12);
+    expect(await loadDatabaseKeys(2026)).toEqual(codeKeys.toSorted());
   });
 
-  it.each(toCodeYears())("numbers the badges of %i from 1 with no gaps", async (year) => {
-    const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year } });
+  it("lists in the code catalogue of 2026 exactly BADGE_KEYS, in the same order", () => {
+    expect(toEditionBadgeCatalogue(2026)?.map((entry) => entry.key)).toEqual([...BADGE_KEYS]);
+  });
 
-    expect(rows.map((badge) => badge.order)).toEqual(rows.map((_, index) => index + 1));
+  it.each(toCodeYears())("gives %i a code catalogue with the same keys as the database", async (year) => {
+    const codeKeys = (toEditionBadgeCatalogue(year) ?? []).map((entry) => entry.key);
+
+    expect(codeKeys.length).toBeGreaterThan(0);
+    expect(await loadDatabaseKeys(year)).toEqual(codeKeys.toSorted());
   });
 
   it("gives every key in the database a rule in the code", async () => {
-    const catalogue = await loadCatalogue();
+    const catalogue = await prisma.badge.findMany();
     const withoutRule = catalogue.filter((badge) => !Object.hasOwn(BADGE_RULES, badge.key));
 
     expect(withoutRule.map((badge) => `${badge.year}/${badge.key}`)).toEqual([]);
   });
 
-  it("gives every key the code lists for an edition a rule", () => {
-    const withoutRule = toCodeYears().flatMap((year) =>
-      EDITION_BADGE_KEYS[year].filter((key) => !Object.hasOwn(BADGE_RULES, key)).map((key) => `${year}/${key}`),
-    );
+  it("gives every key of the code catalogue of 2026 a rule", () => {
+    const withoutRule = (toEditionBadgeCatalogue(2026) ?? []).filter((entry) => !Object.hasOwn(BADGE_RULES, entry.key));
 
-    expect(withoutRule).toEqual([]);
+    expect(withoutRule.map((entry) => entry.key)).toEqual([]);
   });
 
-  it("stores the twelve badges of 2026 with their names and descriptions, in order", async () => {
-    const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
+  it("keeps in Badge only the year, the key and the timestamps: no name, description or order", async () => {
+    const columns = await prisma.$queryRaw<Array<{ column_name: string }>>`
+      SELECT "column_name" FROM "information_schema"."columns"
+      WHERE "table_schema" = current_schema() AND "table_name" = 'Badge'
+    `;
 
-    expect(rows.map(({ description, key, name }) => ({ description, key, name }))).toEqual(EXPECTED_2026);
-  });
-
-  it("numbers the twelve badges of 2026 with ApuranTé at 8 and HistorianTé last", async () => {
-    const rows = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
-
-    expect(rows.map(({ key, order }) => [order, key])).toEqual([
-      [1, "participant"],
-      [2, "guess-days"],
-      [3, "tea-type"],
-      [4, "tea-name"],
-      [5, "ingredients"],
-      [6, "whole-tea"],
-      [7, "early-guess"],
-      [8, "late-guess"],
-      [9, "author"],
-      [10, "daily-leader"],
-      [11, "unguessed-tea"],
-      [12, "story"],
-    ]);
+    expect(columns.map((column) => column.column_name).sort()).toEqual(["createdAt", "key", "updatedAt", "year"]);
   });
 });

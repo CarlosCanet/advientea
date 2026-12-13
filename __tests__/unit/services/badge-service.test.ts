@@ -2,9 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BadgeAward, BadgeSnapshot } from "@/lib/badge-awards";
+import type { BadgeCatalogueEntry } from "@/lib/badge-catalogue";
 import type { Viewer } from "@/lib/services/edition-access-service";
 
 import { EditionStatus, Role } from "@/generated/prisma/enums";
+import { toEditionBadgeCatalogue } from "@/lib/badge-catalogue";
 import {
   getAllEditions,
   getBadges,
@@ -31,6 +33,15 @@ vi.mock("@/lib/dal", () => ({
   saveBadgeAwards: vi.fn(),
 }));
 
+// The real catalogue unless a test gives more editions one, to see several sections; only 2026 has one in the code.
+vi.mock("@/lib/badge-catalogue", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/badge-catalogue")>();
+  return { ...actual, toEditionBadgeCatalogue: vi.fn(actual.toEditionBadgeCatalogue) };
+});
+
+const { toEditionBadgeCatalogue: toCodeCatalogue } =
+  await vi.importActual<typeof import("@/lib/badge-catalogue")>("@/lib/badge-catalogue");
+
 type LoadedBadge = Awaited<ReturnType<typeof getBadges>>[number];
 type LoadedEdition = Awaited<ReturnType<typeof getAllEditions>>[number];
 type LoadedParticipation = NonNullable<Awaited<ReturnType<typeof getParticipationByUserId>>>;
@@ -38,34 +49,17 @@ type LoadedUserBadge = Awaited<ReturnType<typeof getUserBadges>>[number];
 
 const NOT_ACTIVE_2026 = "La edición 2026 no está activa: los logros solo se conceden con la edición en marcha.";
 
-const CATALOGUE_2026: Array<{ description: string; key: string; name: string }> = [
-  { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
-  { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
-  { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
-  { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
-  { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
-  {
-    description: "AcertasTé todo el Té: nombre, tipo e ingredienTés",
-    key: "whole-tea",
-    name: "InTéligenTé",
-  },
-  { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
-  { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
-  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
-  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
-  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
-  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
-];
+const CATALOGUE_2026: ReadonlyArray<BadgeCatalogueEntry> = toCodeCatalogue(2026) ?? [];
 const CATALOGUE_KEYS = CATALOGUE_2026.map((badge) => badge.key);
 
-function badgeRows(year: number): Array<LoadedBadge> {
-  return CATALOGUE_2026.map((badge, index) => ({
-    ...badge,
-    createdAt: new Date("2026-11-01T00:00:00Z"),
-    order: index + 1,
-    updatedAt: new Date("2026-11-01T00:00:00Z"),
-    year,
-  }));
+/** What the DAL gives: the edition's keys in the database, ordered by key, not in page order. */
+function badgeRows(keys: ReadonlyArray<string> = CATALOGUE_KEYS): Array<LoadedBadge> {
+  return keys.toSorted().map((key) => ({ key }));
+}
+
+/** Gives these editions the 2026 catalogue in the code, and the rest none. */
+function codeHasCatalogue(years: ReadonlyArray<number>) {
+  vi.mocked(toEditionBadgeCatalogue).mockImplementation((year) => (years.includes(year) ? CATALOGUE_2026 : null));
 }
 
 function editionRow(year: number, status: EditionStatus): LoadedEdition {
@@ -111,16 +105,26 @@ function participationOf(userId: string, year: number, dayNumber: null | number)
   } as unknown as LoadedParticipation;
 }
 
-/** The editions in the database; every one with `catalogued` has the 2026 catalogue rows. */
+/**
+ * The editions in the database; every one with `catalogued` has Badge rows, the 2026 keys unless `keys` says
+ * otherwise. Whether the code has a catalogue for it is up to `codeHasCatalogue` (by default, only 2026).
+ */
 function databaseHas(
-  editions: Array<{ catalogued: boolean; lastDayNumber?: number; status: EditionStatus; year: number }>,
+  editions: Array<{
+    catalogued: boolean;
+    keys?: ReadonlyArray<string>;
+    lastDayNumber?: number;
+    status: EditionStatus;
+    year: number;
+  }>,
 ) {
   vi.mocked(getAllEditions).mockResolvedValue(
     [...editions].sort((a, b) => b.year - a.year).map(({ status, year }) => editionRow(year, status)),
   );
-  vi.mocked(getBadges).mockImplementation(async (year) =>
-    editions.some((edition) => edition.year === year && edition.catalogued) ? badgeRows(year) : [],
-  );
+  vi.mocked(getBadges).mockImplementation(async (year) => {
+    const edition = editions.find((candidate) => candidate.year === year && candidate.catalogued);
+    return edition ? badgeRows(edition.keys) : [];
+  });
   vi.mocked(getEditionInfo).mockImplementation(async (year) => {
     const edition = editions.find((candidate) => candidate.year === year);
     if (!edition) {
@@ -215,6 +219,7 @@ const SAVED = { created: 6, raised: 0, updated: 0 };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(toEditionBadgeCatalogue).mockImplementation(toCodeCatalogue);
 });
 
 afterEach(() => {
@@ -345,7 +350,8 @@ describe("getBadgePage", () => {
     expect(await getBadgePage(ana)).toEqual([]);
   });
 
-  it("is an empty list when no edition has rows in Badge", async () => {
+  it("is an empty list when no edition has rows in Badge, even with a catalogue in the code", async () => {
+    codeHasCatalogue([2025, 2026]);
     databaseHas([
       { catalogued: false, status: EditionStatus.ACTIVE, year: 2026 },
       { catalogued: false, status: EditionStatus.ARCHIVED, year: 2025 },
@@ -355,7 +361,30 @@ describe("getBadgePage", () => {
     expect(await getBadgePage(ana)).toEqual([]);
   });
 
+  it("leaves out an edition with rows in Badge but no catalogue in the code", async () => {
+    databaseHas([
+      { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
+      { catalogued: true, status: EditionStatus.ARCHIVED, year: 2025 },
+    ]);
+    viewerEnrolled({ 2025: { dayNumber: 3, userId: "ana-id" }, 2026: { dayNumber: 3, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const sections = await getBadgePage(ana);
+
+    expect(sections.map((section) => section.year)).toEqual([2026]);
+  });
+
+  it("is an empty list when the only edition with rows in Badge has no catalogue in the code", async () => {
+    codeHasCatalogue([]);
+    databaseHas([{ catalogued: true, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 3, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    expect(await getBadgePage(ana)).toEqual([]);
+  });
+
   it("leaves out an edition in preparation even when it has a catalogue", async () => {
+    codeHasCatalogue([2026, 2027]);
     databaseHas([
       { catalogued: true, status: EditionStatus.PREPARING, year: 2027 },
       { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
@@ -369,6 +398,7 @@ describe("getBadgePage", () => {
   });
 
   it("gives one section per catalogued edition, the latest first, active only for the running one", async () => {
+    codeHasCatalogue([2024, 2025, 2026]);
     databaseHas([
       { catalogued: true, status: EditionStatus.ARCHIVED, year: 2025 },
       { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
@@ -384,6 +414,7 @@ describe("getBadgePage", () => {
   });
 
   it("reads each insider edition's rows with the viewer's id and that year", async () => {
+    codeHasCatalogue([2025, 2026]);
     databaseHas([
       { catalogued: true, status: EditionStatus.ARCHIVED, year: 2025 },
       { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
@@ -536,7 +567,7 @@ describe("getBadgePage", () => {
     expect(section.badges.filter((badge) => badge.tier === 0)).toHaveLength(9);
   });
 
-  it("lists the twelve badges in the order of Badge, each with its name, description and the viewer's row", async () => {
+  it("lists the twelve badges in the code's order, with the code's names and descriptions and the viewer's row", async () => {
     databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
     viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
     const participantReached = new Date("2026-12-01T19:00:00Z");
@@ -550,6 +581,7 @@ describe("getBadgePage", () => {
 
     const [section] = await getBadgePage(ana);
 
+    expect(CATALOGUE_2026).toHaveLength(12);
     expect(section.badges.map(({ description, key, name }) => ({ description, key, name }))).toEqual(CATALOGUE_2026);
     expect(badgeOf(section, "participant")).toMatchObject({
       progress: 1,
@@ -560,6 +592,85 @@ describe("getBadgePage", () => {
     expect(badgeOf(section, "tea-type")).toMatchObject({ progress: 10, tier: 2, tierReachedAt: teaTypeReached });
     expect(badgeOf(section, "author")).toMatchObject({ progress: 17, tier: 3, tierReachedAt: authorReached });
     expect(badgeOf(section, "tea-name")).toMatchObject({ progress: 0, tier: 0, tierReachedAt: null });
+  });
+
+  it("follows the code's order, not the key order the database gives", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges.map((badge) => badge.key)).toEqual(CATALOGUE_KEYS);
+    expect(section.badges.map((badge) => badge.key)).not.toEqual(CATALOGUE_KEYS.toSorted());
+  });
+
+  it("takes the new InTéligenTé description from the code", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+
+    const [section] = await getBadgePage(ana);
+
+    expect(badgeOf(section, "whole-tea")).toMatchObject({
+      description: "Tu mejor día en puntos del Té",
+      name: "InTéligenTé",
+    });
+  });
+
+  it("leaves out a key the database has and the code does not", async () => {
+    databaseHas([
+      {
+        catalogued: true,
+        keys: [...CATALOGUE_KEYS, "retired-badge"],
+        lastDayNumber: 25,
+        status: EditionStatus.ACTIVE,
+        year: 2026,
+      },
+    ]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "retired-badge", {
+        progress: 1,
+        tier: 1,
+        tierReachedAt: new Date("2026-12-01T19:00:00Z"),
+      }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges.map((badge) => badge.key)).toEqual(CATALOGUE_KEYS);
+    expect(section.earnedCount).toBe(0);
+  });
+
+  it("leaves out a code entry the database has no row for, keeping the rest in the code's order", async () => {
+    databaseHas([
+      {
+        catalogued: true,
+        keys: CATALOGUE_KEYS.filter((key) => key !== "author" && key !== "late-guess"),
+        lastDayNumber: 25,
+        status: EditionStatus.ACTIVE,
+        year: 2026,
+      },
+    ]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "author", {
+        progress: 17,
+        tier: 3,
+        tierReachedAt: new Date("2026-12-25T19:00:00Z"),
+      }),
+      userBadgeRow("ana-id", 2026, "tea-type", {
+        progress: 9,
+        tier: 2,
+        tierReachedAt: new Date("2026-12-10T19:00:00Z"),
+      }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges.map((badge) => badge.key)).toEqual(
+      CATALOGUE_KEYS.filter((key) => key !== "author" && key !== "late-guess"),
+    );
+    expect(section.earnedCount).toBe(1);
   });
 
   it("marks as unseen the viewer's badges whose current tier has not been opened", async () => {

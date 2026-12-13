@@ -1,3 +1,5 @@
+import type { BadgeCatalogueEntry } from "@/lib/badge-catalogue";
+
 import { type BadgeKey, type BadgeTier, isBadgeKey, toTierThresholds } from "@/lib/badge-rules";
 
 export interface BadgeProgress {
@@ -20,7 +22,8 @@ export interface BadgeProgress {
 }
 
 export interface BadgeProgressInput {
-  badges: ReadonlyArray<{ description: string; key: string; name: string; order: number }>;
+  /** The edition's catalogue, already in page order. */
+  badges: ReadonlyArray<BadgeCatalogueEntry>;
   guessableDays: number;
   userBadges: ReadonlyArray<{
     badgeKey: string;
@@ -33,27 +36,22 @@ export interface BadgeProgressInput {
 
 export function toBadgeProgress(input: BadgeProgressInput): Array<BadgeProgress> {
   const userBadgeByKey = new Map(input.userBadges.map((userBadge) => [userBadge.badgeKey, userBadge]));
-  const badges = input.badges.toSorted((first, second) => first.order - second.order);
-  const progresses: Array<BadgeProgress> = [];
-  for (const badge of badges) {
-    const { key } = badge;
-    if (!isBadgeKey(key)) {
-      continue;
-    }
+  // A key the rules do not know cannot be drawn or given thresholds, whatever the caller's types claim.
+  const badges = input.badges.filter((badge) => isBadgeKey(badge.key));
+  return badges.map(({ description, key, name }) => {
     const userBadge = userBadgeByKey.get(key);
     const tier = userBadge ? toClampedTier(userBadge.tier) : 0;
-    progresses.push({
-      description: badge.description,
+    return {
+      description,
       isUnseen: userBadge !== undefined && tier >= 1 && userBadge.seenTier < tier,
       key,
-      name: badge.name,
+      name,
       progress: userBadge?.progress ?? 0,
       thresholds: toTierThresholds(key, input.guessableDays),
       tier,
       tierReachedAt: userBadge?.tierReachedAt ?? null,
-    });
-  }
-  return progresses;
+    };
+  });
 }
 
 function toClampedTier(tier: number): BadgeTier {

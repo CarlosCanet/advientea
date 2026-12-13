@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import type { BadgeCatalogueEntry } from "@/lib/badge-catalogue";
 import type { BadgeKey } from "@/lib/badge-rules";
 
 import { type BadgeProgress, toBadgeCakeProps, toBadgeProgress } from "@/lib/badge-view";
-
-interface BadgeRow {
-  description: string;
-  key: string;
-  name: string;
-  order: number;
-}
 
 interface UserBadgeRow {
   badgeKey: string;
@@ -19,29 +13,19 @@ interface UserBadgeRow {
   tierReachedAt: Date;
 }
 
-const CATALOGUE_2026: ReadonlyArray<BadgeRow> = [
-  { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé", order: 1 },
-  { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé", order: 2 },
-  { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé", order: 3 },
-  { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé", order: 4 },
-  { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé", order: 5 },
-  {
-    description: "AcertasTé todo el Té: nombre, tipo e ingredienTés",
-    key: "whole-tea",
-    name: "InTéligenTé",
-    order: 6,
-  },
-  { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé", order: 7 },
-  {
-    description: "AcertasTé algo del Té en los últimos 15 minutos",
-    key: "late-guess",
-    name: "ApuranTé",
-    order: 8,
-  },
-  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive", order: 9 },
-  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera", order: 10 },
-  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé", order: 11 },
-  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé", order: 12 },
+const CATALOGUE_2026: ReadonlyArray<BadgeCatalogueEntry> = [
+  { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
+  { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
+  { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
+  { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
+  { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
+  { description: "Tu mejor día en puntos del Té", key: "whole-tea", name: "InTéligenTé" },
+  { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
+  { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
+  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
+  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
+  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
+  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
 ];
 
 const KEYS_IN_ORDER: ReadonlyArray<BadgeKey> = [
@@ -76,7 +60,7 @@ function userBadge(badgeKey: string, overrides: Partial<Omit<UserBadgeRow, "badg
   return { progress: 1, seenTier: 0, tier: 1, tierReachedAt: REACHED_AT, ...overrides, badgeKey };
 }
 
-function shuffled(rows: ReadonlyArray<BadgeRow>): Array<BadgeRow> {
+function shuffled(rows: ReadonlyArray<BadgeCatalogueEntry>): Array<BadgeCatalogueEntry> {
   // A fixed permutation, so the test is deterministic and the input is clearly out of order.
   const permutation = [7, 2, 11, 9, 0, 5, 10, 3, 8, 1, 6, 4];
   return permutation.map((index) => rows[index]);
@@ -91,40 +75,44 @@ function byKey(progress: ReadonlyArray<BadgeProgress>, key: BadgeKey): BadgeProg
 }
 
 describe("toBadgeProgress", () => {
-  it("returns the twelve badges ordered by order, even when the rows arrive shuffled", () => {
-    const result = toBadgeProgress({ badges: shuffled(CATALOGUE_2026), guessableDays: 25, userBadges: [] });
+  it("returns the twelve badges in the order of the catalogue it is given", () => {
+    const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays: 25, userBadges: [] });
 
     expect(result.map((badge) => badge.key)).toEqual(KEYS_IN_ORDER);
   });
 
-  it("orders by the order column, not by the catalogue's own order", () => {
-    const badges: Array<BadgeRow> = [
-      { ...CATALOGUE_2026[0], order: 30 },
-      { ...CATALOGUE_2026[1], order: 10 },
-      { ...CATALOGUE_2026[2], order: 20 },
-    ];
+  it("keeps the order it is given and sorts nothing, even when the entries arrive shuffled", () => {
+    const badges = shuffled(CATALOGUE_2026);
 
     const result = toBadgeProgress({ badges, guessableDays: 25, userBadges: [] });
 
-    expect(result.map((badge) => badge.key)).toEqual(["guess-days", "tea-type", "participant"]);
+    expect(result.map((badge) => badge.key)).toEqual(badges.map((badge) => badge.key));
   });
 
-  it("copies name and description from the row as they are", () => {
+  it("returns only the entries it is given, in their order", () => {
+    const badges: Array<BadgeCatalogueEntry> = [CATALOGUE_2026[8], CATALOGUE_2026[0], CATALOGUE_2026[2]];
+
+    const result = toBadgeProgress({ badges, guessableDays: 25, userBadges: [] });
+
+    expect(result.map((badge) => badge.key)).toEqual(["author", "participant", "tea-type"]);
+  });
+
+  it("copies name and description from the entry as they are", () => {
     const result = toBadgeProgress({ badges: CATALOGUE_2026, guessableDays: 25, userBadges: [] });
 
-    for (const row of CATALOGUE_2026) {
-      const badge = byKey(result, row.key as BadgeKey);
-      expect(badge.name).toBe(row.name);
-      expect(badge.description).toBe(row.description);
+    for (const entry of CATALOGUE_2026) {
+      const badge = byKey(result, entry.key);
+      expect(badge.name).toBe(entry.name);
+      expect(badge.description).toBe(entry.description);
     }
   });
 
-  it("ignores a badge row whose key is not a known badge key", () => {
-    const badges: Array<BadgeRow> = [
+  it("ignores an entry whose key is not a known badge key", () => {
+    const badges = [
       ...CATALOGUE_2026,
-      { description: "Ya no existe", key: "retired-badge", name: "RetiradoTé", order: 5 },
-      { description: "Vacía", key: "", name: "VacíoTé", order: 0 },
-    ];
+      { description: "Ya no existe", key: "retired-badge", name: "RetiradoTé" },
+      { description: "Vacía", key: "", name: "VacíoTé" },
+    ] as unknown as ReadonlyArray<BadgeCatalogueEntry>;
 
     const result = toBadgeProgress({
       badges,
@@ -135,7 +123,7 @@ describe("toBadgeProgress", () => {
     expect(result.map((badge) => badge.key)).toEqual(KEYS_IN_ORDER);
   });
 
-  it("ignores a user badge whose key is not among the badge rows", () => {
+  it("ignores a user badge whose key is not among the entries", () => {
     const badges = CATALOGUE_2026.filter((row) => row.key !== "author");
 
     const result = toBadgeProgress({
