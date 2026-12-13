@@ -1,4 +1,5 @@
 export * from "./dal-auth";
+export * from "./dal-badge";
 export * from "./dal-day";
 export * from "./dal-edition";
 export * from "./dal-health";

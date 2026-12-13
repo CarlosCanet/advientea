@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { EditionStatus } from "@/generated/prisma/enums";
 import {
@@ -103,6 +103,117 @@ describe("dal Edition", () => {
 
     it("refuses a year with no edition", async () => {
       await expect(deleteEdition(2031)).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    describe("with badges awarded in the edition", () => {
+      // 2026 is the only year whose catalogue comes from the migrations. A grant in 2025 needs a catalogue row of
+      // its own, and the reset never deletes Badge, so the tests that add one remove it.
+      afterEach(async () => {
+        await prisma.userBadge.deleteMany({ where: { year: 2025 } });
+        await prisma.badge.deleteMany({ where: { year: 2025 } });
+      });
+
+      async function twoAccounts() {
+        const [first, second] = await prisma.user.findMany({ orderBy: { username: "asc" }, take: 2 });
+        return [first, second];
+      }
+
+      async function grant(userId: string, badgeKey: string, year = 2026) {
+        const at = new Date("2026-12-03T20:30:00+01:00");
+        return prisma.userBadge.create({
+          data: { awardedAt: at, badgeKey, progress: 1, tier: 1, tierReachedAt: at, userId, year },
+        });
+      }
+
+      it("deletes an empty edition in preparation together with its badges", async () => {
+        const [first, second] = await twoAccounts();
+        await createEdition("Advienté 2026", 2026);
+        await grant(first.id, "participant");
+        await grant(first.id, "guess-days");
+        await grant(second.id, "participant");
+
+        const deleted = await deleteEdition(2026);
+
+        expect(deleted.year).toBe(2026);
+        expect(await prisma.edition.count({ where: { year: 2026 } })).toBe(0);
+        expect(await prisma.userBadge.count({ where: { year: 2026 } })).toBe(0);
+      });
+
+      it("leaves the catalogue of the edition alone", async () => {
+        const [first] = await twoAccounts();
+        await createEdition("Advienté 2026", 2026);
+        await grant(first.id, "participant");
+        const catalogueBefore = await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } });
+        expect(catalogueBefore).toHaveLength(10);
+
+        await deleteEdition(2026);
+
+        expect(await prisma.badge.findMany({ orderBy: { order: "asc" }, where: { year: 2026 } })).toEqual(
+          catalogueBefore,
+        );
+      });
+
+      it("keeps the badges of the other editions", async () => {
+        const [first, second] = await twoAccounts();
+        await createEdition("Advienté 2026", 2026);
+        await prisma.badge.create({
+          data: { description: "Solo para este test", key: "participant", name: "ParticipanTé", order: 1, year: 2025 },
+        });
+        const kept = [await grant(first.id, "participant", 2025), await grant(second.id, "participant", 2025)];
+        await grant(first.id, "participant");
+
+        await deleteEdition(2026);
+
+        expect(await prisma.userBadge.count({ where: { year: 2026 } })).toBe(0);
+        expect(await prisma.userBadge.findMany({ orderBy: { userId: "asc" }, where: { year: 2025 } })).toEqual(
+          kept.toSorted((a, b) => a.userId.localeCompare(b.userId)),
+        );
+      });
+
+      it("refuses an edition in preparation with a day and keeps its badges", async () => {
+        const [first, second] = await twoAccounts();
+        await createEdition("Advienté 2026", 2026);
+        await prisma.day.create({ data: { dayNumber: 1, year: 2026 } });
+        await grant(first.id, "participant");
+        await grant(second.id, "tea-type");
+        const before = await prisma.userBadge.findMany({ orderBy: { userId: "asc" }, where: { year: 2026 } });
+
+        await expect(deleteEdition(2026)).rejects.toBeInstanceOf(ConflictError);
+
+        expect(await prisma.edition.count({ where: { year: 2026 } })).toBe(1);
+        expect(await prisma.userBadge.findMany({ orderBy: { userId: "asc" }, where: { year: 2026 } })).toEqual(before);
+      });
+
+      it("refuses an edition in preparation with someone enrolled and keeps its badges", async () => {
+        const [first] = await twoAccounts();
+        await createEdition("Advienté 2026", 2026);
+        await prisma.participation.create({ data: { userId: first.id, year: 2026 } });
+        await grant(first.id, "participant");
+        await grant(first.id, "guess-days");
+        const before = await prisma.userBadge.findMany({ orderBy: { badgeKey: "asc" }, where: { year: 2026 } });
+
+        await expect(deleteEdition(2026)).rejects.toBeInstanceOf(ConflictError);
+
+        expect(await prisma.edition.count({ where: { year: 2026 } })).toBe(1);
+        expect(await prisma.userBadge.findMany({ orderBy: { badgeKey: "asc" }, where: { year: 2026 } })).toEqual(
+          before,
+        );
+      });
+
+      it.each([EditionStatus.ACTIVE, EditionStatus.ARCHIVED])(
+        "refuses an empty edition in %s and keeps its badges",
+        async (status) => {
+          const [first] = await twoAccounts();
+          await upsertEdition(2025, EditionStatus.ARCHIVED);
+          await upsertEdition(2026, status);
+          await grant(first.id, "participant");
+
+          await expect(deleteEdition(2026)).rejects.toBeInstanceOf(ConflictError);
+
+          expect(await prisma.edition.count({ where: { year: 2026 } })).toBe(1);
+          expect(await prisma.userBadge.count({ where: { userId: first.id, year: 2026 } })).toBe(1);
+        },
+      );
     });
   });
 

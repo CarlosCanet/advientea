@@ -1,0 +1,635 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { BadgeAward, BadgeSnapshot } from "@/lib/badge-awards";
+import type { Viewer } from "@/lib/services/edition-access-service";
+
+import { EditionStatus, Role } from "@/generated/prisma/enums";
+import {
+  getAllEditions,
+  getBadges,
+  getEditionBadgeSnapshot,
+  getEditionInfo,
+  getParticipationByUserId,
+  getUserBadges,
+  hasParticipation,
+  markBadgeSeen as markBadgeSeenInDal,
+  saveBadgeAwards,
+} from "@/lib/dal";
+import { ConflictError } from "@/lib/errors";
+import { getBadgePage, markBadgeSeen, recalculateEditionBadges } from "@/lib/services/badge-service";
+
+vi.mock("@/lib/dal", () => ({
+  getAllEditions: vi.fn(),
+  getBadges: vi.fn(),
+  getEditionBadgeSnapshot: vi.fn(),
+  getEditionInfo: vi.fn(),
+  getParticipationByUserId: vi.fn(),
+  getUserBadges: vi.fn(),
+  hasParticipation: vi.fn(),
+  markBadgeSeen: vi.fn(),
+  saveBadgeAwards: vi.fn(),
+}));
+
+type LoadedBadge = Awaited<ReturnType<typeof getBadges>>[number];
+type LoadedEdition = Awaited<ReturnType<typeof getAllEditions>>[number];
+type LoadedParticipation = NonNullable<Awaited<ReturnType<typeof getParticipationByUserId>>>;
+type LoadedUserBadge = Awaited<ReturnType<typeof getUserBadges>>[number];
+
+const NOT_ACTIVE_2026 = "La edición 2026 no está activa: los logros solo se conceden con la edición en marcha.";
+
+const CATALOGUE_2026: Array<{ description: string; key: string; name: string }> = [
+  { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
+  { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
+  { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
+  { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
+  { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
+  {
+    description: "AcertasTé todo el Té: nombre, tipo e ingredienTés",
+    key: "whole-tea",
+    name: "InTéligenTé",
+  },
+  { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
+  { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
+  { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
+  { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
+];
+const CATALOGUE_KEYS = CATALOGUE_2026.map((badge) => badge.key);
+
+function badgeRows(year: number): Array<LoadedBadge> {
+  return CATALOGUE_2026.map((badge, index) => ({
+    ...badge,
+    createdAt: new Date("2026-11-01T00:00:00Z"),
+    order: index + 1,
+    updatedAt: new Date("2026-11-01T00:00:00Z"),
+    year,
+  }));
+}
+
+function editionRow(year: number, status: EditionStatus): LoadedEdition {
+  return {
+    createdAt: new Date(`${year}-10-01T00:00:00Z`),
+    name: `Advienté ${year}`,
+    status,
+    updatedAt: new Date(`${year}-10-01T00:00:00Z`),
+    year,
+  };
+}
+
+function userBadgeRow(
+  userId: string,
+  year: number,
+  badgeKey: string,
+  values: { progress: number; seenTier?: number; tier: number; tierReachedAt: Date },
+): LoadedUserBadge {
+  return {
+    awardedAt: new Date(`${year}-12-01T19:00:00Z`),
+    badgeKey,
+    createdAt: new Date(`${year}-12-01T19:00:00Z`),
+    progress: values.progress,
+    seenTier: values.seenTier ?? 0,
+    tier: values.tier,
+    tierReachedAt: values.tierReachedAt,
+    updatedAt: values.tierReachedAt,
+    userId,
+    year,
+  };
+}
+
+function participationOf(userId: string, year: number, dayNumber: null | number): LoadedParticipation {
+  const day = dayNumber === null ? null : { dayNumber, id: `day-${year}-${dayNumber}`, year };
+  return {
+    day,
+    dayId: day?.id ?? null,
+    guestName: null,
+    id: `participation-${userId}-${year}`,
+    tea: null,
+    userId,
+    year,
+  } as unknown as LoadedParticipation;
+}
+
+/** The editions in the database; every one with `catalogued` has the 2026 catalogue rows. */
+function databaseHas(
+  editions: Array<{ catalogued: boolean; lastDayNumber?: number; status: EditionStatus; year: number }>,
+) {
+  vi.mocked(getAllEditions).mockResolvedValue(
+    [...editions].sort((a, b) => b.year - a.year).map(({ status, year }) => editionRow(year, status)),
+  );
+  vi.mocked(getBadges).mockImplementation(async (year) =>
+    editions.some((edition) => edition.year === year && edition.catalogued) ? badgeRows(year) : [],
+  );
+  vi.mocked(getEditionInfo).mockImplementation(async (year) => {
+    const edition = editions.find((candidate) => candidate.year === year);
+    if (!edition) {
+      throw new Error(`The edition ${year} does not exist.`);
+    }
+    return { lastDayNumber: edition.lastDayNumber ?? 25, status: edition.status, year };
+  });
+}
+
+/** The viewer's enrolments, by year, kept consistent between `hasParticipation` and `getParticipationByUserId`. */
+function viewerEnrolled(enrolments: Record<number, { dayNumber: null | number; userId: string }>) {
+  vi.mocked(hasParticipation).mockImplementation(
+    async (userId, year) => enrolments[year] !== undefined && enrolments[year].userId === userId,
+  );
+  vi.mocked(getParticipationByUserId).mockImplementation(async (userId, year) => {
+    const enrolment = enrolments[year];
+    return enrolment && enrolment.userId === userId ? participationOf(userId, year, enrolment.dayNumber) : null;
+  });
+}
+
+function badgeOf<Badge extends { key: string }>(section: { badges: Array<Badge> }, key: string): Badge {
+  const badge = section.badges.find((candidate) => candidate.key === key);
+  if (!badge) {
+    throw new Error(`No badge ${key} in the section`);
+  }
+  return badge;
+}
+
+const ana: Viewer = { role: Role.USER, userId: "ana-id" };
+const manager: Viewer = { role: Role.EXECUTEAVE, userId: "manager-id" };
+const admin: Viewer = { role: Role.ADMIN, userId: "admin-id" };
+
+/**
+ * Three days, so G = 2 for someone with a day and the thirds are 1, 2 and 3. Ana holds day 1, Bea day 2 and a
+ * guest day 3. Ana guessed day 2 with the type right at 10:00 Madrid and nothing else.
+ */
+function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnapshot {
+  const answeredAt = new Date("2026-12-02T09:00:00Z");
+  return {
+    days: [
+      { dayNumber: 1, id: "day-1" },
+      { dayNumber: 2, id: "day-2" },
+      { dayNumber: 3, id: "day-3" },
+    ],
+    edition: { lastDayNumber: 3, status, year: 2026 },
+    guesses: [
+      {
+        createdAt: answeredAt,
+        dayId: "day-2",
+        id: "guess-1",
+        ingredientsAnsweredAt: answeredAt,
+        ingredientsPoints: 0,
+        personPoints: 0,
+        points: 100,
+        teaNameAnsweredAt: answeredAt,
+        teaNamePoints: 0,
+        teaTypeAnsweredAt: answeredAt,
+        teaTypePoints: 100,
+        userId: "ana-id",
+      },
+    ],
+    participations: [
+      { dayId: "day-1", id: "participation-ana", userId: "ana-id" },
+      { dayId: "day-2", id: "participation-bea", userId: "bea-id" },
+      { dayId: "day-3", id: "participation-guest", userId: null },
+    ],
+    users: [
+      { id: "ana-id", role: Role.USER, username: "Ana" },
+      { id: "bea-id", role: Role.USER, username: "Bea" },
+    ],
+  };
+}
+
+/** What `smallSnapshot` earns once day 2 has been revealed and before the names are out. */
+const SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2: Array<BadgeAward> = [
+  { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "guess-days", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "tea-type", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "early-guess", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "daily-leader", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
+];
+
+/** What `smallSnapshot` earns before any tea has been revealed: only the enrolments. */
+const SMALL_SNAPSHOT_AWARDS_BEFORE_REVEALS: Array<BadgeAward> = [
+  { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
+];
+
+const SAVED = { created: 6, raised: 0, updated: 0 };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("recalculateEditionBadges", () => {
+  function expectNoDalCall() {
+    for (const dalFunction of [
+      getAllEditions,
+      getBadges,
+      getEditionBadgeSnapshot,
+      getEditionInfo,
+      getParticipationByUserId,
+      getUserBadges,
+      hasParticipation,
+      markBadgeSeenInDal,
+      saveBadgeAwards,
+    ]) {
+      expect(dalFunction).not.toHaveBeenCalled();
+    }
+  }
+
+  it.each([2025, 2027])("rejects %i, which has no catalogue, without calling the DAL", async (year) => {
+    const attempt = recalculateEditionBadges(year, new Date("2026-12-02T21:00:00+01:00"));
+
+    await expect(attempt).rejects.toBeInstanceOf(ConflictError);
+    await expect(attempt).rejects.toThrow(`La edición ${year} no tiene logros.`);
+    expectNoDalCall();
+  });
+
+  it("rejects an edition that does not exist without saving anything", async () => {
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(null);
+
+    const attempt = recalculateEditionBadges(2026, new Date("2026-12-02T21:00:00+01:00"));
+
+    await expect(attempt).rejects.toBeInstanceOf(ConflictError);
+    await expect(attempt).rejects.toThrow("La edición 2026 no existe.");
+    expect(getEditionBadgeSnapshot).toHaveBeenCalledWith(2026);
+    expect(saveBadgeAwards).not.toHaveBeenCalled();
+  });
+
+  it.each([EditionStatus.PREPARING, EditionStatus.ARCHIVED])(
+    "rejects an edition in %s without saving anything",
+    async (status) => {
+      vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot(status));
+
+      const attempt = recalculateEditionBadges(2026, new Date("2026-12-02T21:00:00+01:00"));
+
+      await expect(attempt).rejects.toBeInstanceOf(ConflictError);
+      await expect(attempt).rejects.toThrow(NOT_ACTIVE_2026);
+      expect(getEditionBadgeSnapshot).toHaveBeenCalledWith(2026);
+      expect(saveBadgeAwards).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves the awards of an active edition with the year and the same now, and returns what was saved", async () => {
+    const now = new Date("2026-12-02T21:00:00+01:00");
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
+    vi.mocked(saveBadgeAwards).mockResolvedValue(SAVED);
+
+    const result = await recalculateEditionBadges(2026, now);
+
+    expect(result).toEqual(SAVED);
+    expect(getEditionBadgeSnapshot).toHaveBeenCalledWith(2026);
+    expect(saveBadgeAwards).toHaveBeenCalledOnce();
+    const [year, awards, savedNow] = vi.mocked(saveBadgeAwards).mock.calls[0];
+    expect(year).toBe(2026);
+    expect(awards).toEqual(SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2);
+    expect(savedNow).toBe(now);
+  });
+
+  it("computes the awards at the now it is given: before the first reveal only the enrolments count", async () => {
+    const now = new Date("2026-12-01T19:59:00+01:00");
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
+    vi.mocked(saveBadgeAwards).mockResolvedValue({ created: 2, raised: 0, updated: 0 });
+
+    await recalculateEditionBadges(2026, now);
+
+    const [, awards, savedNow] = vi.mocked(saveBadgeAwards).mock.calls[0];
+    expect(awards).toEqual(SMALL_SNAPSHOT_AWARDS_BEFORE_REVEALS);
+    expect(savedNow).toBe(now);
+  });
+
+  it("lets a ConflictError from the DAL through as it is", async () => {
+    const busy = new ConflictError(
+      "Ya hay un recálculo de logros en marcha. Espera unos segundos y vuelve a intentarlo.",
+    );
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
+    vi.mocked(saveBadgeAwards).mockRejectedValue(busy);
+
+    await expect(recalculateEditionBadges(2026, new Date("2026-12-02T21:00:00+01:00"))).rejects.toBe(busy);
+  });
+
+  it("uses getNow() when no now is given, for the awards and for the save", async () => {
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ADVIENTEA_FAKE_NOW", "2026-12-02T21:00:00+01:00");
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
+    vi.mocked(saveBadgeAwards).mockResolvedValue(SAVED);
+
+    await recalculateEditionBadges(2026);
+
+    const [year, awards, savedNow] = vi.mocked(saveBadgeAwards).mock.calls[0];
+    expect(year).toBe(2026);
+    expect(savedNow).toEqual(new Date("2026-12-02T21:00:00+01:00"));
+    expect(awards).toEqual(SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2);
+  });
+
+  it("uses the faked clock even when it falls before the first reveal", async () => {
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ADVIENTEA_FAKE_NOW", "2026-12-01T19:59:00+01:00");
+    vi.mocked(getEditionBadgeSnapshot).mockResolvedValue(smallSnapshot());
+    vi.mocked(saveBadgeAwards).mockResolvedValue({ created: 2, raised: 0, updated: 0 });
+
+    await recalculateEditionBadges(2026);
+
+    const [, awards, savedNow] = vi.mocked(saveBadgeAwards).mock.calls[0];
+    expect(savedNow).toEqual(new Date("2026-12-01T19:59:00+01:00"));
+    expect(awards).toEqual(SMALL_SNAPSHOT_AWARDS_BEFORE_REVEALS);
+  });
+});
+
+describe("getBadgePage", () => {
+  it("is an empty list without editions", async () => {
+    databaseHas([]);
+    viewerEnrolled({});
+
+    expect(await getBadgePage(ana)).toEqual([]);
+  });
+
+  it("is an empty list when no edition has rows in Badge", async () => {
+    databaseHas([
+      { catalogued: false, status: EditionStatus.ACTIVE, year: 2026 },
+      { catalogued: false, status: EditionStatus.ARCHIVED, year: 2025 },
+    ]);
+    viewerEnrolled({ 2025: { dayNumber: 3, userId: "ana-id" }, 2026: { dayNumber: 3, userId: "ana-id" } });
+
+    expect(await getBadgePage(ana)).toEqual([]);
+  });
+
+  it("leaves out an edition in preparation even when it has a catalogue", async () => {
+    databaseHas([
+      { catalogued: true, status: EditionStatus.PREPARING, year: 2027 },
+      { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
+    ]);
+    viewerEnrolled({ 2026: { dayNumber: 3, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const sections = await getBadgePage(ana);
+
+    expect(sections.map((section) => section.year)).toEqual([2026]);
+  });
+
+  it("gives one section per catalogued edition, the latest first, active only for the running one", async () => {
+    databaseHas([
+      { catalogued: true, status: EditionStatus.ARCHIVED, year: 2025 },
+      { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
+      { catalogued: false, status: EditionStatus.ARCHIVED, year: 2024 },
+    ]);
+    viewerEnrolled({ 2025: { dayNumber: 2, userId: "ana-id" }, 2026: { dayNumber: 3, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const sections = await getBadgePage(ana);
+
+    expect(sections.map((section) => section.year)).toEqual([2026, 2025]);
+    expect(sections.map((section) => section.isActive)).toEqual([true, false]);
+  });
+
+  it("reads each insider edition's rows with the viewer's id and that year", async () => {
+    databaseHas([
+      { catalogued: true, status: EditionStatus.ARCHIVED, year: 2025 },
+      { catalogued: true, status: EditionStatus.ACTIVE, year: 2026 },
+    ]);
+    viewerEnrolled({ 2025: { dayNumber: 2, userId: "ana-id" }, 2026: { dayNumber: 3, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockImplementation(async (userId, year) =>
+      year === 2025
+        ? [
+            userBadgeRow(userId, 2025, "participant", {
+              progress: 1,
+              tier: 1,
+              tierReachedAt: new Date("2025-12-01T19:00:00Z"),
+            }),
+          ]
+        : [],
+    );
+
+    const sections = await getBadgePage(ana);
+
+    expect(vi.mocked(getUserBadges).mock.calls).toEqual(
+      expect.arrayContaining([
+        ["ana-id", 2025],
+        ["ana-id", 2026],
+      ]),
+    );
+    expect(getUserBadges).toHaveBeenCalledTimes(2);
+    expect(sections.map((section) => section.earnedCount)).toEqual([0, 1]);
+  });
+
+  it("shows a USER who does not play the edition every badge at tier 0, without reading any of their rows", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "participant", { progress: 1, tier: 1, tierReachedAt: new Date() }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.isInsider).toBe(false);
+    expect(section.year).toBe(2026);
+    expect(section.earnedCount).toBe(0);
+    expect(section.badges.map((badge) => badge.key)).toEqual(CATALOGUE_KEYS);
+    for (const badge of section.badges) {
+      expect(badge).toMatchObject({ progress: 0, tier: 0, tierReachedAt: null });
+    }
+    expect(getUserBadges).not.toHaveBeenCalled();
+    expect(getParticipationByUserId).not.toHaveBeenCalled();
+  });
+
+  it("gives someone who does not play the thresholds of N - 1 days", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+
+    const [section] = await getBadgePage(ana);
+
+    expect(badgeOf(section, "tea-type").thresholds).toEqual([1, 8, 16]);
+  });
+
+  it.each([
+    { name: "EXECUTEAVE", viewer: manager },
+    { name: "ADMIN", viewer: admin },
+  ])("counts a $name without an enrolment as an insider with the thresholds of N days", async ({ viewer }) => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow(viewer.userId, 2026, "guess-days", {
+        progress: 9,
+        tier: 2,
+        tierReachedAt: new Date("2026-12-09T19:00:00Z"),
+      }),
+    ]);
+
+    const [section] = await getBadgePage(viewer);
+
+    expect(section.isInsider).toBe(true);
+    expect(getUserBadges).toHaveBeenCalledWith(viewer.userId, 2026);
+    expect(badgeOf(section, "tea-type").thresholds).toEqual([1, 9, 17]);
+    expect(badgeOf(section, "guess-days")).toMatchObject({
+      progress: 9,
+      thresholds: [1, 9, 17],
+      tier: 2,
+      tierReachedAt: new Date("2026-12-09T19:00:00Z"),
+    });
+    expect(section.earnedCount).toBe(1);
+  });
+
+  it("gives an enrolled USER with a day the thresholds of N - 1 days", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.isInsider).toBe(true);
+    expect(getParticipationByUserId).toHaveBeenCalledWith("ana-id", 2026);
+    expect(getUserBadges).toHaveBeenCalledWith("ana-id", 2026);
+    expect(badgeOf(section, "tea-type").thresholds).toEqual([1, 8, 16]);
+  });
+
+  it("gives a manager enrolled with a day the thresholds of N - 1 days", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 26, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 1, userId: "manager-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const [section] = await getBadgePage(manager);
+
+    expect(section.isInsider).toBe(true);
+    expect(badgeOf(section, "tea-type").thresholds).toEqual([1, 9, 17]);
+  });
+
+  it.each([
+    { dayNumber: null, name: "without a day" },
+    { dayNumber: 30, name: "with a day above the last one" },
+  ])("gives an enrolled USER $name the thresholds of N days", async ({ dayNumber }) => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.isInsider).toBe(true);
+    expect(badgeOf(section, "tea-type").thresholds).toEqual([1, 9, 17]);
+  });
+
+  it("counts as earned only the badges with tier 1 or more", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "participant", {
+        progress: 1,
+        tier: 1,
+        tierReachedAt: new Date("2026-12-01T19:00:00Z"),
+      }),
+      userBadgeRow("ana-id", 2026, "tea-type", {
+        progress: 9,
+        tier: 2,
+        tierReachedAt: new Date("2026-12-10T19:00:00Z"),
+      }),
+      userBadgeRow("ana-id", 2026, "daily-leader", {
+        progress: 3,
+        tier: 3,
+        tierReachedAt: new Date("2026-12-11T19:00:00Z"),
+      }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges).toHaveLength(10);
+    expect(section.earnedCount).toBe(3);
+    expect(section.badges.filter((badge) => badge.tier === 0)).toHaveLength(7);
+  });
+
+  it("lists the ten badges in the order of Badge, each with its name, description and the viewer's row", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    const participantReached = new Date("2026-12-01T19:00:00Z");
+    const teaTypeReached = new Date("2026-12-10T19:00:00Z");
+    const authorReached = new Date("2026-12-25T19:00:00Z");
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "author", { progress: 17, tier: 3, tierReachedAt: authorReached }),
+      userBadgeRow("ana-id", 2026, "participant", { progress: 1, tier: 1, tierReachedAt: participantReached }),
+      userBadgeRow("ana-id", 2026, "tea-type", { progress: 10, tier: 2, tierReachedAt: teaTypeReached }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges.map(({ description, key, name }) => ({ description, key, name }))).toEqual(CATALOGUE_2026);
+    expect(badgeOf(section, "participant")).toMatchObject({
+      progress: 1,
+      thresholds: [1],
+      tier: 1,
+      tierReachedAt: participantReached,
+    });
+    expect(badgeOf(section, "tea-type")).toMatchObject({ progress: 10, tier: 2, tierReachedAt: teaTypeReached });
+    expect(badgeOf(section, "author")).toMatchObject({ progress: 17, tier: 3, tierReachedAt: authorReached });
+    expect(badgeOf(section, "tea-name")).toMatchObject({ progress: 0, tier: 0, tierReachedAt: null });
+  });
+
+  it("marks as unseen the viewer's badges whose current tier has not been opened", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({ 2026: { dayNumber: 7, userId: "ana-id" } });
+    const reachedAt = new Date("2026-12-10T19:00:00Z");
+    vi.mocked(getUserBadges).mockResolvedValue([
+      userBadgeRow("ana-id", 2026, "participant", { progress: 1, seenTier: 1, tier: 1, tierReachedAt: reachedAt }),
+      userBadgeRow("ana-id", 2026, "tea-type", { progress: 9, seenTier: 1, tier: 2, tierReachedAt: reachedAt }),
+      userBadgeRow("ana-id", 2026, "guess-days", { progress: 1, seenTier: 0, tier: 1, tierReachedAt: reachedAt }),
+    ]);
+
+    const [section] = await getBadgePage(ana);
+
+    expect(badgeOf(section, "participant").isUnseen).toBe(false);
+    expect(badgeOf(section, "tea-type").isUnseen).toBe(true);
+    expect(badgeOf(section, "guess-days").isUnseen).toBe(true);
+    expect(badgeOf(section, "author").isUnseen).toBe(false);
+  });
+
+  it("marks nothing as unseen for someone who does not play the edition", async () => {
+    databaseHas([{ catalogued: true, lastDayNumber: 25, status: EditionStatus.ACTIVE, year: 2026 }]);
+    viewerEnrolled({});
+
+    const [section] = await getBadgePage(ana);
+
+    expect(section.badges.every((badge) => badge.isUnseen === false)).toBe(true);
+  });
+});
+
+describe("markBadgeSeen", () => {
+  it("marks the badge seen for the viewer's own id, that year and that key", async () => {
+    vi.mocked(markBadgeSeenInDal).mockResolvedValue(undefined);
+
+    await markBadgeSeen(ana, 2026, "tea-type");
+
+    expect(markBadgeSeenInDal).toHaveBeenCalledOnce();
+    expect(markBadgeSeenInDal).toHaveBeenCalledWith("ana-id", 2026, "tea-type");
+  });
+
+  it.each([
+    { name: "EXECUTEAVE", viewer: manager },
+    { name: "ADMIN", viewer: admin },
+  ])("passes a $name's own id too, never anyone else's", async ({ viewer }) => {
+    vi.mocked(markBadgeSeenInDal).mockResolvedValue(undefined);
+
+    await markBadgeSeen(viewer, 2026, "author");
+
+    expect(markBadgeSeenInDal).toHaveBeenCalledWith(viewer.userId, 2026, "author");
+  });
+
+  it("passes only the id, never the viewer or its role", async () => {
+    vi.mocked(markBadgeSeenInDal).mockResolvedValue(undefined);
+
+    await markBadgeSeen(admin, 2026, "participant");
+
+    const [userId] = vi.mocked(markBadgeSeenInDal).mock.calls[0];
+    expect(userId).toBe("admin-id");
+    expect(vi.mocked(markBadgeSeenInDal).mock.calls[0]).toHaveLength(3);
+  });
+
+  it("resolves to nothing and writes nothing else", async () => {
+    vi.mocked(markBadgeSeenInDal).mockResolvedValue(undefined);
+
+    await expect(markBadgeSeen(ana, 2026, "tea-type")).resolves.toBeUndefined();
+
+    expect(saveBadgeAwards).not.toHaveBeenCalled();
+  });
+
+  it("lets an error from the DAL through as it is", async () => {
+    const failure = new Error("connection refused");
+    vi.mocked(markBadgeSeenInDal).mockRejectedValue(failure);
+
+    await expect(markBadgeSeen(ana, 2026, "tea-type")).rejects.toBe(failure);
+  });
+});

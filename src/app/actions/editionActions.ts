@@ -27,10 +27,12 @@ import {
   enrolGuestSchema,
   enrolUserSchema,
   placeParticipantSchema,
+  recalculateEditionBadgesSchema,
   regenerateGuestLinkSchema,
   swapParticipantsSchema,
   unenrolParticipantSchema,
 } from "@/lib/schemas/edition";
+import { recalculateEditionBadges } from "@/lib/services/badge-service";
 import { ActionResponse, EditionActionResponse, EditionFormData } from "@/lib/types";
 import { EDITION_STATUS_LABELS, toParticipantName } from "@/lib/utils";
 
@@ -278,5 +280,28 @@ export async function regenerateGuestLinkAction(participationId: string): Promis
     return { message: `Enlace nuevo para ${guestName}. El anterior ya no funciona.`, success: true };
   } catch (error: unknown) {
     return failure("regenerateGuestLinkAction", error, "No se pudo crear un enlace nuevo. Inténtalo de nuevo.");
+  }
+}
+
+export async function recalculateEditionBadgesAction(year: number): Promise<ActionResponse> {
+  try {
+    await requireRole(Role.ADMIN);
+    const validatedFields = recalculateEditionBadgesSchema.safeParse({ year });
+    if (!validatedFields.success) {
+      return { message: "El año no es válido.", success: false };
+    }
+    const editionYear = validatedFields.data.year;
+    const { created, raised } = await recalculateEditionBadges(editionYear);
+    revalidatePath("/achievements");
+    return {
+      message: `Logros de ${editionYear} recalculados. Nuevos: ${created}. Suben de nivel: ${raised}.`,
+      success: true,
+    };
+  } catch (error: unknown) {
+    return failure(
+      "recalculateEditionBadgesAction",
+      error,
+      "No se pudieron recalcular los logros. Inténtalo de nuevo.",
+    );
   }
 }

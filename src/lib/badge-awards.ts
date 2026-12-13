@@ -1,0 +1,359 @@
+import { Role } from "@/generated/prisma/enums";
+import { EditionInfo, getDaySchedule, HOURS } from "@/lib/advientea-rules";
+import { toMadridDateTime } from "@/lib/advientea-time";
+import {
+  BADGE_RULES,
+  BadgeKey,
+  BadgeTier,
+  GuessHits,
+  toEditionBadgeKeys,
+  toGuessHits,
+  toTier,
+  toTierThresholds,
+} from "@/lib/badge-rules";
+
+export interface BadgeDay {
+  dayNumber: number;
+  id: string;
+}
+
+export interface BadgeParticipation {
+  dayId: null | string;
+  id: string;
+  userId: null | string;
+}
+
+export interface BadgeUser {
+  id: string;
+  role: Role;
+  username: string;
+}
+
+export interface BadgeGuess {
+  createdAt: Date;
+  dayId: string;
+  id: string;
+  ingredientsAnsweredAt: Date | null;
+  ingredientsPoints: null | number;
+  personPoints: null | number;
+  points: number;
+  teaNameAnsweredAt: Date | null;
+  teaNamePoints: null | number;
+  teaTypeAnsweredAt: Date | null;
+  teaTypePoints: null | number;
+  userId: string;
+}
+
+export interface BadgeSnapshot {
+  days: Array<BadgeDay>;
+  edition: EditionInfo;
+  /** Every stored attempt of the edition, in any order. */
+  guesses: Array<BadgeGuess>;
+  participations: Array<BadgeParticipation>;
+  users: Array<BadgeUser>;
+}
+
+export interface BadgeAward {
+  badgeKey: BadgeKey;
+  progress: number;
+  tier: BadgeTier;
+  userId: string;
+}
+
+export interface StoredBadge {
+  badgeKey: string;
+  progress: number;
+  tier: number;
+  userId: string;
+}
+
+export interface BadgeUpdate {
+  badgeKey: BadgeKey;
+  isTierRaised: boolean;
+  progress: number;
+  tier: number;
+  userId: string;
+}
+
+export interface BadgeWrites {
+  creates: Array<BadgeAward>;
+  updates: Array<BadgeUpdate>;
+}
+
+/** A counted guess with its section hits worked out once. */
+interface CountedGuess {
+  guess: BadgeGuess;
+  hits: GuessHits;
+}
+
+// Ids are compared by code unit, not by locale, so the order is the same on every machine.
+function compareIds(id1: string, id2: string): number {
+  if (id1 === id2) {
+    return 0;
+  }
+  return id1 < id2 ? -1 : 1;
+}
+
+function isManager(role: Role): boolean {
+  return role === Role.ADMIN || role === Role.EXECUTEAVE;
+}
+
+function isLaterGuess(guess: BadgeGuess, current: BadgeGuess): boolean {
+  const byCreation = guess.createdAt.getTime() - current.createdAt.getTime();
+  if (byCreation !== 0) {
+    return byCreation > 0;
+  }
+  return compareIds(guess.id, current.id) > 0;
+}
+
+/**
+ * The guess that counts for each user and day: the latest one, dropped when it has no section points (a 2025 row)
+ * or it is on the guesser's own day. Earlier attempts never stand in for a dropped one.
+ */
+function toCountedGuesses(
+  guesses: ReadonlyArray<BadgeGuess>,
+  countedDayIds: ReadonlySet<string>,
+  ownDayIdByUserId: ReadonlyMap<string, string>,
+): Array<CountedGuess> {
+  const latestByUserAndDay = new Map<string, Map<string, BadgeGuess>>();
+  for (const guess of guesses) {
+    if (!countedDayIds.has(guess.dayId)) {
+      continue;
+    }
+    const latestByDay = latestByUserAndDay.get(guess.userId) ?? new Map<string, BadgeGuess>();
+    latestByUserAndDay.set(guess.userId, latestByDay);
+    const current = latestByDay.get(guess.dayId);
+    if (!current || isLaterGuess(guess, current)) {
+      latestByDay.set(guess.dayId, guess);
+    }
+  }
+  const counted: Array<CountedGuess> = [];
+  for (const [userId, latestByDay] of latestByUserAndDay) {
+    for (const [dayId, guess] of latestByDay) {
+      if (guess.teaNamePoints === null || ownDayIdByUserId.get(userId) === dayId) {
+        continue;
+      }
+      counted.push({ guess, hits: toGuessHits(guess) });
+    }
+  }
+  return counted;
+}
+
+function isEarlyHit(isHit: boolean, answeredAt: Date | null): boolean {
+  return isHit && answeredAt !== null && toMadridDateTime(answeredAt).hour < HOURS.PART2;
+}
+
+function isEarlyGuess({ guess, hits }: CountedGuess): boolean {
+  return (
+    isEarlyHit(hits.teaName, guess.teaNameAnsweredAt) ||
+    isEarlyHit(hits.teaType, guess.teaTypeAnsweredAt) ||
+    isEarlyHit(hits.ingredients, guess.ingredientsAnsweredAt)
+  );
+}
+
+/** When the guesser settled the tea: the last of its three answer times, or `null` when it has none. */
+function toTeaAnsweredAt(guess: BadgeGuess): null | number {
+  const times = [guess.teaNameAnsweredAt, guess.teaTypeAnsweredAt, guess.ingredientsAnsweredAt]
+    .filter((answeredAt) => answeredAt !== null)
+    .map((answeredAt) => answeredAt.getTime());
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+/**
+ * How many days each user tops the daily ranking as it shows at the tea reveal: tea points only (the author's are
+ * still hidden then), then the earlier tea answer, then username and id. Mirrors `getDailyRanking` in
+ * `ranking-service.ts` before the names reveal (after it, that page adds the author's points and may reorder; the
+ * badge keeps the order shown at the tea reveal). Only guesses with a tea section answered take part: one that only
+ * names the author was not in that ranking, so a day with nothing else has no leader. Managers hold no place there,
+ * so they are left out here too.
+ */
+function toDailyLeaderDays(
+  countedGuesses: ReadonlyArray<CountedGuess>,
+  rankedUsersById: ReadonlyMap<string, BadgeUser>,
+): Map<string, number> {
+  const rankedByDay = new Map<
+    string,
+    Array<{ guess: BadgeGuess; teaAnsweredAt: number; teaPoints: number; user: BadgeUser }>
+  >();
+  for (const { guess } of countedGuesses) {
+    const user = rankedUsersById.get(guess.userId);
+    const teaAnsweredAt = toTeaAnsweredAt(guess);
+    if (!user || teaAnsweredAt === null) {
+      continue;
+    }
+    const ranked = rankedByDay.get(guess.dayId) ?? [];
+    rankedByDay.set(guess.dayId, ranked);
+    ranked.push({
+      guess,
+      teaAnsweredAt,
+      teaPoints: guess.points - (guess.personPoints ?? 0),
+      user,
+    });
+  }
+  const leaderDays = new Map<string, number>();
+  for (const ranked of rankedByDay.values()) {
+    const [leader] = ranked.toSorted(
+      (entry1, entry2) =>
+        entry2.teaPoints - entry1.teaPoints ||
+        entry1.teaAnsweredAt - entry2.teaAnsweredAt ||
+        entry1.user.username.localeCompare(entry2.user.username, "es", { sensitivity: "base" }) ||
+        compareIds(entry1.user.id, entry2.user.id),
+    );
+    leaderDays.set(leader.user.id, (leaderDays.get(leader.user.id) ?? 0) + 1);
+  }
+  return leaderDays;
+}
+
+/** The days on which somebody guessed and nobody hit any section, the author included. */
+function toUnguessedDayIds(countedGuesses: ReadonlyArray<CountedGuess>): Set<string> {
+  const guessedDayIds = new Set<string>();
+  const hitDayIds = new Set<string>();
+  for (const { guess, hits } of countedGuesses) {
+    guessedDayIds.add(guess.dayId);
+    if (hits.teaName || hits.teaType || hits.ingredients || hits.person) {
+      hitDayIds.add(guess.dayId);
+    }
+  }
+  return new Set([...guessedDayIds].filter((dayId) => !hitDayIds.has(dayId)));
+}
+
+function toGuessProgress(countedGuesses: ReadonlyArray<CountedGuess>): Record<BadgeKey, number> {
+  const progress = toEmptyProgress();
+  for (const countedGuess of countedGuesses) {
+    const { hits } = countedGuess;
+    progress["guess-days"] += 1;
+    progress["tea-type"] += hits.teaType ? 1 : 0;
+    progress["tea-name"] += hits.teaName ? 1 : 0;
+    progress.ingredients += hits.ingredients ? 1 : 0;
+    progress["whole-tea"] += hits.teaName && hits.teaType && hits.ingredients ? 1 : 0;
+    progress["early-guess"] += isEarlyGuess(countedGuess) ? 1 : 0;
+    progress.author += hits.person ? 1 : 0;
+  }
+  return progress;
+}
+
+function toEmptyProgress(): Record<BadgeKey, number> {
+  return {
+    author: 0,
+    "daily-leader": 0,
+    "early-guess": 0,
+    "guess-days": 0,
+    ingredients: 0,
+    participant: 0,
+    "tea-name": 0,
+    "tea-type": 0,
+    "unguessed-tea": 0,
+    "whole-tea": 0,
+  };
+}
+
+/**
+ * Every badge each user has reached in the edition at `now`, tier 1 or above, sorted by user id and then in catalogue
+ * order. Does not look at the edition status: the caller only recalculates an active edition.
+ */
+export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<BadgeAward> {
+  const { edition } = snapshot;
+  const badgeKeys = toEditionBadgeKeys(edition.year);
+  if (badgeKeys.length === 0) {
+    return [];
+  }
+  const lastDayNumber = edition.lastDayNumber;
+  const isNameReleased = getDaySchedule(lastDayNumber, edition, now).isPersonNameReleased;
+  // A Day row above the last day is a leftover of a removed participant and is never part of the calendar.
+  const calendarDays = snapshot.days.filter((day) => day.dayNumber >= 1 && day.dayNumber <= lastDayNumber);
+  const calendarDayIds = new Set(calendarDays.map((day) => day.id));
+  const countedDayIds = new Set(
+    calendarDays.filter((day) => getDaySchedule(day.dayNumber, edition, now).isTeaReleased).map((day) => day.id),
+  );
+
+  const enrolledUserIds = new Set<string>();
+  const ownDayIdByUserId = new Map<string, string>();
+  for (const participation of snapshot.participations) {
+    if (participation.userId === null) {
+      continue;
+    }
+    enrolledUserIds.add(participation.userId);
+    if (participation.dayId !== null && calendarDayIds.has(participation.dayId)) {
+      ownDayIdByUserId.set(participation.userId, participation.dayId);
+    }
+  }
+
+  const countedGuesses = toCountedGuesses(snapshot.guesses, countedDayIds, ownDayIdByUserId);
+  const countedGuessesByUserId = new Map<string, Array<CountedGuess>>();
+  for (const countedGuess of countedGuesses) {
+    const userGuesses = countedGuessesByUserId.get(countedGuess.guess.userId) ?? [];
+    countedGuessesByUserId.set(countedGuess.guess.userId, userGuesses);
+    userGuesses.push(countedGuess);
+  }
+  const rankedUsersById = new Map(
+    snapshot.users
+      .filter((user) => enrolledUserIds.has(user.id) && !isManager(user.role))
+      .map((user) => [user.id, user]),
+  );
+  const leaderDays = toDailyLeaderDays(countedGuesses, rankedUsersById);
+  const unguessedDayIds = toUnguessedDayIds(countedGuesses);
+
+  const awards: Array<BadgeAward> = [];
+  for (const user of snapshot.users.toSorted((user1, user2) => compareIds(user1.id, user2.id))) {
+    const isEnrolled = enrolledUserIds.has(user.id);
+    const isPlayer = isEnrolled || isManager(user.role);
+    const ownDayId = ownDayIdByUserId.get(user.id);
+    const progress = isPlayer ? toGuessProgress(countedGuessesByUserId.get(user.id) ?? []) : toEmptyProgress();
+    progress.participant = isEnrolled ? 1 : 0;
+    progress["daily-leader"] = leaderDays.get(user.id) ?? 0;
+    progress["unguessed-tea"] = ownDayId !== undefined && unguessedDayIds.has(ownDayId) ? 1 : 0;
+    const guessableDays = ownDayId === undefined ? lastDayNumber : lastDayNumber - 1;
+    for (const badgeKey of badgeKeys) {
+      if (BADGE_RULES[badgeKey].waitsForNames && !isNameReleased) {
+        continue;
+      }
+      const tier = toTier(progress[badgeKey], toTierThresholds(badgeKey, guessableDays));
+      if (tier === 0) {
+        continue;
+      }
+      awards.push({ badgeKey, progress: progress[badgeKey], tier, userId: user.id });
+    }
+  }
+  return awards;
+}
+
+/**
+ * What to write so the stored badges hold the best of both: tier and progress only ever go up, and a stored row with
+ * nothing calculated for it stays as it is.
+ */
+export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: ReadonlyArray<BadgeAward>): BadgeWrites {
+  const bestAwards = new Map<string, BadgeAward>();
+  for (const award of awards) {
+    const awardKey = toAwardKey(award);
+    const best = bestAwards.get(awardKey);
+    if (!best || award.tier > best.tier || (award.tier === best.tier && award.progress > best.progress)) {
+      bestAwards.set(awardKey, award);
+    }
+  }
+  const storedByKey = new Map(stored.map((badge) => [toAwardKey(badge), badge]));
+  const writes: BadgeWrites = { creates: [], updates: [] };
+  for (const [awardKey, award] of bestAwards) {
+    const storedBadge = storedByKey.get(awardKey);
+    if (!storedBadge) {
+      writes.creates.push(award);
+      continue;
+    }
+    const tier = Math.max(award.tier, storedBadge.tier);
+    const progress = Math.max(award.progress, storedBadge.progress);
+    if (tier === storedBadge.tier && progress === storedBadge.progress) {
+      continue;
+    }
+    writes.updates.push({
+      badgeKey: award.badgeKey,
+      isTierRaised: tier > storedBadge.tier,
+      progress,
+      tier,
+      userId: award.userId,
+    });
+  }
+  return writes;
+}
+
+function toAwardKey(badge: { badgeKey: string; userId: string }): string {
+  return JSON.stringify([badge.userId, badge.badgeKey]);
+}
