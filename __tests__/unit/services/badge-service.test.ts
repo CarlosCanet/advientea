@@ -203,8 +203,8 @@ const SMALL_SNAPSHOT_AWARDS_AFTER_DAY_2: Array<BadgeAward> = [
   { badgeKey: "participant", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "guess-days", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "tea-type", progress: 1, tier: 1, userId: "ana-id" },
-  { badgeKey: "whole-tea", progress: 100, tier: 1, userId: "ana-id" },
   { badgeKey: "early-guess", progress: 1, tier: 1, userId: "ana-id" },
+  { badgeKey: "whole-tea", progress: 100, tier: 1, userId: "ana-id" },
   { badgeKey: "daily-leader", progress: 1, tier: 1, userId: "ana-id" },
   { badgeKey: "participant", progress: 1, tier: 1, userId: "bea-id" },
 ];

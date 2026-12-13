@@ -753,9 +753,9 @@ describe("toEditionBadgeAwards", () => {
         "tea-type",
         "tea-name",
         "ingredients",
-        "whole-tea",
         "early-guess",
         "late-guess",
+        "whole-tea",
         "author",
       ]);
     });
@@ -776,8 +776,8 @@ describe("toEditionBadgeAwards", () => {
         "tea-type",
         "tea-name",
         "ingredients",
-        "whole-tea",
         "early-guess",
+        "whole-tea",
         "unguessed-tea",
       ]);
       expect(awardOf(awards, "deinos", "unguessed-tea")).toEqual(award("deinos", "unguessed-tea", 1, 1));
@@ -1791,20 +1791,20 @@ describe("toEditionBadgeAwards", () => {
 
       expect(toEditionBadgeAwards(snapshot, at(3, "20:00"))).toEqual([
         award("user-a", "participant", 1, 1),
+        award("user-a", "story", 3, 3),
         award("user-a", "guess-days", 1, 1),
         award("user-a", "tea-type", 1, 1),
         award("user-a", "tea-name", 1, 1),
         award("user-a", "ingredients", 1, 1),
-        award("user-a", "whole-tea", 350, 1),
         award("user-a", "early-guess", 1, 1),
+        award("user-a", "whole-tea", 350, 1),
         award("user-a", "author", 1, 1),
         award("user-a", "daily-leader", 1, 1),
-        award("user-a", "story", 3, 3),
         award("user-b", "participant", 1, 1),
         award("user-b", "guess-days", 1, 1),
         award("user-b", "tea-type", 1, 1),
-        award("user-b", "whole-tea", 100, 1),
         award("user-b", "late-guess", 1, 1),
+        award("user-b", "whole-tea", 100, 1),
       ]);
     });
   });

@@ -19,17 +19,17 @@ import { BADGE_KEYS, type BadgeKey } from "@/lib/badge-rules";
 
 const EXPECTED: ReadonlyArray<[BadgeKey, unknown, [number, number]]> = [
   ["participant", Coffee, [0.8, 0.18]],
+  ["story", BookOpenText, [0, 0]],
   ["guess-days", CalendarCheck, [0.03, 0.58]],
   ["tea-type", Leaf, [0.32, 0.11]],
   ["tea-name", UserCheck, [1.2, 0.2]],
   ["ingredients", ChefHat, [0.03, 0.16]],
-  ["whole-tea", Brain, [0.03, -0.12]],
   ["early-guess", AlarmClockCheck, [0.03, -0.16]],
   ["late-guess", ClockExclamationPoint, [0, 0]],
+  ["whole-tea", Brain, [0.03, -0.12]],
   ["author", SearchCheck, [0.14, 0.13]],
   ["daily-leader", TeapotIcon, [0, 0]],
   ["unguessed-tea", TrashLeaf, [-0.5, -0.14]],
-  ["story", BookOpenText, [0, 0]],
 ];
 
 describe("BADGE_ICONS", () => {

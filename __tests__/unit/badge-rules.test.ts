@@ -19,17 +19,17 @@ import { INGREDIENTS_POINTS, PERSON_POINTS, TEA_NAME_POINTS, TEA_TYPE_POINTS } f
 
 const CATALOGUE_2026: ReadonlyArray<string> = [
   "participant",
+  "story",
   "guess-days",
   "tea-type",
   "tea-name",
   "ingredients",
-  "whole-tea",
   "early-guess",
   "late-guess",
+  "whole-tea",
   "author",
   "daily-leader",
   "unguessed-tea",
-  "story",
 ];
 
 const THIRDS_KEYS: ReadonlyArray<BadgeKey> = [
