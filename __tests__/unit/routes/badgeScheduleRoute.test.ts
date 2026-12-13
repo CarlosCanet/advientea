@@ -159,6 +159,7 @@ describe("POST /api/schedules/badges, authorised", () => {
   });
 
   it("leaves out an active edition without a catalogue and every edition that is not active", async () => {
+    catalogued([2026]);
     vi.mocked(getAllEditions).mockResolvedValue([
       editionRow(2027, EditionStatus.ACTIVE),
       editionRow(2026, EditionStatus.PREPARING),
@@ -283,6 +284,22 @@ describe("POST /api/schedules/badges, authorised", () => {
     expect(JSON.stringify(body)).not.toContain("connection refused");
     expect(reportError).toHaveBeenCalledOnce();
     expect(reportError).toHaveBeenCalledWith("badge-schedule", failure, expect.objectContaining({ year: "2026" }));
+  });
+
+  it("reports a failure to read the editions and answers 500 without recalculating anything", async () => {
+    const failure = new Error("connection refused");
+    vi.mocked(getAllEditions).mockRejectedValue(failure);
+
+    const response = await route.POST(post(`Bearer ${SECRET}`));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Recalculation failed" });
+    expect(recalculateEditionBadges).not.toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledOnce();
+    expect(vi.mocked(reportError).mock.calls[0][0]).toBe("badge-schedule");
+    expect(vi.mocked(reportError).mock.calls[0][1]).toBe(failure);
+    const forcedDynamic = (route as Record<string, unknown>).dynamic === "force-dynamic";
+    expect(forcedDynamic || /no-store/.test(response.headers.get("cache-control") ?? "")).toBe(true);
   });
 
   it("keeps what it already recalculated when a later edition fails", async () => {

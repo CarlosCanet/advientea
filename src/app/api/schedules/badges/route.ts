@@ -20,12 +20,18 @@ export async function POST(request: Request): Promise<Response> {
   if (!isAuthorized(request.headers.get("authorization"))) {
     return Response.json({ error: "Unauthorized" }, { headers: NO_STORE, status: 401 });
   }
-  const editions = (await getAllEditions()).filter(
-    (edition) => edition.status === EditionStatus.ACTIVE && toEditionBadgeKeys(edition.year).length > 0,
-  );
+  let years: Array<number>;
+  try {
+    years = (await getAllEditions())
+      .filter((edition) => edition.status === EditionStatus.ACTIVE && toEditionBadgeKeys(edition.year).length > 0)
+      .map((edition) => edition.year);
+  } catch (error) {
+    reportError("badge-schedule", error);
+    return toFailedResponse();
+  }
   const results: Array<EditionResult> = [];
   // One after the other: each recalculation holds its own transaction and lock.
-  for (const { year } of editions) {
+  for (const year of years) {
     try {
       const saved = await recalculateEditionBadges(year);
       results.push({ year, ...saved });
@@ -36,10 +42,14 @@ export async function POST(request: Request): Promise<Response> {
         continue;
       }
       reportError("badge-schedule", error, { year: String(year) });
-      return Response.json({ error: "Recalculation failed" }, { headers: NO_STORE, status: 500 });
+      return toFailedResponse();
     }
   }
   return Response.json({ results }, { headers: NO_STORE });
+}
+
+function toFailedResponse(): Response {
+  return Response.json({ error: "Recalculation failed" }, { headers: NO_STORE, status: 500 });
 }
 
 /** `Bearer <CRON_SECRET>`, compared in constant time; never authorized without a secret configured. */
