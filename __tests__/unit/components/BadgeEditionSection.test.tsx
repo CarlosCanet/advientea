@@ -43,6 +43,7 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     tier: 1,
     tierReachedAt: new Date("2026-11-20T10:00:00Z"),
   }),
+  badge("story", "HistorianTé", "ConTasTé la historia de tu Té", { thresholds: [1, 2, 3] }),
   badge("guess-days", "AdivinanTé", "InTéntasTé adivinar", {
     isUnseen: true,
     progress: 10,
@@ -56,6 +57,12 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
   }),
   badge("tea-name", "NombranTé", "AcertasTé el nombre del té", { thresholds: [1, 3, 7] }),
   badge("ingredients", "IngredianTé", "AcertasTé ingredienTés"),
+  badge("early-guess", "MadruganTé", "AcertasTé algo del Té antes de las 13:00 h", {
+    progress: 2,
+    tier: 1,
+    tierReachedAt: new Date("2026-12-03T19:00:00Z"),
+  }),
+  badge("late-guess", "ApuranTé", "AcertasTé algo del Té en los últimos 15 minutos"),
   badge("whole-tea", "InTéligenTé", "Tu mejor día en puntos del Té", {
     isUnseen: true,
     progress: 662,
@@ -63,12 +70,6 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     tier: 2,
     tierReachedAt: new Date("2026-12-11T19:00:00Z"),
   }),
-  badge("early-guess", "MadruganTé", "AcertasTé algo del Té antes de las 13:00 h", {
-    progress: 2,
-    tier: 1,
-    tierReachedAt: new Date("2026-12-03T19:00:00Z"),
-  }),
-  badge("late-guess", "ApuranTé", "AcertasTé algo del Té en los últimos 15 minutos"),
   badge("author", "DeTéctive", "AcertasTé quién era le ProponenTé"),
   badge("daily-leader", "Tétera", "EncabezasTé el ranking del día", {
     progress: 1,
@@ -77,22 +78,21 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     tierReachedAt: new Date("2026-12-04T19:00:00Z"),
   }),
   badge("unguessed-tea", "PaqueTé", "Nadie acertó nada de tu Té", { thresholds: [1] }),
-  badge("story", "HistorianTé", "ConTasTé la historia de tu Té", { thresholds: [1, 2, 3] }),
 ];
 
 const LABELS = [
   "ParticipanTé: conseguido",
+  "HistorianTé: sin conseguir",
   "AdivinanTé: nivel 2 de 3, nuevo",
   "InfusanTé: nivel 1 de 3",
   "NombranTé: sin conseguir",
   "IngredianTé: sin conseguir",
-  "InTéligenTé: nivel 2 de 3, nuevo",
   "MadruganTé: nivel 1 de 3",
   "ApuranTé: sin conseguir",
+  "InTéligenTé: nivel 2 de 3, nuevo",
   "DeTéctive: sin conseguir",
   "Tétera: nivel 1 de 3",
   "PaqueTé: sin conseguir",
-  "HistorianTé: sin conseguir",
 ];
 
 const HINT = "Toca un logro para ver cómo sube de nivel.";
@@ -360,7 +360,18 @@ describe("BadgeEditionSection", () => {
       expect(within(dialog).queryByRole("button", { name: /^Logro anterior: / })).not.toBeInTheDocument();
       expect(markBadgeSeenAction).not.toHaveBeenCalled();
 
-      await user.click(within(dialog).getByRole("button", { name: "Logro siguiente: AdivinanTé" }));
+      await user.click(within(dialog).getByRole("button", { name: "Logro siguiente: HistorianTé" }));
+
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toHaveAccessibleName("HistorianTé");
+      });
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(markBadgeSeenAction).not.toHaveBeenCalled();
+      expect(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Logro anterior: ParticipanTé" }),
+      ).toBeInTheDocument();
+
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Logro siguiente: AdivinanTé" }));
 
       await waitFor(() => {
         expect(screen.getByRole("dialog")).toHaveAccessibleName("AdivinanTé");
@@ -371,7 +382,7 @@ describe("BadgeEditionSection", () => {
       });
       expect(markBadgeSeenAction).toHaveBeenCalledWith(YEAR, "guess-days");
       expect(
-        within(screen.getByRole("dialog")).getByRole("button", { name: "Logro anterior: ParticipanTé" }),
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Logro anterior: HistorianTé" }),
       ).toBeInTheDocument();
       expect(
         within(screen.getByRole("dialog")).getByRole("button", { name: "Logro siguiente: InfusanTé" }),
@@ -381,10 +392,10 @@ describe("BadgeEditionSection", () => {
     it("has no «next» on the last badge", async () => {
       renderSection();
 
-      const { dialog } = await openBadge("HistorianTé: sin conseguir");
+      const { dialog } = await openBadge("PaqueTé: sin conseguir");
 
       expect(within(dialog).queryByRole("button", { name: /^Logro siguiente: / })).not.toBeInTheDocument();
-      expect(within(dialog).getByRole("button", { name: "Logro anterior: PaqueTé" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Logro anterior: Tétera" })).toBeInTheDocument();
     });
 
     it("closes with Escape", async () => {

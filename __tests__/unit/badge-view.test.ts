@@ -15,32 +15,32 @@ interface UserBadgeRow {
 
 const CATALOGUE_2026: ReadonlyArray<BadgeCatalogueEntry> = [
   { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
+  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
   { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
   { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
   { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
   { description: "AcertasTé ingredienTés", key: "ingredients", name: "IngredianTé" },
-  { description: "Tu mejor día en puntos del Té", key: "whole-tea", name: "InTéligenTé" },
   { description: "AcertasTé algo del Té antes de las 13:00 h", key: "early-guess", name: "MadruganTé" },
   { description: "AcertasTé algo del Té en los últimos 15 minutos", key: "late-guess", name: "ApuranTé" },
+  { description: "Tu mejor día en puntos del Té", key: "whole-tea", name: "InTéligenTé" },
   { description: "AcertasTé quién era le ProponenTé", key: "author", name: "DeTéctive" },
   { description: "EncabezasTé el ranking del día", key: "daily-leader", name: "Tétera" },
   { description: "Nadie acertó nada de tu Té", key: "unguessed-tea", name: "PaqueTé" },
-  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
 ];
 
 const KEYS_IN_ORDER: ReadonlyArray<BadgeKey> = [
   "participant",
+  "story",
   "guess-days",
   "tea-type",
   "tea-name",
   "ingredients",
-  "whole-tea",
   "early-guess",
   "late-guess",
+  "whole-tea",
   "author",
   "daily-leader",
   "unguessed-tea",
-  "story",
 ];
 
 const THIRDS_KEYS: ReadonlyArray<BadgeKey> = [
@@ -90,7 +90,7 @@ describe("toBadgeProgress", () => {
   });
 
   it("returns only the entries it is given, in their order", () => {
-    const badges: Array<BadgeCatalogueEntry> = [CATALOGUE_2026[8], CATALOGUE_2026[0], CATALOGUE_2026[2]];
+    const badges: Array<BadgeCatalogueEntry> = [CATALOGUE_2026[9], CATALOGUE_2026[0], CATALOGUE_2026[3]];
 
     const result = toBadgeProgress({ badges, guessableDays: 25, userBadges: [] });
 
@@ -190,17 +190,17 @@ describe("toBadgeProgress", () => {
 
     expect(result.map((badge) => [badge.key, badge.tier, badge.progress])).toEqual([
       ["participant", 0, 0],
+      ["story", 0, 0],
       ["guess-days", 3, 17],
       ["tea-type", 0, 0],
       ["tea-name", 1, 1],
       ["ingredients", 0, 0],
-      ["whole-tea", 0, 0],
       ["early-guess", 0, 0],
       ["late-guess", 0, 0],
+      ["whole-tea", 0, 0],
       ["author", 0, 0],
       ["daily-leader", 2, 2],
       ["unguessed-tea", 0, 0],
-      ["story", 0, 0],
     ]);
   });
 
@@ -380,17 +380,17 @@ describe("toBadgeProgress", () => {
 
       expect(result.map((badge) => [badge.key, badge.isUnseen])).toEqual([
         ["participant", false],
+        ["story", false],
         ["guess-days", false],
         ["tea-type", false],
         ["tea-name", true],
         ["ingredients", false],
-        ["whole-tea", false],
         ["early-guess", false],
         ["late-guess", false],
+        ["whole-tea", false],
         ["author", false],
         ["daily-leader", false],
         ["unguessed-tea", false],
-        ["story", false],
       ]);
     });
   });

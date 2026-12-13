@@ -2,17 +2,17 @@ import { INGREDIENTS_POINTS, PERSON_POINTS, TEA_NAME_POINTS, TEA_TYPE_POINTS } f
 
 export const BADGE_KEYS = [
   "participant",
+  "story",
   "guess-days",
   "tea-type",
   "tea-name",
   "ingredients",
-  "whole-tea",
   "early-guess",
   "late-guess",
+  "whole-tea",
   "author",
   "daily-leader",
   "unguessed-tea",
-  "story",
 ] as const;
 export type BadgeKey = (typeof BADGE_KEYS)[number];
 export type BadgeTier = 1 | 2 | 3;
