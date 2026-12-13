@@ -1,5 +1,6 @@
 import { Edition, UserBadge } from "@/generated/prisma/client";
 import { EditionStatus } from "@/generated/prisma/enums";
+import { getDaySchedule, HOURS } from "@/lib/advientea-rules";
 import { toEditionBadgeAwards } from "@/lib/badge-awards";
 import { toEditionBadgeCatalogue } from "@/lib/badge-catalogue";
 import { toEditionBadgeKeys } from "@/lib/badge-rules";
@@ -17,7 +18,7 @@ import {
 } from "@/lib/dal";
 import { ConflictError } from "@/lib/errors";
 
-import { getNow } from "../advientea-time";
+import { getNow, toEditionDate, toMadridInstant } from "../advientea-time";
 import { isEditionInsider, Viewer } from "./edition-access-service";
 
 /**
@@ -45,8 +46,14 @@ export interface BadgeSection {
   earnedCount: number;
   /** True while the edition is running. */
   isActive: boolean;
+  /** The edition is archived, or the names of its last day are out: nothing is counted any more. */
+  isFinished: boolean;
   /** False for someone who does not play this edition: nothing is earned and the page says so once. */
   isInsider: boolean;
+  /** The names of the last day are out; always true once the edition is archived. */
+  isNameReleased: boolean;
+  /** The names reveal of the last day. */
+  lastRevealAt: Date;
   year: number;
 }
 
@@ -54,15 +61,15 @@ export interface BadgeSection {
  * The viewer's own badges, one section per running or archived edition with badges in the database and a catalogue
  * in code, the latest first. Only reads, and only the viewer's rows: it never takes another user's id.
  */
-export async function getBadgePage(viewer: Viewer): Promise<Array<BadgeSection>> {
+export async function getBadgePage(viewer: Viewer, now: Date = getNow()): Promise<Array<BadgeSection>> {
   const editions = (await getAllEditions()).filter(
     (edition) => edition.status === EditionStatus.ACTIVE || edition.status === EditionStatus.ARCHIVED,
   );
-  const sections = await Promise.all(editions.map((edition) => toBadgeSection(viewer, edition)));
+  const sections = await Promise.all(editions.map((edition) => toBadgeSection(viewer, edition, now)));
   return sections.filter((section): section is BadgeSection => section !== null);
 }
 
-async function toBadgeSection(viewer: Viewer, edition: Edition): Promise<BadgeSection | null> {
+async function toBadgeSection(viewer: Viewer, edition: Edition, now: Date): Promise<BadgeSection | null> {
   const { year } = edition;
   const catalogue = toEditionBadgeCatalogue(year);
   if (!catalogue) {
@@ -90,11 +97,15 @@ async function toBadgeSection(viewer: Viewer, edition: Edition): Promise<BadgeSe
     userBadges = storedBadges;
   }
   const progresses = toBadgeProgress({ badges, guessableDays, userBadges });
+  const isNameReleased = getDaySchedule(lastDayNumber, editionInfo, now).isPersonNameReleased;
   return {
     badges: progresses,
     earnedCount: progresses.filter((badge) => badge.tier >= 1).length,
     isActive: edition.status === EditionStatus.ACTIVE,
+    isFinished: edition.status === EditionStatus.ARCHIVED || isNameReleased,
     isInsider,
+    isNameReleased,
+    lastRevealAt: toMadridInstant(toEditionDate(year, lastDayNumber), HOURS.NAME),
     year,
   };
 }

@@ -59,3 +59,18 @@ export function toEditionDate(year: number, dayNumber: number): { day: number; m
   const date = new Date(Date.UTC(year, 11, dayNumber));
   return { day: date.getUTCDate(), month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
 }
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The instant at which Madrid's clock reads `hour`:00:00 on `date`. */
+export function toMadridInstant(date: Pick<MadridDateTime, "day" | "month" | "year">, hour: number): Date {
+  const wallClock = Date.UTC(date.year, date.month - 1, date.day, hour);
+  // Madrid is UTC+1 or UTC+2: guess one hour, then correct by the offset Madrid shows at the guess.
+  let instant = wallClock - HOUR_MS;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const shown = toMadridDateTime(new Date(instant));
+    const shownWallClock = Date.UTC(shown.year, shown.month - 1, shown.day, shown.hour, shown.minute);
+    instant += wallClock - shownWallClock;
+  }
+  return new Date(instant);
+}

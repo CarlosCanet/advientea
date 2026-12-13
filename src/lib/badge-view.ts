@@ -1,6 +1,7 @@
 import type { BadgeCatalogueEntry } from "@/lib/badge-catalogue";
 
-import { type BadgeKey, type BadgeTier, isBadgeKey, toTierThresholds } from "@/lib/badge-rules";
+import { HOURS, toHourText } from "@/lib/advientea-rules";
+import { BADGE_RULES, type BadgeKey, type BadgeTier, isBadgeKey, toTierThresholds } from "@/lib/badge-rules";
 
 export interface BadgeProgress {
   description: string;
@@ -17,8 +18,8 @@ export interface BadgeProgress {
   thresholds: ReadonlyArray<number>;
   /** 0 when not earned. */
   tier: 0 | BadgeTier;
-  /** When the current tier was reached; null when not earned. */
-  tierReachedAt: Date | null;
+  /** When each tier was reached, one per threshold, the first at index 0; null for a tier not reached. */
+  tierReachedAt: ReadonlyArray<Date | null>;
 }
 
 export interface BadgeProgressInput {
@@ -30,7 +31,9 @@ export interface BadgeProgressInput {
     progress: number;
     seenTier: number;
     tier: number;
-    tierReachedAt: Date;
+    tier1ReachedAt: Date | null;
+    tier2ReachedAt: Date | null;
+    tier3ReachedAt: Date | null;
   }>;
 }
 
@@ -41,15 +44,19 @@ export function toBadgeProgress(input: BadgeProgressInput): Array<BadgeProgress>
   return badges.map(({ description, key, name }) => {
     const userBadge = userBadgeByKey.get(key);
     const tier = userBadge ? toClampedTier(userBadge.tier) : 0;
+    const thresholds = toTierThresholds(key, input.guessableDays);
+    const storedDates = userBadge
+      ? [userBadge.tier1ReachedAt, userBadge.tier2ReachedAt, userBadge.tier3ReachedAt]
+      : [null, null, null];
     return {
       description,
       isUnseen: userBadge !== undefined && tier >= 1 && userBadge.seenTier < tier,
       key,
       name,
       progress: userBadge?.progress ?? 0,
-      thresholds: toTierThresholds(key, input.guessableDays),
+      thresholds,
       tier,
-      tierReachedAt: userBadge?.tierReachedAt ?? null,
+      tierReachedAt: thresholds.map((_, index) => (index < tier ? storedDates[index] : null)),
     };
   });
 }
@@ -87,13 +94,25 @@ export function toBadgeMeasure(badge: Pick<BadgeProgress, "key" | "thresholds">)
   return "days";
 }
 
+/** What the detail knows about the edition and the viewer, besides the badge. */
+export interface BadgeViewContext {
+  /** The edition is archived, or the names of its last day are out. */
+  isFinished: boolean;
+  /** The viewer plays the edition. */
+  isInsider: boolean;
+  /** The names of the last day are out; always true once the edition is archived. */
+  isNameReleased: boolean;
+  /** The names reveal of the last day. */
+  lastRevealAt: Date;
+}
+
 const STORY_STEP_LABELS: Record<BadgeTier, string> = {
-  1: "Algo de historia",
-  2: "Con imagen o vídeo",
-  3: "Tres partes, imagen y vídeo",
+  1: "algo de historia",
+  2: "texto con imagen o vídeo",
+  3: "tres partes, imagen y vídeo",
 };
 
-/** The label under one step of the detail's ladder. */
+/** What a tier asks for, shown after «Nivel k»; empty for a single-tier badge, whose row says only «Nivel 1». */
 export function toTierStepLabel(badge: Pick<BadgeProgress, "key" | "thresholds">, tier: BadgeTier): string {
   const measure = toBadgeMeasure(badge);
   if (measure === "single") {
@@ -103,54 +122,115 @@ export function toTierStepLabel(badge: Pick<BadgeProgress, "key" | "thresholds">
     return STORY_STEP_LABELS[tier];
   }
   const threshold = badge.thresholds[tier - 1];
-  return `${threshold} ${toUnitWord(measure, threshold)}`;
+  const amount = `${threshold} ${toUnitWord(measure, threshold)}`;
+  return measure === "points" ? `${amount} en un día` : amount;
 }
 
-/** The detail's bold line: how far the badge has got and what the next tier needs; null when there is no count. */
-export function toProgressLine(badge: Pick<BadgeProgress, "key" | "progress" | "thresholds" | "tier">): null | string {
+const MADRID_DATE = new Intl.DateTimeFormat("es-ES", {
+  day: "2-digit",
+  month: "2-digit",
+  timeZone: "Europe/Madrid",
+  year: "numeric",
+});
+
+/** A tier's date as the detail shows it, in Madrid: "09/12/2026". */
+export function toTierDateText(date: Date): string {
+  return MADRID_DATE.format(date);
+}
+
+/** The figure in the detail's header: what the viewer has so far, with its unit and what a screen reader hears first. */
+export interface BadgeTally {
+  /** Read only by screen readers, before the value: "Llevas " or "Tu mejor día: ". */
+  lead: string;
+  unit: string;
+  value: number;
+}
+
+/**
+ * The header's figure, for a player and a badge counted in days or points; none for a ★ badge before the names
+ * reveal, when nothing is counted yet.
+ */
+export function toBadgeTally(
+  badge: Pick<BadgeProgress, "key" | "progress" | "thresholds">,
+  context: Pick<BadgeViewContext, "isInsider" | "isNameReleased">,
+): BadgeTally | null {
   const measure = toBadgeMeasure(badge);
-  if (measure === "single" || measure === "story") {
+  if (!context.isInsider || (measure !== "days" && measure !== "points") || isAwaitingNames(badge, context)) {
     return null;
   }
-  const { progress, tier } = badge;
-  const soFar =
-    measure === "points"
-      ? `Tu mejor día: ${progress} ${toUnitWord(measure, progress)}.`
-      : `Llevas ${progress} ${toUnitWord(measure, progress)}.`;
-  if (tier === 3) {
-    return `${soFar} Nivel máximo.`;
+  return {
+    lead: measure === "points" ? "Tu mejor día: " : "Llevas ",
+    unit: toUnitWord(measure, badge.progress),
+    value: badge.progress,
+  };
+}
+
+/** The tier a player is working towards, with how far along they are and what is missing. */
+export interface NextTier {
+  /** Progress over the tier's threshold, from 0 to 1. */
+  fraction: number;
+  /** "Falta 1 día", "Faltan 138 puntos". */
+  missingText: string;
+  tier: BadgeTier;
+}
+
+/**
+ * The next tier while the edition runs, for a player and a badge counted every day in days or points; none at the
+ * top tier or for a ★ badge, which is counted only once.
+ */
+export function toNextTier(
+  badge: Pick<BadgeProgress, "key" | "progress" | "thresholds" | "tier">,
+  context: Pick<BadgeViewContext, "isFinished" | "isInsider">,
+): NextTier | null {
+  const measure = toBadgeMeasure(badge);
+  if (
+    !context.isInsider ||
+    context.isFinished ||
+    (measure !== "days" && measure !== "points") ||
+    BADGE_RULES[badge.key].waitsForNames ||
+    badge.tier === 3
+  ) {
+    return null;
   }
-  const next = tier + 1;
-  const missing = Math.max(1, badge.thresholds[tier] - progress);
-  const verb = missing === 1 ? "falta" : "faltan";
-  if (progress === 0) {
-    return `Te ${verb} ${missing} ${toUnitWord(measure, missing)} para el nivel ${next}.`;
-  }
-  return `${soFar} Te ${verb} ${missing} para el nivel ${next}.`;
+  const tier = (badge.tier + 1) as BadgeTier;
+  const threshold = badge.thresholds[tier - 1];
+  const missing = Math.max(1, threshold - badge.progress);
+  return {
+    fraction: Math.min(1, Math.max(0, badge.progress / threshold)),
+    missingText: `${missing === 1 ? "Falta" : "Faltan"} ${missing} ${toUnitWord(measure, missing)}`,
+    tier,
+  };
 }
 
 const MADRID_DAY_MONTH = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", timeZone: "Europe/Madrid" });
 
-const COUNTS_AT_NAMES_REVEAL = "Cuenta al revelarse los nombres, el último día.";
-const COUNTS_AT_EDITION_START = "Cuenta al empezar la edición.";
-const COUNTS_AT_TEA_REVEAL = "Cuenta cada día a las 20:00, al revelarse el té.";
-
-const COUNTS_WHEN: Partial<Record<BadgeKey, string>> = {
-  author: COUNTS_AT_NAMES_REVEAL,
-  participant: COUNTS_AT_EDITION_START,
-  story: COUNTS_AT_NAMES_REVEAL,
-  "unguessed-tea": COUNTS_AT_NAMES_REVEAL,
-};
-
-/** The detail's grey line: since when the badge holds its tier, if earned, and when it is counted. */
-export function toStatusLine(badge: Pick<BadgeProgress, "key" | "thresholds" | "tier" | "tierReachedAt">): string {
-  const countsWhen = COUNTS_WHEN[badge.key] ?? COUNTS_AT_TEA_REVEAL;
-  if (badge.tier === 0 || badge.tierReachedAt === null) {
-    return countsWhen;
+/** When the badge is counted, for a player: the line by the clock at the foot of the detail. */
+export function toClockLine(
+  badge: Pick<BadgeProgress, "key">,
+  context: Pick<BadgeViewContext, "isFinished" | "isInsider" | "lastRevealAt">,
+): null | string {
+  if (!context.isInsider) {
+    return null;
   }
-  const date = MADRID_DAY_MONTH.format(badge.tierReachedAt);
-  const since = badge.thresholds.length === 1 ? `Conseguido el ${date}.` : `Nivel ${badge.tier} desde el ${date}.`;
-  return `${since} ${countsWhen}`;
+  const lastReveal = `${MADRID_DAY_MONTH.format(context.lastRevealAt)} a las ${toHourText(HOURS.NAME)}`;
+  if (context.isFinished) {
+    return `Se actualizó por última vez el ${lastReveal}.`;
+  }
+  if (badge.key === "participant") {
+    return "Se actualiza al empezar la edición.";
+  }
+  if (BADGE_RULES[badge.key].waitsForNames) {
+    return `Se actualiza el ${lastReveal}.`;
+  }
+  return `Se actualiza cada día a las ${toHourText(HOURS.TEA)}.`;
+}
+
+/** A ★ badge, counted only at the names reveal, before it. */
+function isAwaitingNames(
+  badge: Pick<BadgeProgress, "key">,
+  context: Pick<BadgeViewContext, "isNameReleased">,
+): boolean {
+  return BADGE_RULES[badge.key].waitsForNames && !context.isNameReleased;
 }
 
 /** The accessible name of a badge on the shelf. */

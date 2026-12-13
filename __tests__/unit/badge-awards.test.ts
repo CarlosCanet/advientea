@@ -144,8 +144,9 @@ function keysOf(awards: ReadonlyArray<BadgeAward>, userId: string): Array<BadgeK
   return awards.filter((award) => award.userId === userId).map((award) => award.badgeKey);
 }
 
+/** The expected award for these levels; its dates are checked under "tier dates", here any list will do. */
 function award(userId: string, badgeKey: BadgeKey, progress: number, tier: 1 | 2 | 3): BadgeAward {
-  return { badgeKey, progress, tier, userId };
+  return { badgeKey, progress, tier, tierReachedAt: expect.any(Array) as Array<Date>, userId };
 }
 
 describe("toEditionBadgeAwards", () => {
@@ -1872,13 +1873,268 @@ describe("toStoryLevel", () => {
   });
 });
 
-describe("toBadgeWrites", () => {
-  function stored(userId: string, badgeKey: string, progress: number, tier: number): StoredBadge {
-    return { badgeKey, progress, tier, userId };
+describe("tier dates", () => {
+  /** The tea reveal of a day: 20:00 Madrid on its date. */
+  function reveal(dayNumber: number): Date {
+    return at(dayNumber, "20:00");
   }
 
-  it("sends every award to `creates` when nothing is stored", () => {
-    const awards = [award("ana", "participant", 1, 1), award("ana", "tea-type", 3, 2), award("beto", "author", 1, 1)];
+  function datesOf(awards: ReadonlyArray<BadgeAward>, userId: string, badgeKey: BadgeKey): Array<Date> | undefined {
+    const found = awardOf(awards, userId, badgeKey);
+    return found ? [...found.tierReachedAt] : undefined;
+  }
+
+  describe("a days badge", () => {
+    // N = 8, every day held by a guest; an unenrolled manager guesses, so G does not matter for `tea-name`.
+    const edition = makeEdition(8);
+    const participations = [1, 2, 3, 4, 5, 6, 7, 8].map((dayNumber) => makeParticipation(null, dayNumber));
+    const users = [makeUser("gerente", Role.ADMIN)];
+    const guesses = [1, 2, 4].map((dayNumber) => makeGuess("gerente", dayNumber, NAME_HIT));
+
+    function teaNameDates(now: Date, input: Array<BadgeGuess> = guesses): Array<Date> | undefined {
+      return datesOf(
+        toEditionBadgeAwards(makeSnapshot({ edition, guesses: input, participations, users }), now),
+        "gerente",
+        "tea-name",
+      );
+    }
+
+    it("dates each tier at the tea reveal of the day that crossed its threshold", () => {
+      // tea-name: 1, 3 and 7 days. The first hit is day 1, the third day 4.
+      const awards = toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), at(6, "21:00"));
+
+      expect(awardOf(awards, "gerente", "tea-name")).toMatchObject({ progress: 3, tier: 2 });
+      expect(datesOf(awards, "gerente", "tea-name")).toEqual([reveal(1), reveal(4)]);
+    });
+
+    it("gives the same dates whatever time it runs at, while the data and the revealed days do not change", () => {
+      const expected = [reveal(1), reveal(4)];
+
+      for (const now of [at(4, "20:00"), at(5, "09:00"), at(6, "21:00"), at(8, "23:30")]) {
+        expect(teaNameDates(now)).toEqual(expected);
+      }
+    });
+
+    it("dates a thirds badge the same way: guess-days with thresholds 1, 2 and 4 out of five days", () => {
+      // N = 5 and G = 5 for the unenrolled manager: thresholds 1, 2, 4.
+      const fiveDays = makeEdition(5);
+      const awards = toEditionBadgeAwards(
+        makeSnapshot({
+          edition: fiveDays,
+          guesses: [1, 2, 3, 4, 5].map((dayNumber) => makeGuess("gerente", dayNumber, PERSON_HIT)),
+          participations: [1, 2, 3, 4, 5].map((dayNumber) => makeParticipation(null, dayNumber)),
+          users,
+        }),
+        at(5, "21:00"),
+      );
+
+      expect(awardOf(awards, "gerente", "guess-days")).toMatchObject({ tier: 3 });
+      expect(datesOf(awards, "gerente", "guess-days")).toEqual([reveal(1), reveal(2), reveal(4)]);
+    });
+
+    it("leaves out at each reveal the guesses created after it", () => {
+      // Day 1's first attempt misses; a later one, made on day 2 before its reveal, hits. Only the later counts now,
+      // but at day 1's reveal it did not exist yet.
+      const late = [
+        { ...makeGuess("gerente", 1), createdAt: at(1, "10:00") },
+        { ...makeGuess("gerente", 1, NAME_HIT), createdAt: at(2, "09:00") },
+      ];
+
+      expect(teaNameDates(at(3, "21:00"), late)).toEqual([reveal(2)]);
+    });
+
+    it("counts a guess created exactly at a reveal in that reveal", () => {
+      const onTheDot = [{ ...makeGuess("gerente", 1, NAME_HIT), createdAt: reveal(1) }];
+
+      expect(teaNameDates(at(3, "21:00"), onTheDot)).toEqual([reveal(1)]);
+    });
+
+    it("falls back to the last reveal before now for a tier no reveal reached", () => {
+      // The hit for day 1 is stored after day 2's reveal: no reveal saw it, but the count at now does.
+      const corrected = [{ ...makeGuess("gerente", 1, NAME_HIT), createdAt: at(2, "20:30") }];
+
+      expect(teaNameDates(at(2, "21:00"), corrected)).toEqual([reveal(2)]);
+    });
+  });
+
+  describe("InTéligenTé", () => {
+    // N = 5, every day counted; an unenrolled manager.
+    const edition = makeEdition(5);
+    const participations = [1, 2, 3, 4, 5].map((dayNumber) => makeParticipation(null, dayNumber));
+    const users = [makeUser("gerente", Role.ADMIN)];
+
+    function wholeTeaOf(guesses: Array<BadgeGuess>): BadgeAward | undefined {
+      return awardOf(
+        toEditionBadgeAwards(makeSnapshot({ edition, guesses, participations, users }), at(5, "21:00")),
+        "gerente",
+        "whole-tea",
+      );
+    }
+
+    it("dates each tier at the reveal of the first day whose best result reached it", () => {
+      const result = wholeTeaOf([
+        makeGuess("gerente", 1, { points: 300 }),
+        makeGuess("gerente", 2, { points: 500 }),
+        makeGuess("gerente", 3, { points: 450 }),
+        makeGuess("gerente", 4, { points: 800 }),
+      ]);
+
+      expect(result).toMatchObject({ progress: 800, tier: 3 });
+      expect(result?.tierReachedAt).toEqual([reveal(1), reveal(2), reveal(4)]);
+    });
+
+    it("gives every tier crossed on the same day that day's date", () => {
+      const result = wholeTeaOf([makeGuess("gerente", 1, { points: 120 }), makeGuess("gerente", 2, { points: 800 })]);
+
+      expect(result).toMatchObject({ progress: 800, tier: 3 });
+      expect(result?.tierReachedAt).toEqual([reveal(1), reveal(2), reveal(2)]);
+    });
+
+    it("dates a single day that jumps straight to tier 3 with that day for all three", () => {
+      const result = wholeTeaOf([makeGuess("gerente", 3, { points: 800 })]);
+
+      expect(result?.tierReachedAt).toEqual([reveal(3), reveal(3), reveal(3)]);
+    });
+  });
+
+  describe("badges that wait for the names", () => {
+    it("dates every tier of DeTéctive at the names reveal, even for hits on the first days", () => {
+      // N = 5: the names come out at 20:00 on 5 December. G = 5: thresholds 1, 2, 4.
+      const awards = toEditionBadgeAwards(
+        makeSnapshot({
+          edition: makeEdition(5),
+          guesses: [1, 2, 3, 4, 5].map((dayNumber) => makeGuess("gerente", dayNumber, PERSON_HIT)),
+          participations: [1, 2, 3, 4, 5].map((dayNumber) => makeParticipation(null, dayNumber)),
+          users: [makeUser("gerente", Role.ADMIN)],
+        }),
+        at(5, "21:00"),
+      );
+
+      expect(awardOf(awards, "gerente", "author")).toMatchObject({ tier: 3 });
+      expect(datesOf(awards, "gerente", "author")).toEqual([reveal(5), reveal(5), reveal(5)]);
+    });
+
+    it("dates PaqueTé and HistorianTé at the names reveal", () => {
+      // N = 3: carla owns day 2, nobody hit anything of it; ana told a full story.
+      const awards = toEditionBadgeAwards(
+        makeSnapshot({
+          edition: makeEdition(3),
+          guesses: [makeGuess("ana", 2, { teaNamePoints: 100 })],
+          participations: [
+            makeParticipation("ana", 1, FULL_STORY),
+            makeParticipation("carla", 2),
+            makeParticipation(null, 3),
+          ],
+          users: [makeUser("ana"), makeUser("carla")],
+        }),
+        at(4, "12:00"),
+      );
+
+      expect(datesOf(awards, "carla", "unguessed-tea")).toEqual([reveal(3)]);
+      expect(awardOf(awards, "ana", "story")).toMatchObject({ tier: 3 });
+      expect(datesOf(awards, "ana", "story")).toEqual([reveal(3), reveal(3), reveal(3)]);
+    });
+  });
+
+  describe("ParticipanTé", () => {
+    const edition = makeEdition(2);
+    const participations = [makeParticipation("ana", 1), makeParticipation(null, 2)];
+    const users = [makeUser("ana")];
+
+    it("is dated at the tea reveal of day 1 once it has passed", () => {
+      for (const now of [reveal(1), at(2, "21:00"), at(5, "10:00")]) {
+        const awards = toEditionBadgeAwards(makeSnapshot({ edition, participations, users }), now);
+        expect(datesOf(awards, "ana", "participant")).toEqual([reveal(1)]);
+      }
+    });
+
+    it("is dated at now before any reveal", () => {
+      for (const now of [new Date("2026-11-20T12:00:00+01:00"), at(1, "19:59")]) {
+        const awards = toEditionBadgeAwards(makeSnapshot({ edition, participations, users }), now);
+        expect(datesOf(awards, "ana", "participant")).toEqual([now]);
+      }
+    });
+  });
+
+  it("gives every award exactly one date per tier, in order, none after now", () => {
+    const now = at(3, "20:00");
+    const snapshot = makeSnapshot({
+      edition: makeEdition(3),
+      guesses: [
+        makeGuess("user-b", 1, { points: 100, teaTypeAnsweredAt: at(1, "19:50"), teaTypePoints: 100 }),
+        makeGuess("user-a", 1, {
+          ...WHOLE_TEA_HIT,
+          ...PERSON_HIT,
+          ingredientsAnsweredAt: at(1, "09:00"),
+          points: 550,
+          teaNameAnsweredAt: at(1, "09:00"),
+          teaTypeAnsweredAt: at(1, "09:00"),
+        }),
+        makeGuess("user-a", 2, { ...TYPE_HIT, teaTypeAnsweredAt: at(2, "09:00") }),
+      ],
+      participations: [
+        makeParticipation(null, 1),
+        makeParticipation("user-b", 2),
+        makeParticipation("user-a", 3, FULL_STORY),
+      ],
+      users: [makeUser("user-b"), makeUser("user-a")],
+    });
+
+    const awards = toEditionBadgeAwards(snapshot, now);
+
+    expect(awards.length).toBeGreaterThan(0);
+    for (const entry of awards) {
+      expect(entry.tierReachedAt, `${entry.userId}/${entry.badgeKey}`).toHaveLength(entry.tier);
+      for (const [index, date] of entry.tierReachedAt.entries()) {
+        expect(date).toBeInstanceOf(Date);
+        expect(date.getTime()).toBeLessThanOrEqual(now.getTime());
+        if (index > 0) {
+          expect(date.getTime()).toBeGreaterThanOrEqual(entry.tierReachedAt[index - 1].getTime());
+        }
+      }
+    }
+  });
+});
+
+describe("toBadgeWrites", () => {
+  const D1 = at(1, "20:00");
+  const D2 = at(2, "20:00");
+  const D3 = at(3, "20:00");
+  const D4 = at(4, "20:00");
+  const DEFAULT_DATES = [D1, D2, D3];
+
+  /** An award with real dates: by default the reveals of days 1, 2 and 3 for tiers 1, 2 and 3. */
+  function awarded(
+    userId: string,
+    badgeKey: BadgeKey,
+    progress: number,
+    tier: 1 | 2 | 3,
+    tierReachedAt: ReadonlyArray<Date> = DEFAULT_DATES.slice(0, tier),
+  ): BadgeAward {
+    return { badgeKey, progress, tier, tierReachedAt, userId };
+  }
+
+  /** A stored row; by default its reached tiers carry the same dates as `awarded` and the rest are null. */
+  function stored(
+    userId: string,
+    badgeKey: string,
+    progress: number,
+    tier: number,
+    tierReachedAt: ReadonlyArray<Date | null> = DEFAULT_DATES.map((date, index) => (index < tier ? date : null)),
+  ): StoredBadge {
+    return { badgeKey, progress, tier, tierReachedAt, userId };
+  }
+
+  function padded(dates: ReadonlyArray<Date>): Array<Date | null> {
+    return [0, 1, 2].map((index) => dates[index] ?? null);
+  }
+
+  it("sends every award to `creates` when nothing is stored, with its dates", () => {
+    const awards = [
+      awarded("ana", "participant", 1, 1),
+      awarded("ana", "tea-type", 3, 2),
+      awarded("beto", "author", 1, 1, [D4]),
+    ];
 
     const writes = toBadgeWrites([], awards);
 
@@ -1887,88 +2143,212 @@ describe("toBadgeWrites", () => {
     expect(writes.creates).toEqual(expect.arrayContaining(awards));
   });
 
-  it("writes nothing when tier and progress are unchanged", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 3, 2)], [award("ana", "tea-type", 3, 2)])).toEqual({
+  it("writes nothing when tier, progress and dates are unchanged", () => {
+    expect(toBadgeWrites([stored("ana", "tea-type", 3, 2)], [awarded("ana", "tea-type", 3, 2)])).toEqual({
       creates: [],
       updates: [],
     });
   });
 
   it("updates without raising the tier when only the progress goes up", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 2, 2)], [award("ana", "tea-type", 3, 2)])).toEqual({
+    expect(toBadgeWrites([stored("ana", "tea-type", 2, 2)], [awarded("ana", "tea-type", 3, 2)])).toEqual({
       creates: [],
-      updates: [{ badgeKey: "tea-type", isTierRaised: false, progress: 3, tier: 2, userId: "ana" }],
+      updates: [
+        {
+          badgeKey: "tea-type",
+          isTierRaised: false,
+          progress: 3,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+      ],
     });
   });
 
-  it("updates and raises the tier when the tier goes up", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 2, 1)], [award("ana", "tea-type", 3, 2)])).toEqual({
+  it("updates and raises the tier when the tier goes up, adding the new tier's date", () => {
+    expect(toBadgeWrites([stored("ana", "tea-type", 2, 1)], [awarded("ana", "tea-type", 3, 2)])).toEqual({
       creates: [],
-      updates: [{ badgeKey: "tea-type", isTierRaised: true, progress: 3, tier: 2, userId: "ana" }],
+      updates: [
+        {
+          badgeKey: "tea-type",
+          isTierRaised: true,
+          progress: 3,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+      ],
     });
   });
 
   it("writes nothing when the award is lower in both tier and progress", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 9, 3)], [award("ana", "tea-type", 2, 1)])).toEqual({
+    expect(toBadgeWrites([stored("ana", "tea-type", 9, 3)], [awarded("ana", "tea-type", 2, 1)])).toEqual({
       creates: [],
       updates: [],
     });
   });
 
   it("writes nothing when the award is lower in progress and equal in tier", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 5, 2)], [award("ana", "tea-type", 4, 2)])).toEqual({
+    expect(toBadgeWrites([stored("ana", "tea-type", 5, 2)], [awarded("ana", "tea-type", 4, 2)])).toEqual({
       creates: [],
       updates: [],
     });
   });
 
-  it("keeps the stored tier and takes the new progress when only the progress is higher", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 3, 3)], [award("ana", "tea-type", 4, 2)])).toEqual({
+  it("keeps the stored tier and its dates and takes the new progress when only the progress is higher", () => {
+    expect(toBadgeWrites([stored("ana", "tea-type", 3, 3)], [awarded("ana", "tea-type", 4, 2)])).toEqual({
       creates: [],
-      updates: [{ badgeKey: "tea-type", isTierRaised: false, progress: 4, tier: 3, userId: "ana" }],
+      updates: [
+        { badgeKey: "tea-type", isTierRaised: false, progress: 4, tier: 3, tierReachedAt: [D1, D2, D3], userId: "ana" },
+      ],
     });
   });
 
   it("takes the new tier and keeps the stored progress when only the tier is higher", () => {
-    expect(toBadgeWrites([stored("ana", "tea-type", 5, 1)], [award("ana", "tea-type", 4, 2)])).toEqual({
+    expect(toBadgeWrites([stored("ana", "tea-type", 5, 1)], [awarded("ana", "tea-type", 4, 2)])).toEqual({
       creates: [],
-      updates: [{ badgeKey: "tea-type", isTierRaised: true, progress: 5, tier: 2, userId: "ana" }],
+      updates: [
+        {
+          badgeKey: "tea-type",
+          isTierRaised: true,
+          progress: 5,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+      ],
+    });
+  });
+
+  describe("dates", () => {
+    it("takes an earlier computed date and writes it even when nothing else changes", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 3, 2, [D2, D3, null])],
+        [awarded("ana", "tea-type", 3, 2)],
+      );
+
+      expect(writes).toEqual({
+        creates: [],
+        updates: [
+          {
+            badgeKey: "tea-type",
+            isTierRaised: false,
+            progress: 3,
+            tier: 2,
+            tierReachedAt: [D1, D2, null],
+            userId: "ana",
+          },
+        ],
+      });
+    });
+
+    it("never moves a stored date later", () => {
+      expect(
+        toBadgeWrites([stored("ana", "tea-type", 3, 2, [D1, D2, null])], [awarded("ana", "tea-type", 3, 2, [D3, D4])]),
+      ).toEqual({ creates: [], updates: [] });
+    });
+
+    it("keeps the earlier of the two tier by tier", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "whole-tea", 500, 2, [D1, D3, null])],
+        [awarded("ana", "whole-tea", 800, 3, [D2, D2, D4])],
+      );
+
+      expect(writes.updates).toEqual([
+        {
+          badgeKey: "whole-tea",
+          isTierRaised: true,
+          progress: 800,
+          tier: 3,
+          tierReachedAt: [D1, D2, D4],
+          userId: "ana",
+        },
+      ]);
+    });
+
+    it("never erases a stored date the computation no longer gives", () => {
+      expect(toBadgeWrites([stored("ana", "tea-type", 9, 3)], [awarded("ana", "tea-type", 9, 1, [D1])])).toEqual({
+        creates: [],
+        updates: [],
+      });
+
+      const writes = toBadgeWrites([stored("ana", "tea-type", 4, 3)], [awarded("ana", "tea-type", 5, 1, [D1])]);
+      expect(writes.updates).toEqual([
+        { badgeKey: "tea-type", isTierRaised: false, progress: 5, tier: 3, tierReachedAt: [D1, D2, D3], userId: "ana" },
+      ]);
+    });
+
+    it("fills a stored tier that has no date with the computed one", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 2, [null, null, null])],
+        [awarded("ana", "tea-type", 4, 2)],
+      );
+
+      expect(writes.updates).toEqual([
+        {
+          badgeKey: "tea-type",
+          isTierRaised: false,
+          progress: 4,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+      ]);
+    });
+
+    it("writes nothing when the stored date is the earlier and neither side dates the stored tier above", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 2, [D2, null, null])],
+        [awarded("ana", "tea-type", 4, 1, [D3])],
+      );
+
+      expect(writes).toEqual({ creates: [], updates: [] });
     });
   });
 
   it("leaves alone a stored row with no award, and one with an unknown badgeKey", () => {
     const writes = toBadgeWrites(
       [stored("ana", "author", 4, 3), stored("ana", "retired-badge", 1, 1), stored("beto", "tea-type", 1, 1)],
-      [award("ana", "tea-type", 1, 1)],
+      [awarded("ana", "tea-type", 1, 1)],
     );
 
-    expect(writes).toEqual({ creates: [award("ana", "tea-type", 1, 1)], updates: [] });
+    expect(writes).toEqual({ creates: [awarded("ana", "tea-type", 1, 1)], updates: [] });
   });
 
   it("matches stored rows by both user and badge", () => {
     const writes = toBadgeWrites(
       [stored("ana", "tea-type", 1, 1), stored("beto", "tea-name", 1, 1)],
-      [award("beto", "tea-type", 1, 1), award("ana", "tea-name", 1, 1)],
+      [awarded("beto", "tea-type", 1, 1), awarded("ana", "tea-name", 1, 1)],
     );
 
     expect(writes.updates).toEqual([]);
     expect(writes.creates).toHaveLength(2);
     expect(writes.creates).toEqual(
-      expect.arrayContaining([award("beto", "tea-type", 1, 1), award("ana", "tea-name", 1, 1)]),
+      expect.arrayContaining([awarded("beto", "tea-type", 1, 1), awarded("ana", "tea-name", 1, 1)]),
     );
   });
 
   it("keeps the higher tier when the same user and badge come twice", () => {
-    const duplicated = [award("ana", "tea-type", 1, 1), award("ana", "tea-type", 3, 2)];
+    const duplicated = [awarded("ana", "tea-type", 1, 1), awarded("ana", "tea-type", 3, 2)];
 
-    expect(toBadgeWrites([], duplicated)).toEqual({ creates: [award("ana", "tea-type", 3, 2)], updates: [] });
+    expect(toBadgeWrites([], duplicated)).toEqual({ creates: [awarded("ana", "tea-type", 3, 2)], updates: [] });
     expect(toBadgeWrites([], duplicated.toReversed())).toEqual({
-      creates: [award("ana", "tea-type", 3, 2)],
+      creates: [awarded("ana", "tea-type", 3, 2)],
       updates: [],
     });
     expect(toBadgeWrites([stored("ana", "tea-type", 1, 1)], duplicated)).toEqual({
       creates: [],
-      updates: [{ badgeKey: "tea-type", isTierRaised: true, progress: 3, tier: 2, userId: "ana" }],
+      updates: [
+        {
+          badgeKey: "tea-type",
+          isTierRaised: true,
+          progress: 3,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+      ],
     });
   });
 
@@ -1976,34 +2356,48 @@ describe("toBadgeWrites", () => {
     const writes = toBadgeWrites(
       [stored("ana", "participant", 1, 1), stored("ana", "tea-type", 1, 1), stored("beto", "guess-days", 2, 2)],
       [
-        award("ana", "participant", 1, 1),
-        award("ana", "tea-type", 2, 2),
-        award("ana", "tea-name", 1, 1),
-        award("beto", "guess-days", 3, 2),
+        awarded("ana", "participant", 1, 1),
+        awarded("ana", "tea-type", 2, 2),
+        awarded("ana", "tea-name", 1, 1),
+        awarded("beto", "guess-days", 3, 2),
       ],
     );
 
-    expect(writes.creates).toEqual([award("ana", "tea-name", 1, 1)]);
+    expect(writes.creates).toEqual([awarded("ana", "tea-name", 1, 1)]);
     expect(writes.updates).toHaveLength(2);
     expect(writes.updates).toEqual(
       expect.arrayContaining([
-        { badgeKey: "tea-type", isTierRaised: true, progress: 2, tier: 2, userId: "ana" },
-        { badgeKey: "guess-days", isTierRaised: false, progress: 3, tier: 2, userId: "beto" },
+        {
+          badgeKey: "tea-type",
+          isTierRaised: true,
+          progress: 2,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "ana",
+        },
+        {
+          badgeKey: "guess-days",
+          isTierRaised: false,
+          progress: 3,
+          tier: 2,
+          tierReachedAt: [D1, D2, null],
+          userId: "beto",
+        },
       ]),
     );
   });
 
   it("is idempotent: applying its result and calling again writes nothing", () => {
     const before = [
-      stored("ana", "participant", 1, 1),
+      stored("ana", "participant", 1, 1, [D2, null, null]),
       stored("ana", "tea-type", 1, 1),
       stored("beto", "author", 5, 3),
     ];
     const awards = [
-      award("ana", "participant", 1, 1),
-      award("ana", "tea-type", 3, 2),
-      award("ana", "tea-name", 1, 1),
-      award("beto", "author", 2, 2),
+      awarded("ana", "participant", 1, 1),
+      awarded("ana", "tea-type", 3, 2),
+      awarded("ana", "tea-name", 1, 1),
+      awarded("beto", "author", 2, 2, [D3, D4]),
     ];
 
     const first = toBadgeWrites(before, awards);
@@ -2011,13 +2405,13 @@ describe("toBadgeWrites", () => {
     for (const created of first.creates) {
       applied.set(
         `${created.userId}/${created.badgeKey}`,
-        stored(created.userId, created.badgeKey, created.progress, created.tier),
+        stored(created.userId, created.badgeKey, created.progress, created.tier, padded(created.tierReachedAt)),
       );
     }
     for (const updated of first.updates) {
       applied.set(
         `${updated.userId}/${updated.badgeKey}`,
-        stored(updated.userId, updated.badgeKey, updated.progress, updated.tier),
+        stored(updated.userId, updated.badgeKey, updated.progress, updated.tier, updated.tierReachedAt),
       );
     }
 

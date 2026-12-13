@@ -34,6 +34,12 @@ const FIRST_RUN = new Date("2026-12-03T20:30:00+01:00");
 const SECOND_RUN = new Date("2026-12-04T20:30:00+01:00");
 const THIRD_RUN = new Date("2026-12-05T20:30:00+01:00");
 
+// The tea reveals of days 1 to 3, the dates awards carry for their tiers unless a test gives others.
+const REVEAL_1 = new Date("2026-12-01T20:00:00+01:00");
+const REVEAL_2 = new Date("2026-12-02T20:00:00+01:00");
+const REVEAL_3 = new Date("2026-12-03T20:00:00+01:00");
+const REVEALS = [REVEAL_1, REVEAL_2, REVEAL_3];
+
 class Rollback extends Error {}
 
 describe("dal Badge", () => {
@@ -82,14 +88,25 @@ describe("dal Badge", () => {
     });
   }
 
-  function award(user: string | User, badgeKey: BadgeKey, tier: BadgeTier, progress: number): BadgeAward {
-    return { badgeKey, progress, tier, userId: typeof user === "string" ? user : user.id };
+  function award(
+    user: string | User,
+    badgeKey: BadgeKey,
+    tier: BadgeTier,
+    progress: number,
+    tierReachedAt: ReadonlyArray<Date> = REVEALS.slice(0, tier),
+  ): BadgeAward {
+    return { badgeKey, progress, tier, tierReachedAt, userId: typeof user === "string" ? user : user.id };
   }
 
   async function grant(user: User, badgeKey: string, year = 2026, at = FIRST_RUN) {
     return prisma.userBadge.create({
-      data: { awardedAt: at, badgeKey, progress: 1, tier: 1, tierReachedAt: at, userId: user.id, year },
+      data: { awardedAt: at, badgeKey, progress: 1, tier: 1, tier1ReachedAt: at, userId: user.id, year },
     });
+  }
+
+  async function datesOf(user: User, badgeKey: BadgeKey): Promise<Array<Date | null>> {
+    const row = await storedBadge(user, badgeKey);
+    return [row.tier1ReachedAt, row.tier2ReachedAt, row.tier3ReachedAt];
   }
 
   async function storedBadge(user: User, badgeKey: BadgeKey, year = 2026): Promise<UserBadge> {
@@ -540,10 +557,14 @@ describe("dal Badge", () => {
       expect(BADGE_LOCK_NAMESPACE).toBe(7001);
     });
 
-    it("creates the new rows with awardedAt and tierReachedAt at now", async () => {
+    it("creates the new rows with awardedAt at now and each reached tier at its own date", async () => {
       const saved = await saveBadgeAwards(
         2026,
-        [award(nita, "participant", 1, 1), award(nita, "guess-days", 2, 4), award(admin, "tea-type", 1, 1)],
+        [
+          award(nita, "participant", 1, 1),
+          award(nita, "guess-days", 2, 4),
+          award(admin, "whole-tea", 3, 800, [REVEAL_1, REVEAL_3, REVEAL_3]),
+        ],
         FIRST_RUN,
       );
 
@@ -552,9 +573,12 @@ describe("dal Badge", () => {
         awardedAt: FIRST_RUN,
         progress: 4,
         tier: 2,
-        tierReachedAt: FIRST_RUN,
+        tier1ReachedAt: REVEAL_1,
+        tier2ReachedAt: REVEAL_2,
+        tier3ReachedAt: null,
       });
-      expect(await storedBadge(admin, "tea-type")).toMatchObject({ awardedAt: FIRST_RUN, progress: 1, tier: 1 });
+      expect(await datesOf(nita, "participant")).toEqual([REVEAL_1, null, null]);
+      expect(await datesOf(admin, "whole-tea")).toEqual([REVEAL_1, REVEAL_3, REVEAL_3]);
       expect(await prisma.userBadge.count()).toBe(3);
     });
 
@@ -569,7 +593,7 @@ describe("dal Badge", () => {
       expect(await allStoredBadges()).toEqual(before);
     });
 
-    it("raises tier and progress, moves tierReachedAt and keeps awardedAt", async () => {
+    it("raises tier and progress, adds the new tier's date, keeps the earlier ones and awardedAt", async () => {
       await saveBadgeAwards(2026, [award(nita, "tea-type", 1, 1)], FIRST_RUN);
 
       const saved = await saveBadgeAwards(2026, [award(nita, "tea-type", 2, 2)], SECOND_RUN);
@@ -579,11 +603,13 @@ describe("dal Badge", () => {
         awardedAt: FIRST_RUN,
         progress: 2,
         tier: 2,
-        tierReachedAt: SECOND_RUN,
+        tier1ReachedAt: REVEAL_1,
+        tier2ReachedAt: REVEAL_2,
+        tier3ReachedAt: null,
       });
     });
 
-    it("raises only the progress and keeps tierReachedAt", async () => {
+    it("raises only the progress and keeps the dates", async () => {
       await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 2)], FIRST_RUN);
 
       const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3)], SECOND_RUN);
@@ -593,8 +619,38 @@ describe("dal Badge", () => {
         awardedAt: FIRST_RUN,
         progress: 3,
         tier: 2,
-        tierReachedAt: FIRST_RUN,
       });
+      expect(await datesOf(nita, "guess-days")).toEqual([REVEAL_1, REVEAL_2, null]);
+    });
+
+    it("moves a stored date earlier when the computation finds an earlier one, even if nothing else changes", async () => {
+      await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_2, REVEAL_3])], FIRST_RUN);
+
+      const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_1, REVEAL_3])], SECOND_RUN);
+
+      expect(saved).toEqual({ created: 0, raised: 0, updated: 1 });
+      expect(await storedBadge(nita, "guess-days")).toMatchObject({ awardedAt: FIRST_RUN, progress: 3, tier: 2 });
+      expect(await datesOf(nita, "guess-days")).toEqual([REVEAL_1, REVEAL_3, null]);
+    });
+
+    it("never moves a stored date later and writes nothing for it", async () => {
+      await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_1, REVEAL_2])], FIRST_RUN);
+      const before = await allStoredBadges();
+
+      const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_2, REVEAL_3])], SECOND_RUN);
+
+      expect(saved).toEqual({ created: 0, raised: 0, updated: 0 });
+      expect(await allStoredBadges()).toEqual(before);
+    });
+
+    it("keeps the dates of tiers the new computation no longer reaches", async () => {
+      await saveBadgeAwards(2026, [award(nita, "guess-days", 3, 3)], FIRST_RUN);
+
+      const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 1, 5, [REVEAL_1])], SECOND_RUN);
+
+      expect(saved).toEqual({ created: 0, raised: 0, updated: 1 });
+      expect(await storedBadge(nita, "guess-days")).toMatchObject({ progress: 5, tier: 3 });
+      expect(await datesOf(nita, "guess-days")).toEqual([REVEAL_1, REVEAL_2, REVEAL_3]);
     });
 
     it("changes nothing when the award is below what is stored", async () => {
@@ -617,7 +673,9 @@ describe("dal Badge", () => {
         awardedAt: FIRST_RUN,
         progress: 5,
         tier: 2,
-        tierReachedAt: FIRST_RUN,
+        tier1ReachedAt: REVEAL_1,
+        tier2ReachedAt: REVEAL_2,
+        tier3ReachedAt: null,
       });
     });
 
@@ -656,9 +714,10 @@ describe("dal Badge", () => {
       );
 
       expect(saved).toEqual({ created: 1, raised: 1, updated: 2 });
-      expect(await storedBadge(manager, "author")).toMatchObject({ awardedAt: THIRD_RUN, tierReachedAt: THIRD_RUN });
-      expect(await storedBadge(nita, "tea-type")).toMatchObject({ tier: 2, tierReachedAt: THIRD_RUN });
-      expect(await storedBadge(nita, "guess-days")).toMatchObject({ progress: 2, tierReachedAt: FIRST_RUN });
+      expect(await storedBadge(manager, "author")).toMatchObject({ awardedAt: THIRD_RUN, tier1ReachedAt: REVEAL_1 });
+      expect(await storedBadge(nita, "tea-type")).toMatchObject({ awardedAt: FIRST_RUN, tier: 2 });
+      expect(await datesOf(nita, "tea-type")).toEqual([REVEAL_1, REVEAL_2, null]);
+      expect(await storedBadge(nita, "guess-days")).toMatchObject({ progress: 2, tier1ReachedAt: REVEAL_1 });
       expect(await storedBadge(miko, "ingredients")).toMatchObject({ progress: 3, tier: 2 });
     });
 
@@ -941,7 +1000,7 @@ describe("dal Badge", () => {
           progress: values.tier,
           seenTier: values.seenTier,
           tier: values.tier,
-          tierReachedAt: FIRST_RUN,
+          tier1ReachedAt: FIRST_RUN,
           userId: user.id,
           year,
         },

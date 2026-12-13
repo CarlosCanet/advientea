@@ -1,22 +1,38 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClockPlus } from "lucide-react";
 import { useState } from "react";
 
 import { BADGE_ICONS } from "@/components/badges/badge-icons";
-import BadgeCake, { CAKE_COLOURS } from "@/components/badges/BadgeCake";
+import BadgeCake, { BadgeCakeOutline, CAKE_COLOURS } from "@/components/badges/BadgeCake";
 import BrandText from "@/components/BrandText";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { type BadgeTier } from "@/lib/badge-rules";
-import { type BadgeProgress, toBadgeCakeProps, toProgressLine, toStatusLine, toTierStepLabel } from "@/lib/badge-view";
+import {
+  type BadgeProgress,
+  type BadgeViewContext,
+  type NextTier,
+  toBadgeCakeProps,
+  toBadgeTally,
+  toClockLine,
+  toNextTier,
+  toTierDateText,
+  toTierStepLabel,
+} from "@/lib/badge-view";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 interface BadgeDetailProps {
   badges: ReadonlyArray<BadgeProgress>;
+  /** The edition is archived, or the names of its last day are out. */
+  isFinished: boolean;
   isInsider: boolean;
+  /** The names of the last day are out. */
+  isNameReleased: boolean;
+  /** The names reveal of the last day. */
+  lastRevealAt: Date;
   /** Called with the neighbour's index from the arrows, or null when the detail closes (✕, Escape, outside press). */
   onOpenIndexChange: (index: null | number) => void;
   /** Index into `badges` of the badge shown, or null when closed. */
@@ -25,10 +41,18 @@ interface BadgeDetailProps {
 }
 
 const DESKTOP_QUERY = "(min-width: 640px)";
-const TIERS: ReadonlyArray<BadgeTier> = [1, 2, 3];
 
 /** One badge in full, a dialog on desktop and a bottom sheet on phones; the arrows walk the shelf without closing. */
-export default function BadgeDetail({ badges, isInsider, onOpenIndexChange, openIndex, year }: BadgeDetailProps) {
+export default function BadgeDetail({
+  badges,
+  isFinished,
+  isInsider,
+  isNameReleased,
+  lastRevealAt,
+  onOpenIndexChange,
+  openIndex,
+  year,
+}: BadgeDetailProps) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY, false);
   // The detail keeps showing the last badge while it animates closed, after `openIndex` is already null.
   const [shownIndex, setShownIndex] = useState(openIndex);
@@ -52,8 +76,8 @@ export default function BadgeDetail({ badges, isInsider, onOpenIndexChange, open
     badge && index !== null ? (
       <DetailBody
         badge={badge}
+        context={{ isFinished, isInsider, isNameReleased, lastRevealAt }}
         isDesktop={isDesktop}
-        isInsider={isInsider}
         next={badges[index + 1]}
         onNext={() => onOpenIndexChange(index + 1)}
         onPrevious={() => onOpenIndexChange(index - 1)}
@@ -89,8 +113,8 @@ export default function BadgeDetail({ badges, isInsider, onOpenIndexChange, open
 
 function DetailBody({
   badge,
+  context,
   isDesktop,
-  isInsider,
   next,
   onNext,
   onPrevious,
@@ -98,8 +122,8 @@ function DetailBody({
   year,
 }: Readonly<{
   badge: BadgeProgress;
+  context: BadgeViewContext;
   isDesktop: boolean;
-  isInsider: boolean;
   next: BadgeProgress | undefined;
   onNext: () => void;
   onPrevious: () => void;
@@ -109,36 +133,68 @@ function DetailBody({
   const Title = isDesktop ? DialogTitle : SheetTitle;
   const Description = isDesktop ? DialogDescription : SheetDescription;
   const { icon, offset } = BADGE_ICONS[badge.key];
-  const progressLine = toProgressLine(badge);
+  const tally = toBadgeTally(badge, context);
+  const clockLine = toClockLine(badge, context);
 
   return (
     <>
-      {/* Clear of the ✕ in the corner. */}
-      <div className="flex items-center gap-4 pr-8">
-        <BadgeCake
-          className="size-21 shrink-0"
-          icon={icon}
-          iconOffset={offset}
-          year={year}
-          {...toBadgeCakeProps(badge)}
-        />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Title className="text-2xl leading-tight font-bold text-foreground">
-            <BrandText>{badge.name}</BrandText>
-          </Title>
-          <Description className="text-base text-foreground">
-            <BrandText>{badge.description}</BrandText>
-          </Description>
+      {/*
+        Container queries in rem: with large text the container is narrower in rem, so the figure drops below the
+        text first and then the cake goes above the name.
+      */}
+      <div className="@container">
+        <div
+          className={cn(
+            "grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-3 @min-[16.5rem]:grid-cols-[auto_minmax(0,1fr)] @min-[16.5rem]:gap-y-1",
+            tally && "@min-[19rem]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[19rem]:gap-x-3",
+          )}
+        >
+          <BadgeCake
+            className="size-21 shrink-0 justify-self-start"
+            icon={icon}
+            iconOffset={offset}
+            year={year}
+            {...toBadgeCakeProps(badge)}
+          />
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {/* Beside the cake, the ✕'s width is kept clear unless the figure's column sits under it; below it, the
+                cake is already taller than the ✕. */}
+            <Title
+              className={cn(
+                "text-2xl leading-tight font-bold wrap-break-word text-foreground @min-[16.5rem]:mr-9",
+                tally && "@min-[19rem]:mr-0",
+              )}
+            >
+              <BrandText>{badge.name}</BrandText>
+            </Title>
+            <Description className="text-base text-balance text-foreground">
+              <BrandText>{badge.description}</BrandText>
+            </Description>
+          </div>
+          {tally && (
+            // Beside the text it starts below the ✕'s 44 px touch area.
+            <p
+              className="col-start-1 flex flex-col items-end justify-self-end @min-[16.5rem]:col-start-2 @min-[19rem]:col-start-3 @min-[19rem]:min-w-9 @min-[19rem]:justify-end @min-[19rem]:self-stretch @min-[19rem]:pt-11"
+              data-slot="badge-tally"
+            >
+              <span className="text-[1.75rem] leading-none font-bold tabular-nums">
+                <span className="sr-only">{tally.lead}</span>
+                {tally.value}
+              </span>
+              <span className="text-[0.8125rem] text-muted-foreground">
+                <span className="sr-only"> </span>
+                {tally.unit}
+              </span>
+            </p>
+          )}
         </div>
       </div>
-      {isInsider && badge.thresholds.length === 3 && <TierLadder badge={badge} />}
-      {isInsider && (
-        <div className="flex flex-col gap-2">
-          {progressLine !== null && <p className="text-base font-bold">{progressLine}</p>}
-          <p className="text-muted-foreground">
-            <BrandText>{toStatusLine(badge)}</BrandText>
-          </p>
-        </div>
+      <TierLevels badge={badge} context={context} year={year} />
+      {clockLine !== null && (
+        <p className="flex items-center gap-2 text-muted-foreground" data-slot="badge-clock-line">
+          <ClockPlus aria-hidden="true" className="size-4 shrink-0" />
+          <span>{clockLine}</span>
+        </p>
       )}
       {(previous || next) && (
         <div className="flex items-center gap-2 border-t pt-3">
@@ -176,60 +232,104 @@ function DetailBody({
   );
 }
 
-// The rail runs between the centres of the first and last circles (size-7, so 0.875rem in from each side).
-const RAIL_REACHED_WIDTH: Record<0 | BadgeTier, string> = {
-  0: "w-0",
-  1: "w-0",
-  2: "w-[calc(50%-0.875rem)]",
-  3: "w-[calc(100%-1.75rem)]",
-};
+/** One row per tier, with a rail between the cakes: solid up to the last tier reached, dashed after it. */
+function TierLevels({
+  badge,
+  context,
+  year,
+}: Readonly<{ badge: BadgeProgress; context: BadgeViewContext; year: number }>) {
+  const { icon, offset } = BADGE_ICONS[badge.key];
+  const { pipCount } = toBadgeCakeProps(badge);
+  const isSingleTier = badge.thresholds.length === 1;
+  // Someone who does not play sees the tiers as a catalogue: none reached, no dates.
+  const reachedTier = context.isInsider ? badge.tier : 0;
+  const nextTier = toNextTier(badge, context);
 
-function TierLadder({ badge }: Readonly<{ badge: BadgeProgress }>) {
   return (
-    <div className="relative">
-      <div aria-hidden="true" className="absolute inset-x-3.5 top-3.25 h-0.5 rounded-full bg-border" />
-      <div
-        aria-hidden="true"
-        className={cn("absolute top-3 left-3.5 h-1 rounded-full bg-foreground", RAIL_REACHED_WIDTH[badge.tier])}
-      />
-      <ol className="relative grid grid-cols-3" data-slot="badge-ladder">
-        {TIERS.map((tier) => {
-          const isReached = tier <= badge.tier;
-          const colours = CAKE_COLOURS[tier];
-          return (
-            <li
-              className={cn(
-                "flex flex-col gap-1",
-                tier === 1 && "items-start text-left",
-                tier === 2 && "items-center text-center",
-                tier === 3 && "items-end text-right",
+    <ol className="flex flex-col gap-1" data-slot="badge-levels">
+      {badge.thresholds.map((_, index) => {
+        const tier = (index + 1) as BadgeTier;
+        const isReached = tier <= reachedTier;
+        const isNext = nextTier?.tier === tier;
+        // As on the shelf, a single-tier badge is drawn as tier 3.
+        const colourTier = isSingleTier ? 3 : tier;
+        const label = toTierStepLabel(badge, tier);
+        const reachedAt = isReached ? badge.tierReachedAt[index] : null;
+        return (
+          <li
+            className={cn("relative flex items-start gap-3 rounded-2xl p-2", isNext && "bg-muted")}
+            data-next={isNext || undefined}
+            data-reached={isReached}
+            data-slot="badge-level"
+            data-tier={tier}
+            key={tier}
+          >
+            {index < badge.thresholds.length - 1 && (
+              // From under this cake (size-11 at p-2) to the top of the next one, across the list's gap.
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute top-13.5 -bottom-2.5 left-7.5 -translate-x-1/2",
+                  tier + 1 <= reachedTier
+                    ? "border-l-[3px] border-foreground"
+                    : "border-l-2 border-dashed border-muted-foreground",
+                )}
+              />
+            )}
+            {isReached ? (
+              <BadgeCake
+                className="size-11"
+                icon={icon}
+                iconOffset={offset}
+                pipCount={pipCount}
+                state={colourTier}
+                year={year}
+              />
+            ) : (
+              <BadgeCakeOutline className="size-11" icon={icon} iconOffset={offset} tier={colourTier} />
+            )}
+            <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1">
+              <p className="text-base">
+                <span className="font-bold">{`Nivel ${tier}`}</span>
+                {label !== "" && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="sr-only">: </span>
+                    <BrandText>{label}</BrandText>
+                  </>
+                )}
+                {!isReached && <span className="sr-only">, sin conseguir</span>}
+              </p>
+              {reachedAt && (
+                <p className="text-muted-foreground tabular-nums">
+                  <span className="sr-only">Conseguido el </span>
+                  {toTierDateText(reachedAt)}
+                </p>
               )}
-              data-reached={isReached}
-              key={tier}
-            >
-              {isReached ? (
-                <span
-                  aria-hidden="true"
-                  className="flex size-7 items-center justify-center rounded-full border-2"
-                  style={{ backgroundColor: colours.face, borderColor: colours.edge, color: colours.ink }}
-                >
-                  <Check className="size-4" strokeWidth={3} />
-                </span>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="flex size-7 items-center justify-center rounded-full border-2 border-dashed bg-popover"
-                  style={{ borderColor: colours.edge }}
-                >
-                  <span className="size-3.5 rounded-full" style={{ backgroundColor: colours.face }} />
-                </span>
-              )}
-              <span className="text-muted-foreground">{`Nivel ${tier}`}</span>
-              <span className="text-base font-bold">{toTierStepLabel(badge, tier)}</span>
-            </li>
-          );
-        })}
-      </ol>
+              {isNext && nextTier && <NextTierBar nextTier={nextTier} />}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function NextTierBar({ nextTier }: Readonly<{ nextTier: NextTier }>) {
+  const colours = CAKE_COLOURS[nextTier.tier];
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      <span aria-hidden="true" className="h-2 min-w-24 flex-1 overflow-hidden rounded-full bg-foreground/15">
+        <span
+          className="block h-full rounded-full"
+          // Tier 1's ivory face would vanish against the track, so it fills with its edge.
+          style={{
+            backgroundColor: nextTier.tier === 1 ? colours.edge : colours.face,
+            width: `${Math.round(nextTier.fraction * 100)}%`,
+          }}
+        />
+      </span>
+      <span className="font-bold">{nextTier.missingText}</span>
     </div>
   );
 }

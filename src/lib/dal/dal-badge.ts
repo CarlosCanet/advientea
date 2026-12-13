@@ -1,5 +1,5 @@
 import { EditionStatus, Prisma, UserBadge } from "@/generated/prisma/client";
-import { BadgeAward, BadgeParticipation, BadgeSnapshot, toBadgeWrites } from "@/lib/badge-awards";
+import { BadgeAward, BadgeParticipation, BadgeSnapshot, StoredBadge, toBadgeWrites } from "@/lib/badge-awards";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 
@@ -103,6 +103,39 @@ export async function getEditionBadgeSnapshot(year: number): Promise<BadgeSnapsh
   );
 }
 
+const storedBadgeSelect = {
+  badgeKey: true,
+  progress: true,
+  tier: true,
+  tier1ReachedAt: true,
+  tier2ReachedAt: true,
+  tier3ReachedAt: true,
+  userId: true,
+} satisfies Prisma.UserBadgeSelect;
+
+type UserBadgeForMerge = Prisma.UserBadgeGetPayload<{ select: typeof storedBadgeSelect }>;
+
+function toStoredBadge(badge: UserBadgeForMerge): StoredBadge {
+  return {
+    badgeKey: badge.badgeKey,
+    progress: badge.progress,
+    tier: badge.tier,
+    tierReachedAt: [badge.tier1ReachedAt, badge.tier2ReachedAt, badge.tier3ReachedAt],
+    userId: badge.userId,
+  };
+}
+
+/** The three date columns from one date per tier, the first at index 0; a missing one is null. */
+function toTierDateColumns(
+  tierReachedAt: ReadonlyArray<Date | null>,
+): Pick<UserBadge, "tier1ReachedAt" | "tier2ReachedAt" | "tier3ReachedAt"> {
+  return {
+    tier1ReachedAt: tierReachedAt[0] ?? null,
+    tier2ReachedAt: tierReachedAt[1] ?? null,
+    tier3ReachedAt: tierReachedAt[2] ?? null,
+  };
+}
+
 export type SavedBadgeAwards = { created: number; raised: number; updated: number };
 
 const RECALCULATION_RUNNING = "Ya hay un recálculo de logros en marcha. Espera unos segundos y vuelve a intentarlo.";
@@ -110,9 +143,9 @@ const DATA_CHANGED = "Los datos han cambiado durante el recálculo. Vuelve a int
 
 /**
  * Merges the badges calculated for an edition into the stored ones in one transaction: tier and progress only go
- * up, nothing is deleted, and either every write lands or none. Two calls for the same edition never overlap: the
- * second finds the advisory lock taken and is refused instead of waiting. The only game row locked is the edition's,
- * FOR SHARE: an edition that no longer exists or is no longer active is refused and nothing is written.
+ * up, a tier's date only moves earlier, nothing is deleted, and either every write lands or none. Two calls for the
+ * same edition never overlap: the second finds the advisory lock taken and is refused instead of waiting. The only
+ * game row locked is the edition's, FOR SHARE: an edition that no longer exists or is no longer active is refused and nothing is written.
  */
 export async function saveBadgeAwards(
   year: number,
@@ -137,11 +170,8 @@ export async function saveBadgeAwards(
             `La edición ${year} no está activa: los logros solo se conceden con la edición en marcha.`,
           );
         }
-        const stored = await tx.userBadge.findMany({
-          select: { badgeKey: true, progress: true, tier: true, userId: true },
-          where: { year },
-        });
-        const { creates, updates } = toBadgeWrites(stored, awards);
+        const stored = await tx.userBadge.findMany({ select: storedBadgeSelect, where: { year } });
+        const { creates, updates } = toBadgeWrites(stored.map(toStoredBadge), awards);
         if (creates.length > 0) {
           await tx.userBadge.createMany({
             data: creates.map((award) => ({
@@ -149,7 +179,7 @@ export async function saveBadgeAwards(
               badgeKey: award.badgeKey,
               progress: award.progress,
               tier: award.tier,
-              tierReachedAt: now,
+              ...toTierDateColumns(award.tierReachedAt),
               userId: award.userId,
               year,
             })),
@@ -161,7 +191,7 @@ export async function saveBadgeAwards(
             data: {
               progress: update.progress,
               tier: update.tier,
-              ...(update.isTierRaised ? { tierReachedAt: now } : {}),
+              ...toTierDateColumns(update.tierReachedAt),
             },
             where: { userId_year_badgeKey: { badgeKey: update.badgeKey, userId: update.userId, year } },
           });
