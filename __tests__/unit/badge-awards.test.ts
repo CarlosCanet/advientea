@@ -47,13 +47,18 @@ let participationSequence = 0;
  * An enrolment; `dayNumber` null for one without a day, `userId` null for a guest, `story` null for one without a tea
  * or without a story.
  */
+/** When the enrolments of the fixtures were made by default: weeks before the edition starts. */
+const ENROLLED_AT = new Date("2026-11-15T12:00:00+01:00");
+
 function makeParticipation(
   userId: null | string,
   dayNumber: null | number,
   story: BadgeStory | null = null,
+  createdAt: Date = ENROLLED_AT,
 ): BadgeParticipation {
   participationSequence += 1;
   return {
+    createdAt,
     dayId: dayNumber === null ? null : dayId(dayNumber),
     id: `participation-${String(participationSequence).padStart(4, "0")}`,
     story,
@@ -1949,11 +1954,112 @@ describe("tier dates", () => {
       expect(teaNameDates(at(3, "21:00"), onTheDot)).toEqual([reveal(1)]);
     });
 
-    it("falls back to the last reveal before now for a tier no reveal reached", () => {
+    it("dates at now a tier no reveal reached", () => {
       // The hit for day 1 is stored after day 2's reveal: no reveal saw it, but the count at now does.
       const corrected = [{ ...makeGuess("gerente", 1, NAME_HIT), createdAt: at(2, "20:30") }];
 
-      expect(teaNameDates(at(2, "21:00"), corrected)).toEqual([reveal(2)]);
+      expect(teaNameDates(at(2, "21:00"), corrected)).toEqual([at(2, "21:00")]);
+    });
+
+    it("dates at now a tier raised by an author-only attempt after the tea closed, and at the next reveal later on", () => {
+      // N = 5, G = 5 for the unenrolled manager: guess-days thresholds 1, 2, 4. Day 1 is guessed in the morning;
+      // day 3 only gets an author answer at 21:00, after its tea reveal, and that second day raises guess-days.
+      const fiveDays = makeEdition(5);
+      const snapshot = makeSnapshot({
+        edition: fiveDays,
+        guesses: [
+          makeGuess("gerente", 1),
+          { ...makeGuess("gerente", 3, { personPoints: 200 }), createdAt: at(3, "21:00") },
+        ],
+        participations: [1, 2, 3, 4, 5].map((dayNumber) => makeParticipation(null, dayNumber)),
+        users,
+      });
+
+      const that = toEditionBadgeAwards(snapshot, at(3, "22:00"));
+      expect(awardOf(that, "gerente", "guess-days")).toMatchObject({ progress: 2, tier: 2 });
+      expect(datesOf(that, "gerente", "guess-days")).toEqual([reveal(1), at(3, "22:00")]);
+
+      for (const later of [reveal(4), at(4, "21:00")]) {
+        const next = toEditionBadgeAwards(snapshot, later);
+        expect(awardOf(next, "gerente", "guess-days")).toMatchObject({ progress: 2, tier: 2 });
+        expect(datesOf(next, "gerente", "guess-days")).toEqual([reveal(1), reveal(4)]);
+      }
+
+      // The stored fallback date is replaced by the one the next recalculation finds.
+      const storedThat = awardOf(that, "gerente", "guess-days")!;
+      const writes = toBadgeWrites(
+        [
+          {
+            badgeKey: "guess-days",
+            progress: storedThat.progress,
+            tier: storedThat.tier,
+            tierReachedAt: [storedThat.tierReachedAt[0], storedThat.tierReachedAt[1], null],
+            userId: "gerente",
+          },
+        ],
+        toEditionBadgeAwards(snapshot, at(4, "21:00")).filter((entry) => entry.badgeKey === "guess-days"),
+      );
+      expect(writes).toEqual({
+        creates: [],
+        updates: [
+          {
+            badgeKey: "guess-days",
+            isTierRaised: false,
+            progress: 2,
+            tier: 2,
+            tierReachedAt: [reveal(1), reveal(4), null],
+            userId: "gerente",
+          },
+        ],
+      });
+    });
+  });
+
+  describe("enrolments made during the edition", () => {
+    // N = 12: ana holds day 12 but enrols at noon on day 10; days 1 to 11 belong to guests.
+    const edition = makeEdition(12);
+    const guests = Array.from({ length: 11 }, (_, index) => makeParticipation(null, index + 1));
+    const users = [makeUser("ana")];
+    // ana's attempts on days 2 and 3 were stored before she enrolled.
+    const guesses = [makeGuess("ana", 2, TYPE_HIT), makeGuess("ana", 3, TYPE_HIT), makeGuess("ana", 11, TYPE_HIT)];
+
+    function awardsWith(createdAt: Date, now = at(12, "21:00")): Array<BadgeAward> {
+      return toEditionBadgeAwards(
+        makeSnapshot({
+          edition,
+          guesses,
+          participations: [...guests, makeParticipation("ana", 12, null, createdAt)],
+          users,
+        }),
+        now,
+      );
+    }
+
+    it("dates ParticipanTé at the first tea reveal after the enrolment", () => {
+      expect(datesOf(awardsWith(at(10, "12:00")), "ana", "participant")).toEqual([reveal(10)]);
+      expect(datesOf(awardsWith(at(10, "20:30")), "ana", "participant")).toEqual([reveal(11)]);
+    });
+
+    it("counts an enrolment made exactly at a reveal in that reveal", () => {
+      expect(datesOf(awardsWith(reveal(10)), "ana", "participant")).toEqual([reveal(10)]);
+    });
+
+    it("never dates any of the enrolment's tiers before the enrolment", () => {
+      const enrolledAt = at(10, "12:00");
+
+      for (const entry of awardsWith(enrolledAt).filter((award) => award.userId === "ana")) {
+        for (const date of entry.tierReachedAt) {
+          expect(date.getTime(), entry.badgeKey).toBeGreaterThanOrEqual(enrolledAt.getTime());
+        }
+      }
+      expect(datesOf(awardsWith(enrolledAt), "ana", "tea-type")?.[0]).toEqual(reveal(10));
+    });
+
+    it("gives the same tiers and progress as an enrolment made before the edition", () => {
+      const levels = (awards: Array<BadgeAward>) =>
+        awards.map(({ badgeKey, progress, tier, userId }) => ({ badgeKey, progress, tier, userId }));
+
+      expect(levels(awardsWith(at(10, "12:00")))).toEqual(levels(awardsWith(ENROLLED_AT)));
     });
   });
 
@@ -2222,61 +2328,81 @@ describe("toBadgeWrites", () => {
   });
 
   describe("dates", () => {
+    function update(badgeKey: BadgeKey, progress: number, tier: number, tierReachedAt: Array<Date | null>) {
+      return { badgeKey, isTierRaised: false, progress, tier, tierReachedAt, userId: "ana" };
+    }
+
     it("takes an earlier computed date and writes it even when nothing else changes", () => {
       const writes = toBadgeWrites(
         [stored("ana", "tea-type", 3, 2, [D2, D3, null])],
         [awarded("ana", "tea-type", 3, 2)],
       );
 
-      expect(writes).toEqual({
-        creates: [],
-        updates: [
-          {
-            badgeKey: "tea-type",
-            isTierRaised: false,
-            progress: 3,
-            tier: 2,
-            tierReachedAt: [D1, D2, null],
-            userId: "ana",
-          },
-        ],
-      });
+      expect(writes).toEqual({ creates: [], updates: [update("tea-type", 3, 2, [D1, D2, null])] });
     });
 
-    it("never moves a stored date later", () => {
-      expect(
-        toBadgeWrites([stored("ana", "tea-type", 3, 2, [D1, D2, null])], [awarded("ana", "tea-type", 3, 2, [D3, D4])]),
-      ).toEqual({ creates: [], updates: [] });
+    it("takes a later computed date too: the recalculation is the truth", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 3, 2, [D1, D2, null])],
+        [awarded("ana", "tea-type", 3, 2, [D3, D4])],
+      );
+
+      expect(writes).toEqual({ creates: [], updates: [update("tea-type", 3, 2, [D3, D4, null])] });
     });
 
-    it("keeps the earlier of the two tier by tier", () => {
+    it("takes every computed date, tier by tier, whichever side is earlier", () => {
       const writes = toBadgeWrites(
         [stored("ana", "whole-tea", 500, 2, [D1, D3, null])],
         [awarded("ana", "whole-tea", 800, 3, [D2, D2, D4])],
       );
 
-      expect(writes.updates).toEqual([
-        {
-          badgeKey: "whole-tea",
-          isTierRaised: true,
-          progress: 800,
-          tier: 3,
-          tierReachedAt: [D1, D2, D4],
-          userId: "ana",
-        },
-      ]);
+      expect(writes.updates).toEqual([{ ...update("whole-tea", 800, 3, [D2, D2, D4]), isTierRaised: true }]);
     });
 
-    it("never erases a stored date the computation no longer gives", () => {
+    it("keeps the stored date of a tier the computation no longer reaches, and never erases one", () => {
       expect(toBadgeWrites([stored("ana", "tea-type", 9, 3)], [awarded("ana", "tea-type", 9, 1, [D1])])).toEqual({
         creates: [],
         updates: [],
       });
 
       const writes = toBadgeWrites([stored("ana", "tea-type", 4, 3)], [awarded("ana", "tea-type", 5, 1, [D1])]);
-      expect(writes.updates).toEqual([
-        { badgeKey: "tea-type", isTierRaised: false, progress: 5, tier: 3, tierReachedAt: [D1, D2, D3], userId: "ana" },
-      ]);
+      expect(writes.updates).toEqual([update("tea-type", 5, 3, [D1, D2, D3])]);
+    });
+
+    it("keeps every stored date when the computation reaches a lower tier, and writes nothing else changing", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 2, [D2, D3, null])],
+        [awarded("ana", "tea-type", 4, 1, [D4])],
+      );
+
+      expect(writes).toEqual({ creates: [], updates: [] });
+    });
+
+    it("keeps the stored dates when a lower tier comes with more progress, and writes only the progress", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 3, [D1, D2, D3])],
+        [awarded("ana", "tea-type", 5, 1, [D4])],
+      );
+
+      expect(writes.updates).toEqual([update("tea-type", 5, 3, [D1, D2, D3])]);
+    });
+
+    it("fills a missing stored date from a lower computed tier, keeping the dates already there", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 2, [null, D3, null])],
+        [awarded("ana", "tea-type", 4, 1, [D4])],
+      );
+
+      expect(writes).toEqual({ creates: [], updates: [update("tea-type", 4, 2, [D4, D3, null])] });
+    });
+
+    it("replaces the stored dates when the computation reaches the stored tier", () => {
+      const writes = toBadgeWrites(
+        [stored("ana", "tea-type", 4, 2, [D2, D3, null])],
+        [awarded("ana", "tea-type", 4, 2, [D4, D4])],
+      );
+
+      expect(writes).toEqual({ creates: [], updates: [update("tea-type", 4, 2, [D4, D4, null])] });
     });
 
     it("fills a stored tier that has no date with the computed one", () => {
@@ -2285,22 +2411,13 @@ describe("toBadgeWrites", () => {
         [awarded("ana", "tea-type", 4, 2)],
       );
 
-      expect(writes.updates).toEqual([
-        {
-          badgeKey: "tea-type",
-          isTierRaised: false,
-          progress: 4,
-          tier: 2,
-          tierReachedAt: [D1, D2, null],
-          userId: "ana",
-        },
-      ]);
+      expect(writes.updates).toEqual([update("tea-type", 4, 2, [D1, D2, null])]);
     });
 
-    it("writes nothing when the stored date is the earlier and neither side dates the stored tier above", () => {
+    it("leaves a tier with no date on either side without one", () => {
       const writes = toBadgeWrites(
         [stored("ana", "tea-type", 4, 2, [D2, null, null])],
-        [awarded("ana", "tea-type", 4, 1, [D3])],
+        [awarded("ana", "tea-type", 4, 1, [D2])],
       );
 
       expect(writes).toEqual({ creates: [], updates: [] });
@@ -2416,5 +2533,44 @@ describe("toBadgeWrites", () => {
     }
 
     expect(toBadgeWrites([...applied.values()], awards)).toEqual({ creates: [], updates: [] });
+  });
+});
+
+describe("cost", () => {
+  it("recalculates a 26-day edition with about 2,000 attempts well within a few seconds", () => {
+    // 26 players, each holding a day and trying every other day three times: 26 × 25 × 3 = 1,950 attempts.
+    const edition = makeEdition(26);
+    const players = Array.from({ length: 26 }, (_, index) => `player-${String(index + 1).padStart(2, "0")}`);
+    const participations = players.map((userId, index) => makeParticipation(userId, index + 1, FULL_STORY));
+    const guesses: Array<BadgeGuess> = [];
+    for (const [index, userId] of players.entries()) {
+      for (let dayNumber = 1; dayNumber <= 26; dayNumber += 1) {
+        if (dayNumber === index + 1) {
+          continue;
+        }
+        for (const [attempt, time] of ["09:00", "12:30", "19:50"].entries()) {
+          const points = ((index * 31 + dayNumber * 17 + attempt * 7) % 4) * 100;
+          guesses.push({
+            ...makeGuess(userId, dayNumber, {
+              personPoints: attempt === 2 && dayNumber % 3 === 0 ? 200 : 0,
+              teaNameAnsweredAt: at(dayNumber, time),
+              teaNamePoints: points >= 200 ? 125 : 0,
+              teaTypeAnsweredAt: at(dayNumber, time),
+              teaTypePoints: points >= 100 ? 100 : 0,
+            }),
+            createdAt: at(dayNumber, time),
+          });
+        }
+      }
+    }
+    const snapshot = makeSnapshot({ edition, guesses, participations, users: players.map((id) => makeUser(id)) });
+
+    const started = performance.now();
+    const awards = toEditionBadgeAwards(snapshot, at(26, "21:00"));
+    const elapsed = performance.now() - started;
+
+    expect(guesses.length).toBeGreaterThanOrEqual(1900);
+    expect(awards.length).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(3000);
   });
 });

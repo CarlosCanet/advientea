@@ -28,17 +28,20 @@ export function getNow(): Date {
   return new Date();
 }
 
+// Built once: the badge recalculation reads thousands of instants.
+const MADRID_DATE_TIME = new Intl.DateTimeFormat("es-ES", {
+  day: "numeric",
+  hour: "numeric",
+  hourCycle: "h23",
+  minute: "numeric",
+  month: "numeric",
+  timeZone: "Europe/Madrid",
+  year: "numeric",
+});
+
 /** Wall-clock date and time of `date` in Madrid: the only clock the calendar rules care about. */
 export function toMadridDateTime(date: Date): MadridDateTime {
-  const parts = Intl.DateTimeFormat("es-ES", {
-    day: "numeric",
-    hour: "numeric",
-    hourCycle: "h23",
-    minute: "numeric",
-    month: "numeric",
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-  }).formatToParts(date);
+  const parts = MADRID_DATE_TIME.formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes): number => {
     const value = parts.find((p) => p.type === type)?.value;
     if (value === undefined) {

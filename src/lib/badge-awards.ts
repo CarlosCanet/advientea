@@ -26,6 +26,8 @@ export interface BadgeStory {
 }
 
 export interface BadgeParticipation {
+  /** When the person enrolled: the replay at an earlier instant leaves the participation out. */
+  createdAt: Date;
   dayId: null | string;
   id: string;
   /** The story of the participation's tea; null without a tea or without a story. */
@@ -359,18 +361,26 @@ export function toEditionBadgeAwards(snapshot: BadgeSnapshot, now: Date): Array<
   // The replay runs the edition as it stood at each instant: running, whatever its status now.
   const runningEdition: EditionInfo = { ...snapshot.edition, status: EditionStatus.ACTIVE };
   const tiersByInstant = instants.map((instant) => {
-    const guesses = snapshot.guesses.filter((guess) => guess.createdAt.getTime() <= instant.getTime());
-    const replayed = toAwardTiers({ ...snapshot, edition: runningEdition, guesses }, instant);
+    const isStoredBy = (row: { createdAt: Date }) => row.createdAt.getTime() <= instant.getTime();
+    const replayed = toAwardTiers(
+      {
+        ...snapshot,
+        edition: runningEdition,
+        guesses: snapshot.guesses.filter(isStoredBy),
+        participations: snapshot.participations.filter(isStoredBy),
+      },
+      instant,
+    );
     return { instant, tiers: new Map(replayed.map((award) => [toAwardKey(award), award.tier])) };
   });
-  // Only data corrected after the fact can leave a tier reached at no instant.
-  const fallback = instants.findLast((instant) => instant.getTime() <= now.getTime()) ?? now;
+  // Only data corrected after the fact can leave a tier reached at no instant; the next recalculation that reaches
+  // it at an instant puts that date instead.
   return awards.map((award) => {
     const awardKey = toAwardKey(award);
     const tierReachedAt: Array<Date> = [];
     for (let tier = 1; tier <= award.tier; tier++) {
       const reached = tiersByInstant.find(({ tiers }) => (tiers.get(awardKey) ?? 0) >= tier);
-      tierReachedAt.push(reached?.instant ?? fallback);
+      tierReachedAt.push(reached?.instant ?? now);
     }
     return { ...award, tierReachedAt };
   });
@@ -474,8 +484,10 @@ function toAwardTiers(snapshot: BadgeSnapshot, now: Date): Array<TierAward> {
 }
 
 /**
- * What to write so the stored badges hold the best of both: tier and progress only ever go up, each tier keeps the
- * earlier of its two dates (a date is never cleared), and a stored row with nothing calculated for it stays as it is.
+ * What to write so the stored badges hold the best of both: tier and progress only ever go up. When the calculation
+ * reaches at least the stored tier its dates replace the stored ones (the replay is the truth); below it the stored
+ * dates stay and only missing ones are filled. A date is never cleared; a stored row with nothing calculated for it
+ * stays as it is.
  */
 export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: ReadonlyArray<BadgeAward>): BadgeWrites {
   const bestAwards = new Map<string, BadgeAward>();
@@ -496,9 +508,13 @@ export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: Readon
     }
     const tier = Math.max(award.tier, storedBadge.tier);
     const progress = Math.max(award.progress, storedBadge.progress);
-    const tierReachedAt = TIER_INDEXES.map((index) =>
-      toEarlierDate(storedBadge.tierReachedAt[index] ?? null, award.tierReachedAt[index] ?? null),
-    );
+    // Below the stored tier the stored dates stay, so a lower tier is never dated after a higher one.
+    const isCalculationAhead = award.tier >= storedBadge.tier;
+    const tierReachedAt = TIER_INDEXES.map((index) => {
+      const calculated = award.tierReachedAt[index] ?? null;
+      const storedDate = storedBadge.tierReachedAt[index] ?? null;
+      return isCalculationAhead ? (calculated ?? storedDate) : (storedDate ?? calculated);
+    });
     const isDateChanged = TIER_INDEXES.some(
       (index) => tierReachedAt[index]?.getTime() !== storedBadge.tierReachedAt[index]?.getTime(),
     );
@@ -518,13 +534,6 @@ export function toBadgeWrites(stored: ReadonlyArray<StoredBadge>, awards: Readon
 }
 
 const TIER_INDEXES = [0, 1, 2] as const;
-
-function toEarlierDate(date1: Date | null, date2: Date | null): Date | null {
-  if (date1 === null || date2 === null) {
-    return date1 ?? date2;
-  }
-  return date2.getTime() < date1.getTime() ? date2 : date1;
-}
 
 function toAwardKey(badge: { badgeKey: string; userId: string }): string {
   return JSON.stringify([badge.userId, badge.badgeKey]);

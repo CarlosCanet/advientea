@@ -220,6 +220,18 @@ describe("dal Badge", () => {
       expect(snapshot?.participations.find((participation) => participation.dayId === day(2).id)?.userId).toBeNull();
     });
 
+    it("carries when each participation was created", async () => {
+      const snapshot = await getEditionBadgeSnapshot(2026);
+      const stored = await prisma.participation.findMany({ where: { year: 2026 } });
+
+      expect(snapshot?.participations).toHaveLength(stored.length);
+      for (const participation of stored) {
+        expect(snapshot?.participations.find((candidate) => candidate.id === participation.id)?.createdAt).toEqual(
+          participation.createdAt,
+        );
+      }
+    });
+
     it("carries both attempts of the same user on the same day, with their sections and answer times", async () => {
       const first = await storeGuess(nita, day(1).id, {
         createdAt: new Date("2026-12-01T09:00:00+01:00"),
@@ -633,14 +645,42 @@ describe("dal Badge", () => {
       expect(await datesOf(nita, "guess-days")).toEqual([REVEAL_1, REVEAL_3, null]);
     });
 
-    it("never moves a stored date later and writes nothing for it", async () => {
-      await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_1, REVEAL_2])], FIRST_RUN);
-      const before = await allStoredBadges();
+    it("moves a stored date later too when the computation says so", async () => {
+      await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_1, SECOND_RUN])], FIRST_RUN);
 
-      const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_2, REVEAL_3])], SECOND_RUN);
+      const saved = await saveBadgeAwards(2026, [award(nita, "guess-days", 2, 3, [REVEAL_1, THIRD_RUN])], SECOND_RUN);
 
-      expect(saved).toEqual({ created: 0, raised: 0, updated: 0 });
-      expect(await allStoredBadges()).toEqual(before);
+      expect(saved).toEqual({ created: 0, raised: 0, updated: 1 });
+      expect(await storedBadge(nita, "guess-days")).toMatchObject({ awardedAt: FIRST_RUN, progress: 3, tier: 2 });
+      expect(await datesOf(nita, "guess-days")).toEqual([REVEAL_1, THIRD_RUN, null]);
+    });
+
+    it("updates about 300 rows in one call and leaves every one right", { timeout: 60_000 }, async () => {
+      const players = [nita, sony, miko, admin, manager];
+      for (let index = 0; index < 20; index += 1) {
+        players.push(await createAccount(`Jugadora ${String(index).padStart(2, "0")}`));
+      }
+      const keys = [...BADGE_KEYS];
+      const first = players.flatMap((player) => keys.map((key) => award(player, key, 1, 1)));
+      await saveBadgeAwards(2026, first, FIRST_RUN);
+
+      const second = players.flatMap((player) => keys.map((key) => award(player, key, 2, 4)));
+      const saved = await saveBadgeAwards(2026, second, SECOND_RUN);
+
+      expect(second).toHaveLength(300);
+      expect(saved).toEqual({ created: 0, raised: 300, updated: 300 });
+      const rows = await allStoredBadges();
+      expect(rows).toHaveLength(300);
+      for (const row of rows) {
+        expect(row).toMatchObject({
+          awardedAt: FIRST_RUN,
+          progress: 4,
+          tier: 2,
+          tier1ReachedAt: REVEAL_1,
+          tier2ReachedAt: REVEAL_2,
+          tier3ReachedAt: null,
+        });
+      }
     });
 
     it("keeps the dates of tiers the new computation no longer reaches", async () => {

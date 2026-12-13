@@ -168,6 +168,8 @@ const admin: Viewer = { role: Role.ADMIN, userId: "admin-id" };
  * Three days, so G = 2 for someone with a day and the thirds are 1, 2 and 3. Ana holds day 1, Bea day 2 and a
  * guest day 3. Ana guessed day 2 with the type right at 10:00 Madrid and nothing else.
  */
+const ENROLLED_AT = new Date("2026-11-20T12:00:00+01:00");
+
 function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnapshot {
   const answeredAt = new Date("2026-12-02T09:00:00Z");
   return {
@@ -194,9 +196,9 @@ function smallSnapshot(status: EditionStatus = EditionStatus.ACTIVE): BadgeSnaps
       },
     ],
     participations: [
-      { dayId: "day-1", id: "participation-ana", story: null, userId: "ana-id" },
-      { dayId: "day-2", id: "participation-bea", story: null, userId: "bea-id" },
-      { dayId: "day-3", id: "participation-guest", story: null, userId: null },
+      { createdAt: ENROLLED_AT, dayId: "day-1", id: "participation-ana", story: null, userId: "ana-id" },
+      { createdAt: ENROLLED_AT, dayId: "day-2", id: "participation-bea", story: null, userId: "bea-id" },
+      { createdAt: ENROLLED_AT, dayId: "day-3", id: "participation-guest", story: null, userId: null },
     ],
     users: [
       { id: "ana-id", role: Role.USER, username: "Ana" },
