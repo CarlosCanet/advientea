@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 // `\b` treats «é» as a non-word character, so the word edges are spelled out as "no letter on either side".
 // A standalone «té» or «tés» is italic whole. In a pun (ProponenTé, InTéligenTé, Tétera, ingredienTés…) only the
 // capital «Té» is, plus the «s» when it ends the word; a lowercase «té» inside a word (estés, Advienté) is plain.
+// Any capital «Té» inside a word counts as a pun, so copy starting with «Técnica» or «Término» would italicise it.
 const TEA_WORDS = /(?<!\p{L})[tT]és?(?!\p{L})|(?<=\p{L})Tés(?!\p{L})|(?<=\p{L})Té|Té(?=\p{L})/gu;
 const ENDS_IN_LETTER = /\p{L}$/u;
 
