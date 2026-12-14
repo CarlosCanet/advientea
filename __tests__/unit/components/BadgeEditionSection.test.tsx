@@ -48,7 +48,7 @@ const BADGES: ReadonlyArray<BadgeProgress> = [
     tier: 1,
     tierReachedAt: [reveal(1)],
   }),
-  badge("story", "HistorianTé", "ConTasTé la historia de tu Té", { thresholds: [1, 2, 3] }),
+  badge("story", "HistorianTé", "ContasTé la historia de tu Té", { thresholds: [1, 2, 3] }),
   badge("guess-days", "AdivinanTé", "InTéntasTé adivinar", {
     isUnseen: true,
     progress: 10,
