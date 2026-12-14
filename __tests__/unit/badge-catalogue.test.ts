@@ -8,7 +8,7 @@ import { BADGE_KEYS } from "@/lib/badge-rules";
 
 const EXPECTED_2026: ReadonlyArray<BadgeCatalogueEntry> = [
   { description: "Té inscribisTé en la edición", key: "participant", name: "ParticipanTé" },
-  { description: "ConTasTé la historia de tu Té", key: "story", name: "HistorianTé" },
+  { description: "ContasTé la historia de tu Té", key: "story", name: "HistorianTé" },
   { description: "InTéntasTé adivinar", key: "guess-days", name: "AdivinanTé" },
   { description: "AcertasTé el tipo de té", key: "tea-type", name: "InfusanTé" },
   { description: "AcertasTé el nombre del té", key: "tea-name", name: "NombranTé" },
