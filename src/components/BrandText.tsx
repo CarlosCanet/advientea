@@ -6,6 +6,7 @@ import { Fragment, type ReactNode } from "react";
 // Any capital «Té» inside a word counts as a pun, so copy starting with «Técnica» or «Término» would italicise it.
 const TEA_WORDS = /(?<!\p{L})[tT]és?(?!\p{L})|(?<=\p{L})Tés(?!\p{L})|(?<=\p{L})Té|Té(?=\p{L})/gu;
 const ENDS_IN_LETTER = /\p{L}$/u;
+const STARTS_WITH_LETTER = /^\p{L}/u;
 
 /**
  * Copy that arrives as a plain string, with the brand's «té» in italics: every standalone «té» or «tés», and the «Té»
@@ -18,12 +19,13 @@ export default function BrandText({ children }: Readonly<{ children: string }>) 
     if (match.index > textStart) {
       parts.push(<Fragment key={textStart}>{children.slice(textStart, match.index)}</Fragment>);
     }
+    const matchEnd = match.index + match[0].length;
     parts.push(
-      <span className={toItalicClassName(children.slice(0, match.index))} key={match.index}>
+      <span className={toItalicClassName(children.slice(0, match.index), children.slice(matchEnd))} key={match.index}>
         {match[0]}
       </span>,
     );
-    textStart = match.index + match[0].length;
+    textStart = matchEnd;
   }
   if (textStart < children.length) {
     parts.push(<Fragment key={textStart}>{children.slice(textStart)}</Fragment>);
@@ -31,10 +33,17 @@ export default function BrandText({ children }: Readonly<{ children: string }>) 
   return parts;
 }
 
-// A slanted «T» right after upright letters leaves a gap that reads as a space («Acertas Té»), so it is pulled back.
-function toItalicClassName(textBefore: string) {
+// An italic «Té» between upright letters needs its edges adjusted. A slanted «T» right after upright letters leaves a
+// gap that reads as a space («Acertas Té»), so it is pulled back; a slanted «é» right before an upright letter leans
+// into it («Tén»), so the letter is pushed away.
+function toItalicClassName(textBefore: string, textAfter: string) {
+  const classNames: string[] = [];
   if (ENDS_IN_LETTER.test(textBefore)) {
-    return "-ml-[0.07em] italic";
+    classNames.push("-ml-[0.07em]");
   }
-  return "italic";
+  if (STARTS_WITH_LETTER.test(textAfter)) {
+    classNames.push("mr-[0.06em]");
+  }
+  classNames.push("italic");
+  return classNames.join(" ");
 }

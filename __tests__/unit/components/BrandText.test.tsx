@@ -5,6 +5,8 @@ import BrandText from "@/components/BrandText";
 
 const ITALIC = "italic";
 const PULLED_ITALIC = "-ml-[0.07em] italic";
+const CLEARED_ITALIC = "mr-[0.06em] italic";
+const PULLED_CLEARED_ITALIC = "-ml-[0.07em] mr-[0.06em] italic";
 
 /** A piece of the rendered output: plain text, or a span with its exact class attribute. */
 type Segment = { className: string; kind: "span"; text: string } | { kind: "text"; text: string };
@@ -54,6 +56,8 @@ const segmentsOf = (text: string) => toSegments(renderBrandText(text));
 const plain = (text: string): Segment => ({ kind: "text", text });
 const italic = (text: string): Segment => ({ className: ITALIC, kind: "span", text });
 const pulled = (text: string): Segment => ({ className: PULLED_ITALIC, kind: "span", text });
+const cleared = (text: string): Segment => ({ className: CLEARED_ITALIC, kind: "span", text });
+const pulledCleared = (text: string): Segment => ({ className: PULLED_CLEARED_ITALIC, kind: "span", text });
 
 describe("BrandText", () => {
   describe("spec examples (exact HTML inside a wrapper)", () => {
@@ -62,8 +66,11 @@ describe("BrandText", () => {
         "AcertasTé el tipo de té",
         'Acertas<span class="-ml-[0.07em] italic">Té</span> el tipo de <span class="italic">té</span>',
       ],
-      ["Tétera", '<span class="italic">Té</span>tera'],
-      ["InTéligenTé", 'In<span class="-ml-[0.07em] italic">Té</span>ligen<span class="-ml-[0.07em] italic">Té</span>'],
+      ["Tétera", '<span class="mr-[0.06em] italic">Té</span>tera'],
+      [
+        "InTéligenTé",
+        'In<span class="-ml-[0.07em] mr-[0.06em] italic">Té</span>ligen<span class="-ml-[0.07em] italic">Té</span>',
+      ],
       [
         "AcertasTé ingredienTés",
         'Acertas<span class="-ml-[0.07em] italic">Té</span> ingredien<span class="-ml-[0.07em] italic">Tés</span>',
@@ -130,19 +137,19 @@ describe("BrandText", () => {
     });
 
     it("leaves out an s followed by more letters", () => {
-      expect(segmentsOf("Tésis")).toEqual([italic("Té"), plain("sis")]);
+      expect(segmentsOf("Tésis")).toEqual([cleared("Té"), plain("sis")]);
     });
 
     it("wraps only Té at the start of a word (Témporizador)", () => {
-      expect(segmentsOf("Témporizador")).toEqual([italic("Té"), plain("mporizador")]);
+      expect(segmentsOf("Témporizador")).toEqual([cleared("Té"), plain("mporizador")]);
     });
 
     it("wraps only Té in the middle of a word (DeTéctive)", () => {
-      expect(segmentsOf("DeTéctive")).toEqual([plain("De"), pulled("Té"), plain("ctive")]);
+      expect(segmentsOf("DeTéctive")).toEqual([plain("De"), pulledCleared("Té"), plain("ctive")]);
     });
 
     it("wraps only Té at the start of Tétera", () => {
-      expect(segmentsOf("Tétera")).toEqual([italic("Té"), plain("tera")]);
+      expect(segmentsOf("Tétera")).toEqual([cleared("Té"), plain("tera")]);
     });
 
     it("wraps a Té that ends a word (ProponenTé)", () => {
@@ -150,11 +157,11 @@ describe("BrandText", () => {
     });
 
     it("wraps every Té of InTéligenTé", () => {
-      expect(segmentsOf("InTéligenTé")).toEqual([plain("In"), pulled("Té"), plain("ligen"), pulled("Té")]);
+      expect(segmentsOf("InTéligenTé")).toEqual([plain("In"), pulledCleared("Té"), plain("ligen"), pulled("Té")]);
     });
 
     it("wraps every Té of InTéntasTé", () => {
-      expect(segmentsOf("InTéntasTé")).toEqual([plain("In"), pulled("Té"), plain("ntas"), pulled("Té")]);
+      expect(segmentsOf("InTéntasTé")).toEqual([plain("In"), pulledCleared("Té"), plain("ntas"), pulled("Té")]);
     });
 
     it("counts a non-ASCII letter before Té as a letter", () => {
@@ -162,7 +169,7 @@ describe("BrandText", () => {
     });
 
     it("counts a non-ASCII letter after Té as a letter", () => {
-      expect(segmentsOf("Téñu")).toEqual([italic("Té"), plain("ñu")]);
+      expect(segmentsOf("Téñu")).toEqual([cleared("Té"), plain("ñu")]);
     });
   });
 
@@ -179,9 +186,9 @@ describe("BrandText", () => {
       expect(span?.textContent).toBe("Té");
     });
 
-    it("adds no pull to a pun at the start of a word", () => {
+    it("adds no pull to a pun at the start of a word (only the right clearance)", () => {
       const span = renderBrandText("la Tétera").querySelector("span");
-      expect(span?.getAttribute("class")).toBe(ITALIC);
+      expect(span?.getAttribute("class")).toBe(CLEARED_ITALIC);
       expect(span?.textContent).toBe("Té");
     });
 
@@ -202,6 +209,60 @@ describe("BrandText", () => {
       for (const element of Array.from(spans)) {
         expect(element.tagName).toBe("SPAN");
       }
+    });
+  });
+
+  describe("rule 4b: right clearance", () => {
+    it.each([
+      ["a letter before only", "AcertasTé", "Té", PULLED_ITALIC],
+      ["a letter after only", "Tétera", "Té", CLEARED_ITALIC],
+      ["a letter before and after", "DeTéctive", "Té", PULLED_CLEARED_ITALIC],
+      ["no letter on either side", "un té", "té", ITALIC],
+    ])("gives a span with %s the exact className (%j)", (_case, input, spanText, className) => {
+      const spans = renderBrandText(input).querySelectorAll("span");
+      expect(spans).toHaveLength(1);
+      expect(spans[0]?.getAttribute("class")).toBe(className);
+      expect(spans[0]?.textContent).toBe(spanText);
+    });
+
+    it("adds the clearance to a Té at the start of a word followed by a letter (Témporizador)", () => {
+      expect(segmentsOf("el Témporizador")).toEqual([plain("el "), cleared("Té"), plain("mporizador")]);
+    });
+
+    it("adds the clearance when the letter after the span is not ASCII", () => {
+      expect(segmentsOf("InTéñu")).toEqual([plain("In"), pulledCleared("Té"), plain("ñu")]);
+    });
+
+    it("adds the clearance only to the spans with a letter after them", () => {
+      expect(segmentsOf("InTéntasTé y Tétera")).toEqual([
+        plain("In"),
+        pulledCleared("Té"),
+        plain("ntas"),
+        pulled("Té"),
+        plain(" y "),
+        cleared("Té"),
+        plain("tera"),
+      ]);
+    });
+
+    it.each([
+      ["a space", "AcertasTé el té", [plain("Acertas"), pulled("Té"), plain(" el "), italic("té")]],
+      ["a full stop", "AcertasTé.", [plain("Acertas"), pulled("Té"), plain(".")]],
+      ["a comma", "Té, por favor", [italic("Té"), plain(", por favor")]],
+      ["a closing parenthesis", "(GerenTés)", [plain("(Geren"), pulled("Tés"), plain(")")]],
+      ["a question mark", "¿ProponenTé?", [plain("¿Proponen"), pulled("Té"), plain("?")]],
+      ["a digit", "AcertasTé5", [plain("Acertas"), pulled("Té"), plain("5")]],
+      ["a line break", "ingredienTés\nmás", [plain("ingredien"), pulled("Tés"), plain("\nmás")]],
+      ["the end of the text", "ProponenTé", [plain("Proponen"), pulled("Té")]],
+    ])("adds no clearance to a span followed by %s", (_case, input, segments) => {
+      expect(segmentsOf(input)).toEqual(segments);
+      for (const span of Array.from(renderBrandText(input).querySelectorAll("span"))) {
+        expect(span.getAttribute("class")).not.toContain("mr-");
+      }
+    });
+
+    it("counts the s of Tés as part of the span, so a word-final Tés gets no clearance", () => {
+      expect(segmentsOf("ingredienTés")).toEqual([plain("ingredien"), pulled("Tés")]);
     });
   });
 
