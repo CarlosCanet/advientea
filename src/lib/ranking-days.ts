@@ -77,6 +77,14 @@ export function toRelativeDayLabel(year: number, dayNumber: number, now: Date): 
   return WEEKDAY_NAMES[new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()];
 }
 
+/** The day card's ranking button: «de hoy» only on Madrid's today, «del día» on any other day. */
+export function toDayRankingLinkText(year: number, dayNumber: number, now: Date): string {
+  if (toDateNumber(toEditionDate(year, dayNumber)) === toDateNumber(toMadridDateTime(now))) {
+    return "Ranking de hoy";
+  }
+  return "Ranking del día";
+}
+
 /** When the first daily ranking comes out, for the page that has none open yet; never a moment already past. */
 export function toFirstDailyRankingText(
   edition: EditionInfo,

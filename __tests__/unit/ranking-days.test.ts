@@ -6,6 +6,7 @@ import {
   getLatestOpenDayNumber,
   getPendingDayNumber,
   toDailyRankingDays,
+  toDayRankingLinkText,
   toFirstDailyRankingText,
   toRelativeDayLabel,
 } from "@/lib/ranking-days";
@@ -370,5 +371,70 @@ describe("toFirstDailyRankingText", () => {
       // 21:00 in Madrid on 16 December: day 16's tea is out, day 17 not released.
       expect(toFirstDailyRankingText(active, [1, 17], new Date("2026-12-16T20:00:00Z"))).toBe(GENERIC);
     });
+  });
+});
+
+describe("toDayRankingLinkText", () => {
+  const TODAY = "Ranking de hoy";
+  const OTHER = "Ranking del día";
+  // 20:30 in Madrid on 16 December.
+  const evening = new Date("2026-12-16T19:30:00Z");
+
+  it("says today for the day whose date is Madrid's today", () => {
+    expect(toDayRankingLinkText(YEAR, 16, evening)).toBe(TODAY);
+  });
+
+  it("says the day's ranking for a past day", () => {
+    expect(toDayRankingLinkText(YEAR, 15, evening)).toBe(OTHER);
+    expect(toDayRankingLinkText(YEAR, 1, evening)).toBe(OTHER);
+  });
+
+  it("says the day's ranking for a future day", () => {
+    expect(toDayRankingLinkText(YEAR, 17, evening)).toBe(OTHER);
+  });
+
+  it("goes by Madrid's date: 23:30 UTC on the 15th is already the 16th", () => {
+    const now = new Date("2026-12-15T23:30:00Z");
+
+    expect(toDayRankingLinkText(YEAR, 16, now)).toBe(TODAY);
+    expect(toDayRankingLinkText(YEAR, 15, now)).toBe(OTHER);
+  });
+
+  it("goes by Madrid's date: 23:30 UTC on the 16th is already the 17th", () => {
+    const now = new Date("2026-12-16T23:30:00Z");
+
+    expect(toDayRankingLinkText(YEAR, 16, now)).toBe(OTHER);
+    expect(toDayRankingLinkText(YEAR, 17, now)).toBe(TODAY);
+  });
+
+  it("still says today at the last minute of the day in Madrid", () => {
+    // 23:59 in Madrid on 16 December.
+    expect(toDayRankingLinkText(YEAR, 16, new Date("2026-12-16T22:59:00Z"))).toBe(TODAY);
+  });
+
+  it("compares with the edition's own year", () => {
+    expect(toDayRankingLinkText(2025, 16, evening)).toBe(OTHER);
+    expect(toDayRankingLinkText(2027, 16, evening)).toBe(OTHER);
+  });
+
+  it("says today for a day into January on its own date", () => {
+    // Day 32 of 2026 is 1 January 2027; 13:00 in Madrid.
+    const newYearsDay = new Date("2027-01-01T12:00:00Z");
+
+    expect(toDayRankingLinkText(YEAR, 32, newYearsDay)).toBe(TODAY);
+    expect(toDayRankingLinkText(YEAR, 31, newYearsDay)).toBe(OTHER);
+    expect(toDayRankingLinkText(YEAR, 1, newYearsDay)).toBe(OTHER);
+  });
+
+  it("crosses the year by Madrid's date: 23:30 UTC on 31 December is 1 January", () => {
+    const now = new Date("2026-12-31T23:30:00Z");
+
+    expect(toDayRankingLinkText(YEAR, 31, now)).toBe(OTHER);
+    expect(toDayRankingLinkText(YEAR, 32, now)).toBe(TODAY);
+  });
+
+  it("does not read the clock: the same day gives a different text for a different now", () => {
+    expect(toDayRankingLinkText(YEAR, 1, new Date("2026-12-01T12:00:00Z"))).toBe(TODAY);
+    expect(toDayRankingLinkText(YEAR, 1, new Date("2026-12-02T12:00:00Z"))).toBe(OTHER);
   });
 });
