@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
 import ProvisionalRankingNotice from "@/components/ranking/ProvisionalRankingNotice";
+import RankingTabs from "@/components/ranking/RankingTabs";
 import RankingList from "@/components/RankingList";
 import RevealRefresh from "@/components/RevealRefresh";
 import NoActiveEdition from "@/components/states/NoActiveEdition";
@@ -37,7 +38,13 @@ export default async function OverallRankingPage() {
       {editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
         <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
       )}
-      <PageHeader icon={<Trophy />} subtitle={`Ranking ${edition.year}`} title="Salón de la Taza" />
+      {isInsider ? (
+        <PageHeader className="px-4 pb-4 sm:px-4" icon={<Trophy />} title="Salón de la Taza">
+          <RankingTabs current="edition" />
+        </PageHeader>
+      ) : (
+        <PageHeader icon={<Trophy />} subtitle={`Ranking ${edition.year}`} title="Salón de la Taza" />
+      )}
       {!isInsider ? (
         <RankingForParticipantsOnly />
       ) : (
