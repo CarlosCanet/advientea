@@ -22,7 +22,13 @@ export default async function Users() {
         <CardContent>
           <UsersDirectory
             canChangeRoles={session.user.role === Role.ADMIN}
-            users={users.map((user) => ({ email: user.email, id: user.id, role: user.role, username: user.username }))}
+            users={users.map((user) => ({
+              createdAt: user.createdAt,
+              email: user.email,
+              id: user.id,
+              role: user.role,
+              username: user.username,
+            }))}
           />
         </CardContent>
       </Card>

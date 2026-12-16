@@ -10,6 +10,7 @@ export async function resetDatabase() {
     prisma.tea.deleteMany(),
     prisma.participation.deleteMany(),
     prisma.day.deleteMany(),
+    prisma.userBadge.deleteMany(),
     prisma.edition.deleteMany(),
     prisma.user.deleteMany(),
     prisma.rateLimit.deleteMany(),

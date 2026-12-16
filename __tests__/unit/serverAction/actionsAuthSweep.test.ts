@@ -35,6 +35,8 @@ const PUBLIC_ACTIONS: Record<string, string> = {
 // Ask for a session and no role: any signed-in person may call them, and what they reach is decided from the
 // session itself. Every action not listed above is held to this anyway; these are named so the decision is reviewable.
 const SESSION_ACTIONS: Record<string, string> = {
+  markBadgeSeenAction:
+    "marks one of the caller's own badges as seen; the user comes from the session, never from the arguments",
   saveMyTeaAction: "a participant saves their own tea; the participation comes from the session, never from the form",
 };
 
@@ -51,6 +53,7 @@ const PRIVILEGED_ACTIONS: Record<string, AllowedRoles> = {
   enrolGuestAction: "ADMIN or EXECUTEAVE",
   enrolUserAction: "ADMIN or EXECUTEAVE",
   placeParticipantAction: "ADMIN or EXECUTEAVE",
+  recalculateEditionBadgesAction: "ADMIN",
   regenerateGuestLinkAction: "ADMIN or EXECUTEAVE",
   swapParticipantsAction: "ADMIN or EXECUTEAVE",
   unenrolParticipantAction: "ADMIN or EXECUTEAVE",
@@ -80,6 +83,7 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "enrolUser",
     "getActiveEdition",
     "getEdition",
+    "getEditionBadgeSnapshot",
     "getGuestParticipationByToken",
     "getLastGuess",
     "getOpenParticipationByUserId",
@@ -89,10 +93,12 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "hasParticipation",
     "isParticipationDayPlayed",
     "isUsernameTaken",
+    "markBadgeSeen",
     "peekRateLimit",
     "placeParticipant",
     "regenerateGuestToken",
     "replaceStoryImages",
+    "saveBadgeAwards",
     "saveParticipationTea",
     "swapParticipants",
     "unenrolParticipant",
@@ -150,6 +156,7 @@ vi.mock("@/lib/services/tea-guess-service", () => ({
 }));
 
 import * as authActions from "@/app/actions/authActions";
+import * as badgeActions from "@/app/actions/badgeActions";
 import * as editionActions from "@/app/actions/editionActions";
 import * as teaGuessActions from "@/app/actions/teaGuessActions";
 import * as teaInfoActions from "@/app/actions/teaInfoActions";
@@ -157,7 +164,13 @@ import * as cloudinary from "@/lib/cloudinary";
 import * as dal from "@/lib/dal";
 
 type ActionModule = Record<string, unknown>;
-const MODULES: Record<string, ActionModule> = { authActions, editionActions, teaGuessActions, teaInfoActions };
+const MODULES: Record<string, ActionModule> = {
+  authActions,
+  badgeActions,
+  editionActions,
+  teaGuessActions,
+  teaInfoActions,
+};
 // commonActions.ts holds form-parsing helpers, not Server Actions.
 const NON_ACTION_FILES = new Set(["commonActions"]);
 const ACTIONS_DIR = path.join(process.cwd(), "src", "app", "actions");

@@ -1,6 +1,6 @@
 import { Award, ChevronLeft, ChevronRight, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import PageContainer from "@/components/PageContainer";
 import PageHeader from "@/components/PageHeader";
@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, HOURS, toHourText, toMsUntilNextReveal } from "@/lib/advientea-rules";
 import { getNow, isClockFaked } from "@/lib/advientea-time";
-import { getDayById, getDaysForEdition, getEditionInfo, getSession } from "@/lib/dal";
+import { getActiveEdition, getDayById, getDaysForEdition, getEditionInfo, getSession } from "@/lib/dal";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { getDailyRanking } from "@/lib/services/ranking-service";
 
@@ -31,6 +31,11 @@ export default async function RankingPage({ params }: RankingPageProps) {
   const session = await getSession();
   if (!day || !session) {
     notFound();
+  }
+  // The active edition's daily rankings live under /ranking/day; this page stays for the days of other editions.
+  const activeEdition = await getActiveEdition();
+  if (activeEdition?.year === day.year) {
+    redirect(`/ranking/day/${day.dayNumber}`);
   }
   const isInsider = await isEditionInsider(toViewer(session), day.year);
   const editionInfo = await getEditionInfo(day.year);
