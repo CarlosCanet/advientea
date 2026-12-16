@@ -47,12 +47,16 @@ export default async function DailyRankingPage({ params }: DailyRankingPageProps
   if (!edition) {
     return <NoActiveEdition />;
   }
+  const editionInfo = await getEditionInfo(edition.year);
+  // A row above the last day can outlive its holder when it has guesses; it is no longer a day of the edition.
+  if (dayNumber > editionInfo.lastDayNumber) {
+    notFound();
+  }
   const day = await getDayByDayNumber({ dayNumber, year: edition.year });
   if (!day) {
     notFound();
   }
   const isInsider = await isEditionInsider(toViewer(session), edition.year);
-  const editionInfo = await getEditionInfo(edition.year);
   const revealRefresh = editionInfo.status === EditionStatus.ACTIVE && !isClockFaked() && (
     <RevealRefresh revealAt={now.getTime() + toMsUntilNextReveal(now)} />
   );

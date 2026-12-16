@@ -18,6 +18,7 @@ import { DAY_SECTION_IDS } from "@/components/day/day-sections";
 import SideCard from "@/components/day/SideCard";
 import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { EditionStatus } from "@/generated/prisma/enums";
 import { getAdvienteaDayState, getDaySchedule, HOURS, toHourText } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
 import {
@@ -262,7 +263,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
             buttonVariants({ size: "lg", variant: cardState === "closed" ? "default" : "outline" }),
             "w-full",
           )}
-          href={`/ranking/${dayId}`}
+          href={editionInfo.status === EditionStatus.ACTIVE ? `/ranking/day/${day.dayNumber}` : `/ranking/${dayId}`}
         >
           <Trophy data-icon="inline-start" />
           Ranking de hoy

@@ -28,14 +28,9 @@ export default async function LatestDailyRankingPage() {
   }
   const isInsider = await isEditionInsider(toViewer(session), edition.year);
   const editionInfo = await getEditionInfo(edition.year);
+  const existingDayNumbers = isInsider ? (await getDaysForEdition(edition.year)).map((row) => row.dayNumber) : [];
   if (isInsider) {
-    const rows = await getDaysForEdition(edition.year);
-    const days = toDailyRankingDays(
-      editionInfo,
-      rows.map((row) => row.dayNumber),
-      now,
-    );
-    const latestOpenDayNumber = getLatestOpenDayNumber(days);
+    const latestOpenDayNumber = getLatestOpenDayNumber(toDailyRankingDays(editionInfo, existingDayNumbers, now));
     if (latestOpenDayNumber !== null) {
       redirect(`/ranking/day/${latestOpenDayNumber}`);
     }
@@ -61,7 +56,9 @@ export default async function LatestDailyRankingPage() {
               <Lock />
             </EmptyMedia>
             <EmptyTitle className="text-base">Aún no hay ranking diario</EmptyTitle>
-            <EmptyDescription className="text-base">{toFirstDailyRankingText(edition.year, now)}</EmptyDescription>
+            <EmptyDescription className="text-base">
+              {toFirstDailyRankingText(editionInfo, existingDayNumbers, now)}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}

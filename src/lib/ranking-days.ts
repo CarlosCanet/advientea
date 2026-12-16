@@ -1,5 +1,6 @@
 import { type EditionInfo, getDaySchedule, HOURS, toHourText } from "./advientea-rules";
 import { toDateNumber, toEditionDate, toMadridDateTime } from "./advientea-time";
+import { MONTH_NAMES } from "./day-view";
 
 export type DailyRankingDayStatus = "open" | "pending" | "upcoming";
 
@@ -76,9 +77,22 @@ export function toRelativeDayLabel(year: number, dayNumber: number, now: Date): 
   return WEEKDAY_NAMES[new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()];
 }
 
-/** When the first daily ranking comes out, for the page that has none to show yet. */
-export function toFirstDailyRankingText(year: number, now: Date): string {
-  const isFirstDay = toDateNumber(toMadridDateTime(now)) === toDateNumber(toEditionDate(year, 1));
-  const when = isFirstDay ? "hoy" : "el 1 de diciembre";
-  return `El primero se desvela ${when} a las ${toHourText(HOURS.TEA)}.`;
+/** When the first daily ranking comes out, for the page that has none open yet; never a moment already past. */
+export function toFirstDailyRankingText(
+  edition: EditionInfo,
+  existingDayNumbers: ReadonlyArray<number>,
+  now: Date,
+): string {
+  const hour = toHourText(HOURS.TEA);
+  if (getPendingDayNumber(toDailyRankingDays(edition, existingDayNumbers, now)) !== null) {
+    return `El primero se desvela hoy a las ${hour}.`;
+  }
+  if (existingDayNumbers.includes(1) && !getDaySchedule(1, edition, now).isTeaReleased) {
+    const firstDate = toEditionDate(edition.year, 1);
+    if (toDateNumber(firstDate) === toDateNumber(toMadridDateTime(now))) {
+      return `El primero se desvela hoy a las ${hour}.`;
+    }
+    return `El primero se desvela el ${firstDate.day} de ${MONTH_NAMES[firstDate.month - 1]} a las ${hour}.`;
+  }
+  return `Cada ranking se desvela a las ${hour} de su día.`;
 }

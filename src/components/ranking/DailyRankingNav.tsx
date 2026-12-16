@@ -23,17 +23,20 @@ const STEP_LINK =
 const TEA_LINK =
   "group relative inline-flex h-11 min-w-11 shrink-0 items-center gap-1 rounded-r-full border border-foreground/45 bg-[color-mix(in_oklab,var(--popover)_45%,white)] pr-3.5 pl-1.5 text-base font-semibold text-foreground outline-none hover:bg-white focus-visible:z-10 focus-visible:bg-white focus-visible:focus-ring";
 
-/** The day of the daily ranking: the previous and the next ranking already out, a picker for any other, and its tea. */
+/** The day of the daily ranking: the nearest ranking already out on each side, a picker for any other, and its tea. */
 export default function DailyRankingNav({
   dayNumber,
   days,
   relativeLabel,
   teaDayHref,
 }: Readonly<DailyRankingNavProps>) {
-  const toOpenNeighbour = (neighbour: number) =>
-    days.some((day) => day.dayNumber === neighbour && day.status === "open") ? neighbour : null;
-  const previous = toOpenNeighbour(dayNumber - 1);
-  const next = toOpenNeighbour(dayNumber + 1);
+  const openDayNumbers = days.filter((day) => day.status === "open").map((day) => day.dayNumber);
+  const previous = openDayNumbers
+    .filter((open) => open < dayNumber)
+    .reduce<null | number>((nearest, open) => (nearest === null || open > nearest ? open : nearest), null);
+  const next = openDayNumbers
+    .filter((open) => open > dayNumber)
+    .reduce<null | number>((nearest, open) => (nearest === null || open < nearest ? open : nearest), null);
   const isNextPending = days.some((day) => day.dayNumber === dayNumber + 1 && day.status === "pending");
   return (
     <Card className="gap-0 p-1.5 shadow-sm ring-0">

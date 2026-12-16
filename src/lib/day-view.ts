@@ -19,7 +19,7 @@ export interface GuessCardInput {
   isSignedIn: boolean;
 }
 
-const MONTH_NAMES = [
+export const MONTH_NAMES = [
   "enero",
   "febrero",
   "marzo",

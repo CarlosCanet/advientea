@@ -259,23 +259,116 @@ describe("toRelativeDayLabel", () => {
 });
 
 describe("toFirstDailyRankingText", () => {
-  const LATER = "El primero se desvela el 1 de diciembre a las 20:00 h.";
+  const ON_DAY_ONE = "El primero se desvela el 1 de diciembre a las 20:00 h.";
   const TODAY = "El primero se desvela hoy a las 20:00 h.";
+  const GENERIC = "Cada ranking se desvela a las 20:00 h de su día.";
+  const WITHOUT_DAY_ONE = ALL_ROWS.filter((dayNumber) => dayNumber !== 1);
 
-  it("says today on 1 December in Madrid", () => {
-    expect(toFirstDailyRankingText(YEAR, new Date("2026-12-01T09:00:00Z"))).toBe(TODAY);
+  describe("with a day released whose tea is not out yet", () => {
+    it("says today on day 1's morning", () => {
+      // 10:00 in Madrid on 1 December.
+      expect(toFirstDailyRankingText(active, ALL_ROWS, new Date("2026-12-01T09:00:00Z"))).toBe(TODAY);
+    });
+
+    it.each([
+      { madrid: "06:00", now: "2026-12-01T05:00:00Z" },
+      { madrid: "19:59", now: "2026-12-01T18:59:00Z" },
+    ])("says today on 1 December at $madrid Madrid", ({ now }) => {
+      expect(toFirstDailyRankingText(active, ALL_ROWS, new Date(now))).toBe(TODAY);
+    });
+
+    it("says today once 1 December has started in Madrid, still 30 November in UTC", () => {
+      expect(toFirstDailyRankingText(active, ALL_ROWS, new Date("2026-11-30T23:30:00Z"))).toBe(TODAY);
+    });
+
+    it("says today when the pending day is not day 1, which has no row", () => {
+      // 10:00 in Madrid on 2 December: day 2 is released, its tea comes out at 20:00.
+      expect(toFirstDailyRankingText(active, WITHOUT_DAY_ONE, new Date("2026-12-02T09:00:00Z"))).toBe(TODAY);
+    });
+
+    it("says today on a later day of an edition whose first days have no rows", () => {
+      const rows = ALL_ROWS.filter((dayNumber) => dayNumber >= 16);
+
+      expect(toFirstDailyRankingText(active, rows, new Date("2026-12-16T14:00:00Z"))).toBe(TODAY);
+    });
   });
 
-  it("says today once 1 December has started in Madrid, still 30 November in UTC", () => {
-    expect(toFirstDailyRankingText(YEAR, new Date("2026-11-30T23:30:00Z"))).toBe(TODAY);
+  describe("with day 1's reveal still ahead and nothing pending", () => {
+    it("gives day 1's date before 1 December", () => {
+      expect(toFirstDailyRankingText(active, ALL_ROWS, new Date("2026-11-30T12:00:00Z"))).toBe(ON_DAY_ONE);
+    });
+
+    it("gives day 1's date weeks before the edition starts", () => {
+      expect(toFirstDailyRankingText(active, ALL_ROWS, new Date("2026-10-15T10:00:00Z"))).toBe(ON_DAY_ONE);
+    });
+
+    it("gives day 1's date for an edition of a later year, even on 1 December of this one", () => {
+      const nextYear = edition(EditionStatus.ACTIVE, LAST_DAY, 2027);
+
+      expect(toFirstDailyRankingText(nextYear, ALL_ROWS, new Date("2026-12-01T09:00:00Z"))).toBe(ON_DAY_ONE);
+    });
+
+    it("gives day 1's date with only day 1's row", () => {
+      expect(toFirstDailyRankingText(active, [1], new Date("2026-11-30T12:00:00Z"))).toBe(ON_DAY_ONE);
+    });
   });
 
-  it("gives the date before 1 December", () => {
-    expect(toFirstDailyRankingText(YEAR, new Date("2026-11-30T12:00:00Z"))).toBe(LATER);
+  describe("otherwise", () => {
+    it("gives the general rule when day 1 has no row, before the edition starts", () => {
+      expect(toFirstDailyRankingText(active, WITHOUT_DAY_ONE, new Date("2026-11-30T12:00:00Z"))).toBe(GENERIC);
+    });
+
+    it("gives the general rule on 1 December when day 1 has no row and day 2 is not released yet", () => {
+      expect(toFirstDailyRankingText(active, WITHOUT_DAY_ONE, new Date("2026-12-01T09:00:00Z"))).toBe(GENERIC);
+    });
+
+    it("gives the general rule on 2 December when day 1 has no row and nothing is pending", () => {
+      const rows = ALL_ROWS.filter((dayNumber) => dayNumber >= 3);
+
+      expect(toFirstDailyRankingText(active, rows, new Date("2026-12-02T09:00:00Z"))).toBe(GENERIC);
+    });
+
+    it("gives the general rule with no rows at all", () => {
+      expect(toFirstDailyRankingText(active, [], new Date("2026-11-30T12:00:00Z"))).toBe(GENERIC);
+      expect(toFirstDailyRankingText(active, [], new Date("2026-12-16T14:00:00Z"))).toBe(GENERIC);
+    });
+
+    it("ignores rows outside the edition when looking for day 1 or a pending day", () => {
+      const rows = [0, -1, 27, 40];
+
+      expect(toFirstDailyRankingText(active, rows, new Date("2026-11-30T12:00:00Z"))).toBe(GENERIC);
+    });
   });
 
-  it("gives the date on any other day, also 1 December of another year", () => {
-    expect(toFirstDailyRankingText(YEAR, new Date("2026-12-02T12:00:00Z"))).toBe(LATER);
-    expect(toFirstDailyRankingText(2027, new Date("2026-12-01T09:00:00Z"))).toBe(LATER);
+  describe("never announces a moment that has passed", () => {
+    it.each([
+      { madrid: "20:00 on 1 December", now: "2026-12-01T19:00:00Z" },
+      { madrid: "23:59 on 1 December", now: "2026-12-01T22:59:00Z" },
+      { madrid: "00:30 on 2 December", now: "2026-12-01T23:30:00Z" },
+      { madrid: "10:00 on 2 December", now: "2026-12-02T09:00:00Z" },
+      { madrid: "15:00 on 16 December", now: "2026-12-16T14:00:00Z" },
+      { madrid: "13:00 on 27 December", now: "2026-12-27T12:00:00Z" },
+    ])("gives the general rule at $madrid once day 1's reveal is past", ({ now }) => {
+      const text = toFirstDailyRankingText(active, [1], new Date(now));
+
+      expect(text).toBe(GENERIC);
+    });
+
+    it.each([
+      "2026-12-01T19:00:00Z",
+      "2026-12-02T09:00:00Z",
+      "2026-12-16T14:00:00Z",
+      "2026-12-16T20:00:00Z",
+      "2026-12-27T12:00:00Z",
+    ])("never gives 1 December's date at %s, whatever the rows", (now) => {
+      for (const rows of [ALL_ROWS, WITHOUT_DAY_ONE, [1], [1, 2], []]) {
+        expect(toFirstDailyRankingText(active, rows, new Date(now))).not.toContain("1 de diciembre");
+      }
+    });
+
+    it("never says today after 20:00 Madrid when no day is pending", () => {
+      // 21:00 in Madrid on 16 December: day 16's tea is out, day 17 not released.
+      expect(toFirstDailyRankingText(active, [1, 17], new Date("2026-12-16T20:00:00Z"))).toBe(GENERIC);
+    });
   });
 });

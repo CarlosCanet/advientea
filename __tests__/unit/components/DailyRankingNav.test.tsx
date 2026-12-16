@@ -171,13 +171,87 @@ describe("DailyRankingNav", () => {
       expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(1);
     });
 
-    it("has no previous arrow when the previous day is not open", () => {
+    it("skips a previous day that is not open and points to the open one before it", () => {
       const days = ALL_OPEN.map((day) => (day.dayNumber === 2 ? { ...day, status: "upcoming" as const } : day));
 
       renderNav({ dayNumber: 3, days });
 
       expect(screen.queryByRole("link", { name: "Ranking del día 2" })).not.toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Ranking del día 4" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ranking del día 1" })).toHaveAttribute("href", "/ranking/day/1");
+      expect(screen.getByRole("link", { name: "Ranking del día 4" })).toHaveAttribute("href", "/ranking/day/4");
+      expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(2);
+    });
+
+    it("has no previous arrow when no day before is open", () => {
+      const days = ALL_OPEN.map((day) => (day.dayNumber <= 2 ? { ...day, status: "upcoming" as const } : day));
+
+      renderNav({ dayNumber: 3, days });
+
+      expect(screen.getByRole("link", { name: "Ranking del día 4" })).toHaveAttribute("href", "/ranking/day/4");
+      expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(1);
+    });
+
+    describe("across a day with no ranking", () => {
+      /** Ten days: 1 to 4 open, 5 upcoming (no row), 6 to 10 open. */
+      const WITH_GAP: ReadonlyArray<Day> = ALL_OPEN.map((day) =>
+        day.dayNumber === 5 ? { ...day, status: "upcoming" } : day,
+      );
+
+      it("points back to the nearest open day before the gap", () => {
+        renderNav({ dayNumber: 6, days: WITH_GAP, relativeLabel: "lunes" });
+
+        expect(screen.getByRole("link", { name: "Ranking del día 4" })).toHaveAttribute("href", "/ranking/day/4");
+        expect(screen.getByRole("link", { name: "Ranking del día 7" })).toHaveAttribute("href", "/ranking/day/7");
+        expect(screen.queryByRole("link", { name: "Ranking del día 5" })).not.toBeInTheDocument();
+        expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(2);
+      });
+
+      it("points forward to the nearest open day after the gap", () => {
+        renderNav({ dayNumber: 4, days: WITH_GAP, relativeLabel: "viernes" });
+
+        expect(screen.getByRole("link", { name: "Ranking del día 3" })).toHaveAttribute("href", "/ranking/day/3");
+        expect(screen.getByRole("link", { name: "Ranking del día 6" })).toHaveAttribute("href", "/ranking/day/6");
+        expect(screen.queryByRole("link", { name: "Ranking del día 5" })).not.toBeInTheDocument();
+        expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(2);
+      });
+    });
+
+    it("skips several days in a row that are not open, whatever their status", () => {
+      const days: ReadonlyArray<Day> = [
+        { dayNumber: 1, status: "open" },
+        { dayNumber: 2, status: "upcoming" },
+        { dayNumber: 3, status: "pending" },
+        { dayNumber: 4, status: "upcoming" },
+        { dayNumber: 5, status: "open" },
+      ];
+
+      renderNav({ dayNumber: 5, days, relativeLabel: "lunes" });
+      expect(screen.getByRole("link", { name: "Ranking del día 1" })).toHaveAttribute("href", "/ranking/day/1");
+      expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(1);
+    });
+
+    it("skips several days in a row that are not open on the way forward", () => {
+      const days: ReadonlyArray<Day> = [
+        { dayNumber: 1, status: "open" },
+        { dayNumber: 2, status: "upcoming" },
+        { dayNumber: 3, status: "pending" },
+        { dayNumber: 4, status: "upcoming" },
+        { dayNumber: 5, status: "open" },
+      ];
+
+      renderNav({ dayNumber: 1, days, relativeLabel: "lunes" });
+      expect(screen.getByRole("link", { name: "Ranking del día 5" })).toHaveAttribute("href", "/ranking/day/5");
+      expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(1);
+    });
+
+    it("has no next arrow when every later day is upcoming or pending", () => {
+      /** Days 1 to 4 open, 5 upcoming (no row), 6 pending, 7 to 10 upcoming. */
+      const days = DAYS.map((day) => (day.dayNumber === 5 ? { ...day, status: "upcoming" as const } : day));
+
+      renderNav({ dayNumber: 4, days, relativeLabel: "viernes" });
+
+      expect(screen.getByRole("link", { name: "Ranking del día 3" })).toHaveAttribute("href", "/ranking/day/3");
+      expect(screen.queryAllByRole("link", { name: /^Ranking del día \d+$/ })).toHaveLength(1);
     });
 
     it("has no arrows around a pending day shown with no open neighbours", () => {
@@ -297,6 +371,15 @@ describe("DailyRankingNav", () => {
 
     it("says nothing when the day shown is the pending one", () => {
       const { container } = renderNav({ dayNumber: 6, relativeLabel: "hoy" });
+
+      expect(container.textContent).not.toMatch(ANY_PENDING_NOTE);
+    });
+
+    it("says nothing when the day after next is pending but the next one has no ranking", () => {
+      /** Days 1 to 4 open, 5 upcoming (no row), 6 pending, 7 to 10 upcoming. */
+      const days = DAYS.map((day) => (day.dayNumber === 5 ? { ...day, status: "upcoming" as const } : day));
+
+      const { container } = renderNav({ dayNumber: 4, days, relativeLabel: "viernes" });
 
       expect(container.textContent).not.toMatch(ANY_PENDING_NOTE);
     });
