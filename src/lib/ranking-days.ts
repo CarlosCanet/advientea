@@ -68,13 +68,25 @@ export function getPendingDayNumber(days: ReadonlyArray<DailyRankingDay>): null 
 export function toRelativeDayLabel(year: number, dayNumber: number, now: Date): string {
   const today = toMadridDateTime(now);
   const date = toEditionDate(year, dayNumber);
-  if (toDateNumber(date) === toDateNumber(today)) {
+  if (isMadridToday(year, dayNumber, now)) {
     return "hoy";
   }
   if (toDateNumber(date) === toDateNumber(toShiftedDate(today, -1))) {
     return "ayer";
   }
   return WEEKDAY_NAMES[new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()];
+}
+
+/** The day card's ranking button: «de hoy» only on Madrid's today, «del día» on any other day. */
+export function toDayRankingLinkText(year: number, dayNumber: number, now: Date): string {
+  if (isMadridToday(year, dayNumber, now)) {
+    return "Ranking de hoy";
+  }
+  return "Ranking del día";
+}
+
+function isMadridToday(year: number, dayNumber: number, now: Date): boolean {
+  return toDateNumber(toEditionDate(year, dayNumber)) === toDateNumber(toMadridDateTime(now));
 }
 
 /** When the first daily ranking comes out, for the page that has none open yet; never a moment already past. */

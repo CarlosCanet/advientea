@@ -56,7 +56,7 @@ async function Navbar() {
           <Image alt="" className="size-9" height={36} src="/LogoAdvientea.png" width={36} />
           {/* Griffy has no italic: the slanted "té" overhangs its box, and the padding keeps truncate from clipping it. */}
           <span className="truncate pr-[0.2em]">
-            Advien<i>té</i> {edition?.year}
+            Advien<i>té</i>
           </span>
         </Link>
 

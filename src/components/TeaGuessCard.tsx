@@ -31,6 +31,7 @@ import {
   getSession,
 } from "@/lib/dal";
 import { getGuessCardState } from "@/lib/day-view";
+import { toDayRankingLinkText } from "@/lib/ranking-days";
 import { isEditionInsider, toViewer } from "@/lib/services/edition-access-service";
 import { canUserGuessPerson, canUserGuessTea } from "@/lib/services/tea-guess-service";
 import { PreviousGuessValues, SelectOption } from "@/lib/types";
@@ -266,7 +267,7 @@ export default async function TeaGuessCard({ dayId }: TeaGuessCardProps) {
           href={editionInfo.status === EditionStatus.ACTIVE ? `/ranking/day/${day.dayNumber}` : `/ranking/${dayId}`}
         >
           <Trophy data-icon="inline-start" />
-          Ranking de hoy
+          {toDayRankingLinkText(day.year, day.dayNumber, getNow())}
         </Link>
       )}
     </GuessCardFrame>
