@@ -7,15 +7,18 @@ import {
   getParticipationById,
   isParticipationDayPlayed,
   ParticipationTeaInput,
+  saveParticipationStoryParts,
   saveParticipationTea,
   StoryImageSlot,
+  StoryPartsInput,
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError } from "@/lib/errors";
 
 /** Who saves: a signed-in account, or a guest through their secret link, who can only reach their own participation. */
 export type TeaActor = { id: string; kind: "user"; role: Role } | { kind: "guest"; participationId: string };
 
-const DAY_PLAYED = "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.";
+const DAY_PLAYED =
+  "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.";
 
 export type TeaSubmission = {
   content: ParticipationTeaInput["content"];
@@ -118,4 +121,22 @@ export async function saveTeaForParticipation(
   // Best effort, after the commit: a failed asset deletion must not undo the save.
   await Promise.allSettled(saved.removedPublicIds.map((publicId) => deleteAsset(publicId)));
   return { created: saved.created };
+}
+
+/** The late story parts of one's own tea: the only story edit a played day still allows its holder. */
+export async function saveStoryPartsForParticipation(
+  actor: TeaActor,
+  participationId: string,
+  parts: StoryPartsInput,
+): Promise<void> {
+  const participation = await getParticipationById(participationId);
+  if (!participation) {
+    throw new ConflictError("Esa inscripción ya no existe.");
+  }
+  // Only one's own: managers change anyone's story through the full form.
+  const isOwn = actor.kind === "guest" ? actor.participationId === participationId : participation.userId === actor.id;
+  if (!isOwn) {
+    throw new ForbiddenError("No puedes editar este té.");
+  }
+  await saveParticipationStoryParts(participationId, parts);
 }

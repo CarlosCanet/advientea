@@ -1,14 +1,15 @@
 import { Hourglass } from "lucide-react";
 import { redirect } from "next/navigation";
 
-import { saveMyTeaAction } from "@/app/actions/teaInfoActions";
+import { saveMyStoryPartsAction, saveMyTeaAction } from "@/app/actions/teaInfoActions";
 import PageContainer from "@/components/PageContainer";
+import StoryPartsForm from "@/components/tea-form/StoryPartsForm";
 import TeaDayPreview from "@/components/tea-form/TeaDayPreview";
 import TeaLockedBanner from "@/components/tea-form/TeaLockedBanner";
 import TeaInfoForm, { NO_DAY_TEXT } from "@/components/TeaInfoForm";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Role } from "@/generated/prisma/enums";
-import { canEditTea, getAdvienteaDayState } from "@/lib/advientea-rules";
+import { canEditTea, getAdvienteaDayState, toOpenStoryParts } from "@/lib/advientea-rules";
 import {
   getAllIngredients,
   getEditionInfo,
@@ -63,21 +64,42 @@ export default async function MyTeaPage() {
     isOwn: true,
   });
   if (!mayEdit) {
-    const banner = <TeaLockedBanner dayId={participation.day?.id} />;
     if (!participation.tea) {
-      return <PageContainer width="reading">{banner}</PageContainer>;
+      return (
+        <PageContainer width="reading">
+          <TeaLockedBanner dayId={participation.day?.id} />
+        </PageContainer>
+      );
     }
-    const { day } = participation;
+    const { day, tea } = participation;
     const schedule = day
       ? getAdvienteaDayState(day.dayNumber, await getEditionInfo(day.year), Role.USER)
-      : { isPart1Released: true, isPersonNameReleased: true, isTeaReleased: true };
+      : {
+          isPart1Released: true,
+          isPart2Released: true,
+          isPart3Released: true,
+          isPersonNameReleased: true,
+          isTeaReleased: true,
+        };
+    const openStoryParts = toOpenStoryParts(schedule);
     return (
       <TeaDayPreview
         bringerName={session.user.username}
         day={day}
         guessText={toPlayedGuessText(schedule)}
-        notice={banner}
-        tea={participation.tea}
+        notice={
+          <>
+            <TeaLockedBanner dayId={day?.id} openStoryParts={openStoryParts} />
+            {openStoryParts.length > 0 && (
+              <StoryPartsForm
+                action={saveMyStoryPartsAction}
+                openParts={openStoryParts}
+                values={{ storyPart2: tea.story?.storyPart2 ?? "", storyPart3: tea.story?.storyPart3 ?? "" }}
+              />
+            )}
+          </>
+        }
+        tea={tea}
       />
     );
   }

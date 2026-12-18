@@ -12,7 +12,9 @@ import {
   isParticipationDayPlayed,
   type ParticipationTeaInput,
   replaceStoryImages,
+  saveParticipationStoryParts,
   saveParticipationTea,
+  type StoryPartsInput,
   unenrolParticipant,
   upsertEdition,
 } from "@/lib/dal";
@@ -28,7 +30,10 @@ const duringTheEdition = new Date("2025-12-10T12:00:00+01:00");
 
 const NO_LONGER_ENROLLED = "Esa inscripción ya no existe.";
 const editionArchived = (year: number) => `La edición ${year} está archivada y sus tés ya no se pueden cambiar.`;
-const DAY_PLAYED = "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.";
+const NO_TEA_YET = "Primero tienes que subir tu té.";
+const partPublished = (part: 2 | 3) => `La parte ${part} del relato ya se ha publicado y ya no se puede cambiar.`;
+const DAY_PLAYED =
+  "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.";
 
 // What a USER asks for, what a calendar manager asks for, and what an admin asks for.
 const REFUSE_PLAYED = { refuseArchivedEdition: true, refusePlayedDay: true };
@@ -411,13 +416,26 @@ describe("dal participation tea", () => {
       expect(await isParticipationDayPlayed("no-such-participation", duringTheEdition)).toBe(false);
     });
 
-    it("follows the schedule of an active edition: closed the evening before, open from midnight of the day", async () => {
+    it("follows the schedule of an active edition: not played until part 1 is out at 07:00 of the day", async () => {
       const ana = await participationOn(3);
 
       expect(await isParticipationDayPlayed(ana.id, beforeTheEdition)).toBe(false);
       expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-02T23:59:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T00:00:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T00:30:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T06:59:00+01:00"))).toBe(false);
       expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T07:00:00+01:00"))).toBe(true);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T23:59:00+01:00"))).toBe(true);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-04T00:00:00+01:00"))).toBe(true);
       expect(await isParticipationDayPlayed(ana.id, duringTheEdition)).toBe(true);
+    });
+
+    it("reads the instant in Madrid time: 05:30Z is 06:30 there and not played, 06:00Z is 07:00 and played", async () => {
+      const ana = await participationOn(3);
+
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-02T23:30:00Z"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T05:30:00Z"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T06:00:00Z"))).toBe(true);
     });
 
     it("looks at the day of that participation, not at the others", async () => {
@@ -434,6 +452,7 @@ describe("dal participation tea", () => {
       const ana = await participationOn(3);
 
       expect(await isParticipationDayPlayed(ana.id, duringTheEdition)).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T07:00:00+01:00"))).toBe(false);
     });
 
     it("treats every day of an archived edition as played", async () => {
@@ -443,19 +462,23 @@ describe("dal participation tea", () => {
       expect(await isParticipationDayPlayed(ana.id, beforeTheEdition)).toBe(true);
     });
 
-    it("is true for a day with a guess, before it has opened", async () => {
+    it("does not count guesses: a day with a guess is not played before its part 1 is out", async () => {
       const ana = await participationOn(3);
       await addGuess(3);
 
-      expect(await isParticipationDayPlayed(ana.id, beforeTheEdition)).toBe(true);
+      expect(await isParticipationDayPlayed(ana.id, beforeTheEdition)).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-02T12:00:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T00:30:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T06:59:00+01:00"))).toBe(false);
+      expect(await isParticipationDayPlayed(ana.id, new Date("2025-12-03T07:00:00+01:00"))).toBe(true);
     });
 
-    it("is true for a day with a guess in an edition in preparation", async () => {
+    it("is false for a day with a guess in an edition in preparation", async () => {
       await setEditionStatus(EditionStatus.PREPARING);
       const ana = await participationOn(3);
       await addGuess(3);
 
-      expect(await isParticipationDayPlayed(ana.id, duringTheEdition)).toBe(true);
+      expect(await isParticipationDayPlayed(ana.id, duringTheEdition)).toBe(false);
     });
 
     it.each([
@@ -1119,7 +1142,7 @@ describe("dal participation tea", () => {
         expect((await teaWithStoryOf(ana.id))?.id).toBe(result.teaId);
       });
 
-      it("refuses a day that has opened when asked to, changing nothing of the tea, its story or its images", async () => {
+      it("refuses a day whose part 1 is out when asked to, changing nothing of the tea, its story or its images", async () => {
         const manager = await participationOn(1);
         const before = await everything();
 
@@ -1135,12 +1158,56 @@ describe("dal participation tea", () => {
         expect(await everything()).toEqual(before);
       });
 
-      it("refuses to update the tea of a day with guesses when asked to, before it has opened", async () => {
+      it.each(["2025-12-01T00:30:00+01:00", "2025-12-01T06:59:00+01:00"])(
+        "updates the existing tea of the day at %s, after midnight but before part 1 is out, when asked to refuse played days",
+        async (at) => {
+          const manager = await participationOn(1);
+          const before = (await teaWithStoryOf(manager.id))!;
+
+          const result = await saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, new Date(at));
+
+          expect(result).toMatchObject({ created: false, teaId: before.id });
+          expect((await teaWithStoryOf(manager.id))?.name).toBe("Té de la casa");
+        },
+      );
+
+      it("refuses to update the tea of the day from 07:00 when asked to, changing nothing", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, new Date("2025-12-01T07:00:00+01:00")),
+          DAY_PLAYED,
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("updates the tea of a day with guesses before its part 1 is out: guesses lock nothing", async () => {
+        const manager = await participationOn(1);
+        await addGuess(1);
+
+        const early = await saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, beforeTheEdition);
+        const onTheDay = await saveParticipationTea(
+          manager.id,
+          teaInput({ content: { ...fullContent, name: "Té de madrugada" } }),
+          REFUSE_PLAYED,
+          new Date("2025-12-01T06:59:00+01:00"),
+        );
+
+        expect(early.created).toBe(false);
+        expect(onTheDay.created).toBe(false);
+        expect((await teaWithStoryOf(manager.id))?.name).toBe("Té de madrugada");
+      });
+
+      it("refuses the tea of a day with guesses from 07:00 when asked to", async () => {
         const manager = await participationOn(1);
         await addGuess(1);
         const before = await everything();
 
-        await expectConflict(saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, beforeTheEdition), DAY_PLAYED);
+        await expectConflict(
+          saveParticipationTea(manager.id, teaInput(), REFUSE_PLAYED, new Date("2025-12-01T07:00:00+01:00")),
+          DAY_PLAYED,
+        );
         expect(await everything()).toEqual(before);
       });
 
@@ -1636,6 +1703,458 @@ describe("dal participation tea", () => {
             expect(unenrolled.value.storyImagePublicIds.toSorted()).toEqual([originals[0], added].toSorted());
           }
         }
+      });
+    });
+  });
+  // Day 1 of 2025 is 1 December: part 2 is published at 13:00 Madrid and part 3 at 18:00 (UTC+1). Its holder, the
+  // manager Deinos, has a tea with a full story (three parts, a song, onlyMusic false) and three images.
+  describe("saveParticipationStoryParts", () => {
+    const onDay1 = (time: string) => new Date(`2025-12-01T${time}:00+01:00`);
+
+    async function storyOf(participationId: string) {
+      return (await teaWithStoryOf(participationId))?.story ?? null;
+    }
+
+    /** `everything()` with the volatile `updatedAt` of the teas left out, and the stories by id. */
+    async function snapshot() {
+      const all = await everything();
+      return {
+        ...all,
+        stories: new Map(all.stories.map((story) => [story.id, story])),
+        teas: all.teas.map((tea) => ({ ...tea, updatedAt: undefined })),
+      };
+    }
+
+    /** Every row but the late parts of one story is as it was: the tea, part 1, the song, onlyMusic, the images. */
+    async function expectOnlyTheLatePartsChanged(storyId: string, before: Awaited<ReturnType<typeof snapshot>>) {
+      const after = await snapshot();
+      expect(after.days).toEqual(before.days);
+      expect(after.guesses).toEqual(before.guesses);
+      expect(after.images).toEqual(before.images);
+      expect(after.participations).toEqual(before.participations);
+      expect(after.teas).toEqual(before.teas);
+      expect([...after.stories.keys()].toSorted()).toEqual([...before.stories.keys()].toSorted());
+      for (const [id, story] of before.stories) {
+        if (id === storyId) {
+          expect(after.stories.get(id)).toMatchObject({
+            ...story,
+            storyPart2: expect.anything(),
+            storyPart3: expect.anything(),
+            updatedAt: expect.any(Date),
+          });
+        } else {
+          expect(after.stories.get(id)).toEqual(story);
+        }
+      }
+    }
+
+    describe("writing the parts", () => {
+      it("writes both parts before part 2 is published, touching nothing else", async () => {
+        const manager = await participationOn(1);
+        const story = (await storyOf(manager.id))!;
+        const before = await snapshot();
+
+        await saveParticipationStoryParts(
+          manager.id,
+          { storyPart2: "Otra pista", storyPart3: "Otro final" },
+          onDay1("08:00"),
+        );
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          id: story.id,
+          onlyMusic: false,
+          storyPart1: "Todo pasó hace tiempo",
+          storyPart2: "Otra pista",
+          storyPart3: "Otro final",
+          youtubeURL: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+        });
+        await expectOnlyTheLatePartsChanged(story.id, before);
+      });
+
+      it("leaves a part that is not given as it was", async () => {
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(manager.id, { storyPart3: "Otro final" }, onDay1("08:00"));
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          storyPart2: "Tienes pistas en el nombre",
+          storyPart3: "Otro final",
+        });
+      });
+
+      it("leaves part 3 as it was when only part 2 is given", async () => {
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(manager.id, { storyPart2: "Otra pista" }, onDay1("08:00"));
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          storyPart2: "Otra pista",
+          storyPart3: "Cuanto más avanzas, más te pierdes",
+        });
+      });
+
+      it.each<{ parts: StoryPartsInput; what: string }>([
+        { parts: { storyPart2: "", storyPart3: "" }, what: "empty" },
+        { parts: { storyPart2: "   ", storyPart3: "\n\t " }, what: "only whitespace" },
+        { parts: { storyPart2: null, storyPart3: null }, what: "null" },
+        { parts: { storyPart2: undefined, storyPart3: undefined }, what: "undefined" },
+      ])("clears to null the parts given as $what", async ({ parts }) => {
+        const manager = await participationOn(1);
+        const story = (await storyOf(manager.id))!;
+
+        await saveParticipationStoryParts(manager.id, parts, onDay1("08:00"));
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          id: story.id,
+          storyPart1: "Todo pasó hace tiempo",
+          storyPart2: null,
+          storyPart3: null,
+        });
+      });
+
+      it("stores a part exactly as given, spaces and line breaks included", async () => {
+        const manager = await participationOn(1);
+        const text = "  Primera línea\n\nSegunda línea  ";
+
+        await saveParticipationStoryParts(manager.id, { storyPart2: text }, onDay1("08:00"));
+
+        expect((await storyOf(manager.id))?.storyPart2).toBe(text);
+      });
+
+      it("writes nothing and does not fail when no part is given, even once both are published", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await saveParticipationStoryParts(manager.id, {}, duringTheEdition);
+
+        expect(await everything()).toEqual(before);
+      });
+
+      it("writes nothing for an existing tea without a story when no part is given", async () => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+        const before = await everything();
+
+        await saveParticipationStoryParts(ana.id, {}, beforeTheEdition);
+
+        expect(await everything()).toEqual(before);
+      });
+
+      it("writes the parts of a guest's tea", async () => {
+        const guest = await participationOn(2);
+
+        await saveParticipationStoryParts(guest.id, { storyPart2: "Te", storyPart3: "pillé" }, onDay1("08:00"));
+
+        expect(await storyOf(guest.id)).toMatchObject({ storyPart1: "Jamás", storyPart2: "Te", storyPart3: "pillé" });
+      });
+    });
+
+    describe("the story row", () => {
+      it("creates the story of a tea that had none, with only the parts given", async () => {
+        const ana = await participationOn(3);
+        const tea = await addTea(bareTea, [], ana.id);
+        const storyCount = await prisma.storyTea.count();
+
+        await saveParticipationStoryParts(ana.id, { storyPart2: "un té" }, beforeTheEdition);
+
+        const story = await storyOf(ana.id);
+        expect(story).toMatchObject({
+          images: [],
+          storyPart1: null,
+          storyPart2: "un té",
+          storyPart3: null,
+          teaId: tea.id,
+          youtubeURL: null,
+        });
+        expect(story?.onlyMusic).not.toBe(true);
+        expect(await prisma.storyTea.count()).toBe(storyCount + 1);
+      });
+
+      it("creates the story with both parts when both are given", async () => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+
+        await saveParticipationStoryParts(
+          ana.id,
+          { storyPart2: "un té", storyPart3: "que nadie adivinó" },
+          beforeTheEdition,
+        );
+
+        expect(await storyOf(ana.id)).toMatchObject({
+          storyPart1: null,
+          storyPart2: "un té",
+          storyPart3: "que nadie adivinó",
+        });
+      });
+
+      it("creates the story when one part has text and the other is blank, with the blank one as null", async () => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+
+        await saveParticipationStoryParts(
+          ana.id,
+          { storyPart2: "  ", storyPart3: "que nadie adivinó" },
+          beforeTheEdition,
+        );
+
+        expect(await storyOf(ana.id)).toMatchObject({ storyPart2: null, storyPart3: "que nadie adivinó" });
+      });
+
+      it.each<{ parts: StoryPartsInput; what: string }>([
+        { parts: { storyPart2: "", storyPart3: "   " }, what: "blank" },
+        { parts: { storyPart2: null }, what: "null" },
+        { parts: { storyPart3: undefined }, what: "undefined" },
+      ])("creates no story for a tea that had none when every part given is $what", async ({ parts }) => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+        const before = await everything();
+
+        await saveParticipationStoryParts(ana.id, parts, beforeTheEdition);
+
+        expect(await storyOf(ana.id)).toBeNull();
+        expect(await everything()).toEqual(before);
+      });
+
+      it("never deletes the story when both parts are cleared", async () => {
+        const manager = await participationOn(1);
+        const story = (await storyOf(manager.id))!;
+
+        await saveParticipationStoryParts(manager.id, { storyPart2: null, storyPart3: "" }, onDay1("08:00"));
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          id: story.id,
+          storyPart1: "Todo pasó hace tiempo",
+          storyPart2: null,
+          storyPart3: null,
+        });
+        expect((await storyOf(manager.id))?.images.map((image) => image.id)).toEqual(
+          story.images.map((image) => image.id),
+        );
+      });
+    });
+
+    describe("the publication hours", () => {
+      it("accepts part 2 until 12:59 of the day", async () => {
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(manager.id, { storyPart2: "A tiempo" }, onDay1("12:59"));
+
+        expect((await storyOf(manager.id))?.storyPart2).toBe("A tiempo");
+      });
+
+      it("accepts both parts after midnight and before 07:00 of the day", async () => {
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(
+          manager.id,
+          { storyPart2: "Pronto", storyPart3: "Muy pronto" },
+          onDay1("00:30"),
+        );
+
+        expect(await storyOf(manager.id)).toMatchObject({ storyPart2: "Pronto", storyPart3: "Muy pronto" });
+      });
+
+      it("refuses part 2 from 13:00, writing nothing, not even part 3", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart2: "Tarde", storyPart3: "Aún a tiempo" }, onDay1("13:00")),
+          partPublished(2),
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("refuses part 2 from 13:00 even when it is cleared", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart2: null }, onDay1("13:00")),
+          partPublished(2),
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("accepts part 3 alone between 13:00 and 17:59, leaving the published part 2 as it was", async () => {
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(manager.id, { storyPart3: "A las 13" }, onDay1("13:00"));
+        await saveParticipationStoryParts(manager.id, { storyPart3: "A las 17:59" }, onDay1("17:59"));
+
+        expect(await storyOf(manager.id)).toMatchObject({
+          storyPart2: "Tienes pistas en el nombre",
+          storyPart3: "A las 17:59",
+        });
+      });
+
+      it("refuses part 3 from 18:00, writing nothing", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart3: "Tarde" }, onDay1("18:00")),
+          partPublished(3),
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("names part 2 first when both are given once both are published", async () => {
+        const manager = await participationOn(1);
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart2: "Tarde", storyPart3: "Tarde" }, onDay1("18:00")),
+          partPublished(2),
+        );
+      });
+
+      it("refuses both parts on the days after", async () => {
+        const manager = await participationOn(1);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart2: "Tarde" }, duringTheEdition),
+          partPublished(2),
+        );
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart3: "Tarde" }, duringTheEdition),
+          partPublished(3),
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("looks at the day of the participation, not at the others", async () => {
+        const ana = await participationOn(3);
+        await addTea(bareTea, [], ana.id);
+
+        // Day 1's parts are all out by 2 December at 19:00; day 3's are not.
+        await saveParticipationStoryParts(
+          ana.id,
+          { storyPart2: "un té", storyPart3: "que nadie adivinó" },
+          new Date("2025-12-02T19:00:00+01:00"),
+        );
+
+        expect(await storyOf(ana.id)).toMatchObject({ storyPart2: "un té", storyPart3: "que nadie adivinó" });
+      });
+
+      it("publishes nothing of an edition in preparation, whatever the date", async () => {
+        await setEditionStatus(EditionStatus.PREPARING);
+        const manager = await participationOn(1);
+
+        await saveParticipationStoryParts(
+          manager.id,
+          { storyPart2: "Otra pista", storyPart3: "Otro final" },
+          duringTheEdition,
+        );
+
+        expect(await storyOf(manager.id)).toMatchObject({ storyPart2: "Otra pista", storyPart3: "Otro final" });
+      });
+
+      it("has nothing published for someone without a day, even in the middle of the edition", async () => {
+        const enrolled = await enrolGuest(2025, "Prima Lejana");
+        await addTea(bareTea, [], enrolled.id);
+
+        await saveParticipationStoryParts(
+          enrolled.id,
+          { storyPart2: "un té", storyPart3: "que nadie adivinó" },
+          duringTheEdition,
+        );
+
+        expect(await storyOf(enrolled.id)).toMatchObject({ storyPart2: "un té", storyPart3: "que nadie adivinó" });
+      });
+
+      it("ignores the guesses of the day and scores nothing again", async () => {
+        const manager = await participationOn(1);
+        await addGuess(1);
+        const guesses = await prisma.teaGuess.findMany({ orderBy: { id: "asc" } });
+
+        await saveParticipationStoryParts(manager.id, { storyPart2: "Otra pista" }, onDay1("08:00"));
+
+        expect((await storyOf(manager.id))?.storyPart2).toBe("Otra pista");
+        expect(await prisma.teaGuess.findMany({ orderBy: { id: "asc" } })).toEqual(guesses);
+      });
+    });
+
+    describe("refusals", () => {
+      it("refuses an unknown participation and writes nothing", async () => {
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts("no-such-participation", { storyPart2: "un té" }, beforeTheEdition),
+          NO_LONGER_ENROLLED,
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("refuses a participation of an archived edition, naming its year, and writes nothing", async () => {
+        const manager = await participationOn(1);
+        await setEditionStatus(EditionStatus.ARCHIVED);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(manager.id, { storyPart2: "un té" }, beforeTheEdition),
+          editionArchived(2025),
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it("reports the archived edition before the missing tea and the published parts", async () => {
+        const ana = await participationOn(3);
+        const manager = await participationOn(1);
+        await setEditionStatus(EditionStatus.ARCHIVED);
+
+        await expectConflict(
+          saveParticipationStoryParts(ana.id, { storyPart2: "un té" }, beforeTheEdition),
+          editionArchived(2025),
+        );
+        await expectConflict(saveParticipationStoryParts(manager.id, {}, duringTheEdition), editionArchived(2025));
+      });
+
+      it("refuses a participation without a tea and creates nothing", async () => {
+        const ana = await participationOn(3);
+        const before = await everything();
+
+        await expectConflict(
+          saveParticipationStoryParts(
+            ana.id,
+            { storyPart2: "un té", storyPart3: "que nadie adivinó" },
+            beforeTheEdition,
+          ),
+          NO_TEA_YET,
+        );
+        expect(await everything()).toEqual(before);
+      });
+
+      it.each(["P2025", "P2003"])(
+        "reports a participation deleted mid-flight (%s) as no longer there",
+        async (code) => {
+          const manager = await participationOn(1);
+          const before = await everything();
+          const transaction = failNextTransaction(code);
+
+          await expectConflict(
+            saveParticipationStoryParts(manager.id, { storyPart2: "Otra pista" }, onDay1("08:00")),
+            NO_LONGER_ENROLLED,
+          );
+          // Without this the call could have answered before ever writing, and the clash would not be exercised.
+          expect(transaction).toHaveBeenCalled();
+          expect(await everything()).toEqual(before);
+        },
+      );
+
+      it("refuses a participation without a tea even when no part is given", async () => {
+        const ana = await participationOn(3);
+
+        await expectConflict(saveParticipationStoryParts(ana.id, {}, beforeTheEdition), NO_TEA_YET);
+      });
+
+      it("reports the missing tea before the published parts", async () => {
+        const ana = await participationOn(3);
+
+        await expectConflict(
+          saveParticipationStoryParts(ana.id, { storyPart2: "un té" }, duringTheEdition),
+          NO_TEA_YET,
+        );
       });
     });
   });

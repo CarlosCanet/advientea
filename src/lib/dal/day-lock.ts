@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { EditionInfo, getDaySchedule } from "@/lib/advientea-rules";
 
 // Shared by the DAL modules that need it and left out of the barrel: callers outside the DAL ask through
-// functions that read the day themselves, such as isParticipationDayPlayed.
+// functions that read the day themselves, such as placeParticipant.
 
 export type DayLock = "guesses" | "opened";
 
