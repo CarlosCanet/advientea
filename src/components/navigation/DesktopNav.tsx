@@ -46,7 +46,7 @@ function DesktopNav({
 
   return (
     // One stacking context for the whole list: the pill (-z-10) slides under every label and hover veil, not over the ones before it.
-    <ul className="isolate hidden items-center gap-1.5 md:flex">
+    <ul className="isolate hidden items-center gap-0.5 md:flex lg:gap-1.5">
       {toPrimaryItems(signedIn, canSeeRanking).map((item) => {
         const active = isActivePath(pathname, item.href);
         return (

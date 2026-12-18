@@ -4,13 +4,24 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 
-import { getGuestParticipationByToken, getOpenParticipationByUserId, getTeaById, requireSession } from "@/lib/dal";
+import {
+  getGuestParticipationByToken,
+  getOpenParticipationByUserId,
+  getTeaById,
+  ParticipationForTeaEditing,
+  requireSession,
+  StoryPartsInput,
+} from "@/lib/dal";
 import { ConflictError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import { GUEST_COOKIE } from "@/lib/guest-cookie";
 import { reportError } from "@/lib/report-error";
 import { teaFormSchema } from "@/lib/schemas/tea";
-import { saveTeaForParticipation, TeaSubmission } from "@/lib/services/participation-tea-service";
-import { TeaFormData, TeaFormInputs, TeaInfoActionResponse } from "@/lib/types";
+import {
+  saveStoryPartsForParticipation,
+  saveTeaForParticipation,
+  TeaSubmission,
+} from "@/lib/services/participation-tea-service";
+import { ActionResponse, TeaFormData, TeaFormInputs, TeaInfoActionResponse } from "@/lib/types";
 
 import { getFormBoolean, getFormFilesByPrefix, getFormNumber, getFormString } from "./commonActions";
 
@@ -228,5 +239,91 @@ export async function saveGuestTeaAction(
     return { message: created ? "Té guardado." : "Té actualizado.", success: true };
   } catch (error: unknown) {
     return toTeaFailure("saveGuestTeaAction", error, "No se pudo guardar el té. Inténtalo de nuevo.", inputs);
+  }
+}
+
+// Only the parts the form sends: a part already published is not in it, and must stay untouched.
+function toStoryPartsInput(formData: FormData): StoryPartsInput {
+  const parts: StoryPartsInput = {};
+  for (const key of ["storyPart2", "storyPart3"] as const) {
+    const value = formData.get(key);
+    if (typeof value === "string") {
+      parts[key] = value;
+    }
+  }
+  return parts;
+}
+
+function revalidateStoryPages(pagePath: string, participation: { day: null | { id: string } }) {
+  revalidatePath(pagePath);
+  if (participation.day) {
+    revalidatePath(`/teaDay/${participation.day.id}`);
+  }
+}
+
+function toStoryPartsFailure(action: string, error: unknown): ActionResponse {
+  const isExpected =
+    error instanceof UnauthenticatedError || error instanceof ForbiddenError || error instanceof ConflictError;
+  if (isExpected) {
+    console.warn(`[${action}] rejected: ${error.name} — ${error.message}`);
+    return { message: error.message, success: false };
+  }
+  reportError(`[${action}] unexpected error`, error);
+  return { message: "No se pudo guardar el relato. Inténtalo de nuevo.", success: false };
+}
+
+/** Saves the late story parts of the signed-in user's open participation, once their tea can no longer change. */
+export async function saveMyStoryPartsAction(
+  prevState: ActionResponse | null,
+  formData: FormData,
+): Promise<ActionResponse> {
+  let participation: null | ParticipationForTeaEditing = null;
+  try {
+    const { role, userId } = await requireSession();
+    participation = await getOpenParticipationByUserId(userId);
+    if (!participation) {
+      return { message: "No estás inscrito en ninguna edición abierta.", success: false };
+    }
+    await saveStoryPartsForParticipation(
+      { id: userId, kind: "user", role },
+      participation.id,
+      toStoryPartsInput(formData),
+    );
+    revalidateStoryPages("/my-tea", participation);
+    return { message: "Relato guardado.", success: true };
+  } catch (error: unknown) {
+    // A part published since the page loaded: the page comes back with only the parts still open.
+    if (error instanceof ConflictError && participation) {
+      revalidateStoryPages("/my-tea", participation);
+    }
+    return toStoryPartsFailure("saveMyStoryPartsAction", error);
+  }
+}
+
+/** Saves a guest's late story parts. Public on purpose, like saveGuestTeaAction: the cookie's token names the guest. */
+export async function saveGuestStoryPartsAction(
+  prevState: ActionResponse | null,
+  formData: FormData,
+): Promise<ActionResponse> {
+  let participation: null | ParticipationForTeaEditing = null;
+  try {
+    const token = (await cookies()).get(GUEST_COOKIE)?.value;
+    participation = token ? await getGuestParticipationByToken(token) : null;
+    if (!participation) {
+      return { message: "Este enlace no es válido o ha caducado. Pide uno nuevo al GerenTé.", success: false };
+    }
+    Sentry.setUser({ id: `guest:${participation.id}` });
+    await saveStoryPartsForParticipation(
+      { kind: "guest", participationId: participation.id },
+      participation.id,
+      toStoryPartsInput(formData),
+    );
+    revalidateStoryPages("/invitado", participation);
+    return { message: "Relato guardado.", success: true };
+  } catch (error: unknown) {
+    if (error instanceof ConflictError && participation) {
+      revalidateStoryPages("/invitado", participation);
+    }
+    return toStoryPartsFailure("saveGuestStoryPartsAction", error);
   }
 }

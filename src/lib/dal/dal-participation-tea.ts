@@ -1,4 +1,5 @@
 import { Allergen, EditionStatus, Prisma, TeaType } from "@/generated/prisma/client";
+import { getDaySchedule } from "@/lib/advientea-rules";
 import { getNow } from "@/lib/advientea-time";
 import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -7,7 +8,6 @@ import { getEditionInfo } from "./dal-edition";
 import { PARTICIPATION_GONE } from "./dal-participation";
 import { replaceStoryImagesInTransaction, StoryImageSlot } from "./dal-story-image";
 import { rescoreDayGuessesInTransaction } from "./dal-tea-guess";
-import { getDayLock } from "./day-lock";
 import { storyTeaWithImagesInclude } from "./includes";
 
 // The participation row carries the guest token, so only these fields are loaded: the payload reaches the tea form.
@@ -64,7 +64,10 @@ export async function getGuestParticipationByToken(token: string): Promise<null 
   });
 }
 
-/** Whether the participation's day has opened or has guesses. A participation without a day has played nothing. */
+/**
+ * Whether the participation's day is played: part 1 is out, at 07:00 Madrid on the day, and guessing has opened.
+ * Guesses before then do not count. A participation without a day has played nothing.
+ */
 export async function isParticipationDayPlayed(participationId: string, now: Date = getNow()): Promise<boolean> {
   const participation = await prisma.participation.findUnique({
     select: { day: { select: { dayNumber: true } }, year: true },
@@ -73,8 +76,7 @@ export async function isParticipationDayPlayed(participationId: string, now: Dat
   if (!participation?.day) {
     return false;
   }
-  const lock = await getDayLock(prisma, participation.day.dayNumber, await getEditionInfo(participation.year), now);
-  return lock !== null;
+  return getDaySchedule(participation.day.dayNumber, await getEditionInfo(participation.year), now).isPart1Released;
 }
 
 export type ParticipationTeaInput = {
@@ -109,8 +111,8 @@ export type SavedParticipationTea = {
 };
 
 // A blank field is stored as null, so emptying it in the form clears it.
-function toNullableText(value: string | undefined): null | string {
-  return value === undefined || value.trim() === "" ? null : value;
+function toNullableText(value: null | string | undefined): null | string {
+  return value === undefined || value === null || value.trim() === "" ? null : value;
 }
 
 function toTeaContentData(content: ParticipationTeaInput["content"]) {
@@ -152,9 +154,9 @@ function toStoryData(story: ParticipationTeaInput["story"]) {
  * Creates or updates the tea of a participation, with its story and images, in one transaction. The tea type,
  * the ingredients and the allergens are written as given, each list replacing the stored one; the participation's
  * day is never touched. With `refuseArchivedEdition`, an archived edition refuses the save. With
- * `refusePlayedDay`, a tea whose day has opened or has guesses cannot be changed: those guesses were scored
- * against it. A missing tea can always be created, since without a tea nobody could guess, so nothing has been
- * scored. When the participation holds a day, the guesses counted on it are scored again against the saved tea,
+ * `refusePlayedDay`, a tea whose day is played (part 1 is out, at 07:00) cannot be changed: from then on it can be
+ * guessed, and guesses are scored against it. A missing tea can always be created, since without a tea nobody could
+ * guess, so nothing has been scored. When the participation holds a day, the guesses counted on it are scored again against the saved tea,
  * so a manager's correction reaches the rankings.
  */
 export async function saveParticipationTea(
@@ -191,9 +193,9 @@ export async function saveParticipationTea(
       if (options.refusePlayedDay && existingTea && participation.dayId) {
         const day = await tx.day.findUniqueOrThrow({ select: { dayNumber: true }, where: { id: participation.dayId } });
         const editionInfo = { lastDayNumber: edition._count.participations, status: edition.status, year };
-        if ((await getDayLock(tx, day.dayNumber, editionInfo, now)) !== null) {
+        if (getDaySchedule(day.dayNumber, editionInfo, now).isPart1Released) {
           throw new ConflictError(
-            "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+            "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
           );
         }
       }
@@ -239,6 +241,84 @@ export async function saveParticipationTea(
     });
   } catch (error) {
     // The lock should leave no room for this; the foreign keys answer for a participation deleted mid-flight anyway.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2003" || error.code === "P2025")) {
+      throw new ConflictError(PARTICIPATION_GONE);
+    }
+    throw error;
+  }
+}
+
+export type StoryPartsInput = { storyPart2?: null | string; storyPart3?: null | string };
+
+const STORY_PART_KEYS = [
+  { key: "storyPart2", number: 2, releasedFlag: "isPart2Released" },
+  { key: "storyPart3", number: 3, releasedFlag: "isPart3Released" },
+] as const;
+
+/**
+ * Writes the late story parts given (a key left out is untouched) of the participation's existing tea, refusing a
+ * part already published. Touches nothing else: not the tea, not part 1, the video, onlyMusic or the images, and
+ * scores nothing again.
+ */
+export async function saveParticipationStoryParts(
+  participationId: string,
+  parts: StoryPartsInput,
+  now: Date = getNow(),
+): Promise<void> {
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Locked as in saveParticipationTea, so that this waits for a full save or an unenrolment of the same row.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "DayAssignment" WHERE "id" = ${participationId} FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new ConflictError(PARTICIPATION_GONE);
+      }
+      const participation = await tx.participation.findUniqueOrThrow({
+        select: { dayId: true, year: true },
+        where: { id: participationId },
+      });
+      const { year } = participation;
+      const edition = await tx.edition.findUniqueOrThrow({
+        select: { _count: { select: { participations: true } }, status: true, year: true },
+        where: { year },
+      });
+      if (edition.status === EditionStatus.ARCHIVED) {
+        throw new ConflictError(`La edición ${year} está archivada y sus tés ya no se pueden cambiar.`);
+      }
+      const tea = await tx.tea.findUnique({ select: { id: true }, where: { participationId } });
+      if (!tea) {
+        throw new ConflictError("Primero tienes que subir tu té.");
+      }
+
+      const givenParts = STORY_PART_KEYS.filter((part) => part.key in parts);
+      if (participation.dayId) {
+        const day = await tx.day.findUniqueOrThrow({ select: { dayNumber: true }, where: { id: participation.dayId } });
+        const editionInfo = { lastDayNumber: edition._count.participations, status: edition.status, year };
+        const schedule = getDaySchedule(day.dayNumber, editionInfo, now);
+        const published = givenParts.find((part) => schedule[part.releasedFlag]);
+        if (published) {
+          throw new ConflictError(
+            `La parte ${published.number} del relato ya se ha publicado y ya no se puede cambiar.`,
+          );
+        }
+      }
+      if (givenParts.length === 0) {
+        return;
+      }
+
+      const data: StoryPartsInput = {};
+      for (const part of givenParts) {
+        data[part.key] = toNullableText(parts[part.key]);
+      }
+      const story = await tx.storyTea.findUnique({ select: { id: true }, where: { teaId: tea.id } });
+      if (story) {
+        await tx.storyTea.update({ data, where: { id: story.id } });
+      } else if (Object.values(data).some((value) => value !== null)) {
+        await tx.storyTea.create({ data: { ...data, teaId: tea.id } });
+      }
+    });
+  } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2003" || error.code === "P2025")) {
       throw new ConflictError(PARTICIPATION_GONE);
     }

@@ -7,6 +7,7 @@ import {
   type EditionInfo,
   getAdvienteaDayState,
   getDaySchedule,
+  toOpenStoryParts,
 } from "@/lib/advientea-rules";
 import { getNow, toMadridDateTime } from "@/lib/advientea-time";
 
@@ -353,5 +354,38 @@ describe("canEditTea", () => {
   it("never lets a visitor without an account edit", () => {
     expect(canEditTea(undefined, ownActive)).toBe(false);
     expect(canEditTea(undefined, played(ownActive))).toBe(false);
+  });
+});
+
+describe("toOpenStoryParts", () => {
+  it("leaves parts 2 and 3 open, in order, before part 2 is published", () => {
+    expect(toOpenStoryParts({ isPart2Released: false, isPart3Released: false })).toEqual([2, 3]);
+  });
+
+  it("leaves only part 3 open once part 2 is published", () => {
+    expect(toOpenStoryParts({ isPart2Released: true, isPart3Released: false })).toEqual([3]);
+  });
+
+  it("leaves nothing open once part 3 is published", () => {
+    expect(toOpenStoryParts({ isPart2Released: true, isPart3Released: true })).toEqual([]);
+  });
+
+  it("goes by each flag alone, even in a combination the hours never give", () => {
+    expect(toOpenStoryParts({ isPart2Released: false, isPart3Released: true })).toEqual([2]);
+  });
+
+  it("reads a whole day schedule: both parts open at 07:00 and 12:59, part 3 alone at 13:00 and 17:59, none at 18:00", () => {
+    const at = (time: string) => toOpenStoryParts(getDaySchedule(3, active2026, madrid("2026-12-03", time)));
+
+    expect(at("07:00")).toEqual([2, 3]);
+    expect(at("12:59")).toEqual([2, 3]);
+    expect(at("13:00")).toEqual([3]);
+    expect(at("17:59")).toEqual([3]);
+    expect(at("18:00")).toEqual([]);
+  });
+
+  it("leaves both parts open for an edition in preparation and none for an archived one", () => {
+    expect(toOpenStoryParts(getDaySchedule(3, preparing2026, madrid("2026-12-03", "21:00")))).toEqual([2, 3]);
+    expect(toOpenStoryParts(getDaySchedule(3, archived2025, madrid("2026-11-15", "10:00")))).toEqual([]);
   });
 });

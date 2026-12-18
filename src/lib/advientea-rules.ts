@@ -119,7 +119,8 @@ export function getAdvienteaDayState(
 
 /**
  * Who may change a tea: admins always, managers any tea of an edition not archived, users only their own there
- * and only until their day is played (it has opened or has guesses), since the guesses are scored against it.
+ * and only until their day is played (part 1 is out, at 07:00, when guessing opens), since the guesses are scored
+ * against it.
  */
 export function canEditTea(
   role: Role | undefined,
@@ -136,4 +137,20 @@ export function canEditTea(
     return isOpen && tea.isOwn && !tea.isDayPlayed;
   }
   return false;
+}
+
+export type LateStoryPart = 2 | 3;
+
+/** The story parts the holder of a played day may still write: those not published yet, in order. */
+export function toOpenStoryParts(
+  schedule: Pick<AdvienteaDayState, "isPart2Released" | "isPart3Released">,
+): Array<LateStoryPart> {
+  const parts: Array<LateStoryPart> = [];
+  if (!schedule.isPart2Released) {
+    parts.push(2);
+  }
+  if (!schedule.isPart3Released) {
+    parts.push(3);
+  }
+  return parts;
 }
