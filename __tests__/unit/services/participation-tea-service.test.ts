@@ -7,16 +7,23 @@ import {
   getExistingIngredientIds,
   getParticipationById,
   isParticipationDayPlayed,
+  saveParticipationStoryParts,
   saveParticipationTea,
 } from "@/lib/dal";
 import { ConflictError, ForbiddenError } from "@/lib/errors";
-import { saveTeaForParticipation, type TeaActor, type TeaSubmission } from "@/lib/services/participation-tea-service";
+import {
+  saveStoryPartsForParticipation,
+  saveTeaForParticipation,
+  type TeaActor,
+  type TeaSubmission,
+} from "@/lib/services/participation-tea-service";
 
 vi.mock("@/lib/dal", () => ({
   getEdition: vi.fn(),
   getExistingIngredientIds: vi.fn(),
   getParticipationById: vi.fn(),
   isParticipationDayPlayed: vi.fn(),
+  saveParticipationStoryParts: vi.fn(),
   saveParticipationTea: vi.fn(),
 }));
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn(), uploadImage: vi.fn() }));
@@ -26,7 +33,8 @@ type LoadedEdition = NonNullable<Awaited<ReturnType<typeof getEdition>>>;
 
 const NO_LONGER_ENROLLED = "Esa inscripción ya no existe.";
 const MAY_NOT_EDIT = "No puedes editar este té.";
-const DAY_PLAYED = "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.";
+const DAY_PLAYED =
+  "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.";
 const NOT_IN_CATALOGUE = "Algún ingrediente no está en el catálogo.";
 
 const ana = { id: "ana-id", kind: "user", role: Role.USER } satisfies TeaActor;
@@ -540,9 +548,7 @@ describe("saveTeaForParticipation", () => {
 
     it.each([
       {
-        error: new ConflictError(
-          "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
-        ),
+        error: new ConflictError(DAY_PLAYED),
         kind: "a conflict",
       },
       { error: new Error("connection lost"), kind: "an unexpected error" },
@@ -598,5 +604,128 @@ describe("saveTeaForParticipation", () => {
       expect(await saveTeaForParticipation(ana, "participation-id", submission())).toEqual({ created: false });
       expect(deleteAsset).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("saveStoryPartsForParticipation", () => {
+  const PART_2_OUT = "La parte 2 del relato ya se ha publicado y ya no se puede cambiar.";
+
+  beforeAll(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getParticipationById).mockResolvedValue(participationOf("ana-id", 2026, { hasTea: true }));
+    vi.mocked(saveParticipationStoryParts).mockResolvedValue(undefined);
+  });
+
+  function expectNothingElseTouched() {
+    expect(saveParticipationTea).not.toHaveBeenCalled();
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(deleteAsset).not.toHaveBeenCalled();
+  }
+
+  it("loads the participation it is asked about", async () => {
+    await saveStoryPartsForParticipation(ana, "participation-id", { storyPart2: "un té" });
+
+    expect(getParticipationById).toHaveBeenCalledWith("participation-id");
+  });
+
+  it("refuses a participation that does not exist as a conflict, saving nothing", async () => {
+    vi.mocked(getParticipationById).mockResolvedValue(null);
+
+    const error = await rejectionOf(saveStoryPartsForParticipation(ana, "participation-id", { storyPart2: "un té" }));
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as Error).message).toBe(NO_LONGER_ENROLLED);
+    expect(saveParticipationStoryParts).not.toHaveBeenCalled();
+    expectNothingElseTouched();
+  });
+
+  it("saves the parts of a user's own participation, once and as given", async () => {
+    const parts = { storyPart2: "un té", storyPart3: "que nadie adivinó" };
+
+    await saveStoryPartsForParticipation(ana, "participation-id", parts);
+
+    expect(saveParticipationStoryParts).toHaveBeenCalledTimes(1);
+    const [participationId, saved] = vi.mocked(saveParticipationStoryParts).mock.calls[0];
+    expect(participationId).toBe("participation-id");
+    expect(saved).toEqual(parts);
+    expectNothingElseTouched();
+  });
+
+  it("hands on only the keys given, leaving the others out", async () => {
+    await saveStoryPartsForParticipation(ana, "participation-id", { storyPart3: "" });
+
+    const [, saved] = vi.mocked(saveParticipationStoryParts).mock.calls[0];
+    expect(saved).toEqual({ storyPart3: "" });
+    expect(saved).not.toHaveProperty("storyPart2");
+  });
+
+  it("hands on a part cleared to null as null", async () => {
+    await saveStoryPartsForParticipation(ana, "participation-id", { storyPart2: null });
+
+    const [, saved] = vi.mocked(saveParticipationStoryParts).mock.calls[0];
+    expect(saved).toEqual({ storyPart2: null });
+  });
+
+  it("lets a guest save the parts of their own participation", async () => {
+    vi.mocked(getParticipationById).mockResolvedValue(participationOf(null, 2026, { hasTea: true }));
+
+    await saveStoryPartsForParticipation(guest, "participation-id", { storyPart2: "un té" });
+
+    expect(saveParticipationStoryParts).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(saveParticipationStoryParts).mock.calls[0].slice(0, 2)).toEqual([
+      "participation-id",
+      { storyPart2: "un té" },
+    ]);
+  });
+
+  it.each([
+    { actor: ana, owner: "sony-id", what: "a user, the participation of someone else" },
+    { actor: ana, owner: null, what: "a user, the participation of a guest" },
+    { actor: manager, owner: "ana-id", what: "a calendar manager, the participation of someone else" },
+    { actor: admin, owner: "ana-id", what: "an admin, the participation of someone else" },
+    { actor: manager, owner: null, what: "a calendar manager, the participation of a guest" },
+    {
+      actor: { kind: "guest", participationId: "other-participation-id" } as const,
+      owner: null,
+      what: "a guest, another participation",
+    },
+  ])("refuses $what, saving nothing", async ({ actor, owner }) => {
+    vi.mocked(getParticipationById).mockResolvedValue(participationOf(owner, 2026, { hasTea: true }));
+
+    const error = await rejectionOf(saveStoryPartsForParticipation(actor, "participation-id", { storyPart2: "un té" }));
+
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as Error).message).toBe(MAY_NOT_EDIT);
+    expect(saveParticipationStoryParts).not.toHaveBeenCalled();
+    expectNothingElseTouched();
+  });
+
+  it.each([
+    { actor: manager, role: "a calendar manager" },
+    { actor: admin, role: "an admin" },
+  ])("lets $role save the parts of their own participation", async ({ actor }) => {
+    vi.mocked(getParticipationById).mockResolvedValue(participationOf(actor.id, 2026, { hasTea: true }));
+
+    await saveStoryPartsForParticipation(actor, "participation-id", { storyPart3: "que nadie adivinó" });
+
+    expect(saveParticipationStoryParts).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { error: new ConflictError(PART_2_OUT), kind: "a conflict" },
+    { error: new ConflictError("Primero tienes que subir tu té."), kind: "a missing tea" },
+    { error: new Error("connection lost"), kind: "an unexpected error" },
+  ])("lets $kind of the DAL through as it is", async ({ error }) => {
+    vi.mocked(saveParticipationStoryParts).mockRejectedValue(error);
+
+    const thrown = await rejectionOf(saveStoryPartsForParticipation(ana, "participation-id", { storyPart2: "un té" }));
+
+    expect(thrown).toBe(error);
+    expectNothingElseTouched();
   });
 });

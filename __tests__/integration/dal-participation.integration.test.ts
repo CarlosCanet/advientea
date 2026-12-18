@@ -1188,6 +1188,15 @@ describe("dal Participation", () => {
       expect(await placements()).toEqual(before);
     });
 
+    // Its holder may still change the tea until 07:00, but the edition page locks the day from midnight.
+    it("refuses someone whose day opened at midnight, before its part 1 is out", async () => {
+      const ana = await participationOn(3);
+      const before = await placements();
+
+      await expectConflict(unplaceParticipant(ana.id, new Date("2025-12-03T00:30:00+01:00")), DAY_HAS_OPENED);
+      expect(await placements()).toEqual(before);
+    });
+
     it("refuses the day that opens today and frees the one that opens tomorrow", async () => {
       const [today, tomorrow] = await enrolGuests(2);
       await putOnDay(today.id, 10);

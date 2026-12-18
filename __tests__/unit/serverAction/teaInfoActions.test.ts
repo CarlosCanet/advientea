@@ -49,7 +49,10 @@ vi.mock("@/lib/dal", () => {
   }
   return mocks;
 });
-vi.mock("@/lib/services/participation-tea-service", () => ({ saveTeaForParticipation: vi.fn() }));
+vi.mock("@/lib/services/participation-tea-service", () => ({
+  saveStoryPartsForParticipation: vi.fn(),
+  saveTeaForParticipation: vi.fn(),
+}));
 vi.mock("@/lib/services/tea-edit-service", () => ({ userCanEditTea: vi.fn() }));
 vi.mock("@/lib/cloudinary", () => ({ deleteAsset: vi.fn(), uploadImage: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
@@ -489,7 +492,7 @@ describe("editTeaInfoAction", () => {
     { error: new ForbiddenError("No puedes editar este té."), kind: "a refusal" },
     {
       error: new ConflictError(
-        "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+        "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
       ),
       kind: "a conflict",
     },
@@ -750,7 +753,7 @@ describe("saveMyTeaAction", () => {
   it.each([
     {
       error: new ConflictError(
-        "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+        "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
       ),
       kind: "a conflict",
     },
@@ -799,12 +802,13 @@ describe("saveMyTeaAction", () => {
           .mocked(saveTeaForParticipation)
           .mockRejectedValue(
             new ConflictError(
-              "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+              "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
             ),
           ),
       form: typedForm,
       kind: "a conflict of the service",
-      message: "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+      message:
+        "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
     },
     {
       arrange: () => vi.mocked(saveTeaForParticipation).mockRejectedValue(new UnauthenticatedError()),
@@ -1028,7 +1032,7 @@ describe("saveGuestTeaAction", () => {
 
   it("passes a conflict of the service on as it is", async () => {
     const error = new ConflictError(
-      "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+      "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
     );
     vi.mocked(saveTeaForParticipation).mockRejectedValue(error);
 
@@ -1065,12 +1069,13 @@ describe("saveGuestTeaAction", () => {
           .mocked(saveTeaForParticipation)
           .mockRejectedValue(
             new ConflictError(
-              "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+              "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
             ),
           ),
       form: typedForm,
       kind: "a conflict of the service",
-      message: "Tu día ya ha abierto y tu té ya no se puede cambiar. Si hay un error, avisa al GerenTé.",
+      message:
+        "Ya se puede adivinar tu té y ya no se puede cambiar. Recarga la página para ver qué partes del relato puedes escribir aún. Si hay un error, avisa al GerenTé.",
     },
     {
       arrange: () =>

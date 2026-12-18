@@ -25,8 +25,10 @@ const PUBLIC_ACTIONS: Record<string, string> = {
     "the account cannot sign in until it confirms its email; authorised only by the signed pending-verification cookie, rate-limited",
   resetPasswordAction:
     "whoever follows the emailed link is signed out; the one-time token from that link is the proof, checked by better-auth",
+  saveGuestStoryPartsAction:
+    "a guest has no account: the secret link's cookie names their participation, never the form; writes only the late story parts",
   saveGuestTeaAction:
-    "a guest has no account: the secret link's cookie names their participation, never the form; the only unauthenticated write path",
+    "a guest has no account: the secret link's cookie names their participation, never the form; with the story parts, the only unauthenticated write paths",
   signin: "authenticates; there is no session yet",
   signout: "ends the session; harmless without one",
   signup: "creates the account itself",
@@ -37,6 +39,8 @@ const PUBLIC_ACTIONS: Record<string, string> = {
 const SESSION_ACTIONS: Record<string, string> = {
   markBadgeSeenAction:
     "marks one of the caller's own badges as seen; the user comes from the session, never from the arguments",
+  saveMyStoryPartsAction:
+    "a participant writes the late parts of their own story; the participation comes from the session, never from the form",
   saveMyTeaAction: "a participant saves their own tea; the participation comes from the session, never from the form",
 };
 
@@ -99,6 +103,7 @@ const { DAL_FUNCTIONS, GUARDS, prismaTouched } = vi.hoisted(() => ({
     "regenerateGuestToken",
     "replaceStoryImages",
     "saveBadgeAwards",
+    "saveParticipationStoryParts",
     "saveParticipationTea",
     "swapParticipants",
     "unenrolParticipant",
